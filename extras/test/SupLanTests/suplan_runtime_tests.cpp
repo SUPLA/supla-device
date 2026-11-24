@@ -1157,6 +1157,43 @@ TEST(SupLanRuntime, ActionTriggerUsesThreeAttemptsAndLocalFailureWaits) {
   EXPECT_EQ(pair.runtimeB.poolDiagnostics().retries.used, 0U);
 }
 
+TEST(SupLanRuntime, LocalActionCreatesColdSessionAndRetriesWithoutRead) {
+  RuntimePair pair;
+  const Supla::SupLan::PeerContext context = {
+      Supla::SupLan::kAuthorityLocal, 0x12345678,
+      {Supla::SupLan::kNodeIdLocal, 1}, {Supla::SupLan::kNodeIdLocal, 2}, 1, 1};
+  const ResourceId button = {Supla::SupLan::kResourceTypeChannel, 1U << 16};
+  const Supla::SupLan::AclEntry grant = {
+      button, Supla::SupLan::kPermissionActionTrigger};
+  const uint8_t root[32] = {0xAB};
+  Supla::SupLan::PeerMaterial material = {};
+  ASSERT_TRUE(Supla::SupLan::derivePeerMaterial(&context, root, &material));
+  uint8_t sourcePeer = 0;
+  uint8_t destinationPeer = 0;
+  ASSERT_TRUE(pair.peersA.addPeerFromRoot(&context, root, 1, &grant, 1,
+                                         &sourcePeer));
+  ASSERT_TRUE(pair.peersB.addPeer(&context, material.peerKey, 1, &grant, 1,
+                                  &destinationPeer, true));
+  pair.runtimeA.setLocalAddress(context.source);
+  pair.runtimeB.setLocalAddress(context.destination);
+  ASSERT_FALSE(pair.runtimeA.hasSession(sourcePeer));
+  uint8_t payload[15] = {Supla::SupLan::kChannelNumberUnresolved, 0, 8};
+  pair.runtimeB.testHooks()->dropNextAckTx = 1;
+
+  ASSERT_TRUE(pair.runtimeA.publishAction(sourcePeer, button, payload,
+                                          sizeof(payload)));
+  pair.pumpMs(1000);
+
+  EXPECT_TRUE(pair.runtimeA.hasSession(sourcePeer));
+  EXPECT_TRUE(pair.runtimeB.hasSession(destinationPeer));
+  EXPECT_EQ(pair.appB.actionCalls, 1U);
+  EXPECT_EQ(pair.appB.lastActionId, 1U << 11);
+  EXPECT_EQ(pair.runtimeA.diagnostics().ackRx, 1U);
+  EXPECT_EQ(pair.runtimeA.diagnostics().retryTx, 1U);
+  EXPECT_EQ(pair.runtimeB.diagnostics().dataDuplicate, 1U);
+  EXPECT_EQ(pair.runtimeA.poolDiagnostics().interests.used, 0U);
+}
+
 TEST(SupLanRuntime, ActionTriggerCanEstablishSessionAndExpiresWithoutReplay) {
   RuntimePair pair;
   const ResourceId actionResource = {

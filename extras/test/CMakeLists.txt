@@ -439,11 +439,13 @@ add_test(NAME suplanespudptests COMMAND suplanespudptests)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/SupLanSources.cmake)
 add_executable(suplandirectionaltests
   SupLanDirectionalTests/suplan_directional_tests.cpp
+  SupLanDirectionalTests/suplan_espnow_pairing_tests.cpp
+  ../examples/suplan_espnow_button/main/pairing.cpp
   ../porting/linux/suplan_crypto_openssl.cpp ../../src/supla/sha256.cpp
   ../../src/supla/crypto.cpp ../../src/supla/tools.cpp
   ${SUPLAN_CORE_SRCS})
 target_include_directories(suplandirectionaltests PRIVATE
-  ../../src ../porting/linux)
+  ../../src ../porting/linux ../examples/suplan_espnow_button/main)
 target_compile_definitions(suplandirectionaltests PRIVATE
   SUPLA_LINUX SUPLA_DISABLE_LOGS SUPLAN_RX_MAX_REASSEMBLED_FRAME=2048
   SUPLAN_MAX_APPLICATION_BYTES=1536)

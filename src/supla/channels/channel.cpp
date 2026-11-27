@@ -2107,6 +2107,7 @@ void Channel::setRelayWeeklyScheduleEnabled(bool enabled) {
                  (enabled ? SUPLA_RELAY_FLAG_WEEKLY_SCHEDULE_ENABLED : 0);
   logRelayChannelValue(channelNumber, "weekly flag changed", relay);
   setSendValue();
+  runAction(enabled ? ON_WEEKLY_SCHEDULE_ENABLED : ON_WEEKLY_SCHEDULE_DISABLED);
 }
 
 bool Channel::isRelayWeeklyScheduleEnabled() const {

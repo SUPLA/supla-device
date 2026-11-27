@@ -4,6 +4,7 @@
 #include "at_channel.h"
 
 #include <supla/channels/channel.h>
+#include <supla/events.h>
 #include <supla/log_wrapper.h>
 #include <supla/protocol/protocol_layer.h>
 
@@ -91,7 +92,7 @@ uint8_t AtChannel::getButtonMode() const {
 }
 
 void AtChannel::setWeeklyScheduleEnabled(bool enabled) {
-  [[maybe_unused]] const bool changed = isWeeklyScheduleEnabled() != enabled;
+  const bool changed = isWeeklyScheduleEnabled() != enabled;
   TActionTriggerProperties properties = actionTriggerProperties;
   if (enabled) {
     properties.Flags |= SUPLA_ACTION_TRIGGER_FLAG_WEEKLY_SCHEDULE_ENABLED;
@@ -104,6 +105,8 @@ void AtChannel::setWeeklyScheduleEnabled(bool enabled) {
   if (changed) {
     SUPLA_LOG_INFO("AT[%d] weekly schedule %s", getChannelNumber(),
         enabled ? "enabled" : "disabled (manual mode)");
+    runAction(enabled ? ON_WEEKLY_SCHEDULE_ENABLED
+                      : ON_WEEKLY_SCHEDULE_DISABLED);
   }
 }
 

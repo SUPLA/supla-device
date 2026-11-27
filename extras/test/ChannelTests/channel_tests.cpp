@@ -567,6 +567,22 @@ TEST_F(ChannelTestsFixture, BoolChannelWithLocalActions) {
   ch1.setNewValue(true);  // nothing should be called on mocks
 }
 
+TEST_F(ChannelTestsFixture, RelayWeeklyScheduleFlagRunsLocalActionsOnChange) {
+  Supla::Channel channel;
+  channel.setType(SUPLA_CHANNELTYPE_RELAY);
+  ActionHandlerMock mock;
+  ::testing::InSequence seq;
+  EXPECT_CALL(mock, handleAction(Supla::ON_WEEKLY_SCHEDULE_ENABLED, 1));
+  EXPECT_CALL(mock, handleAction(Supla::ON_WEEKLY_SCHEDULE_DISABLED, 2));
+  channel.addAction(1, mock, Supla::ON_WEEKLY_SCHEDULE_ENABLED);
+  channel.addAction(2, mock, Supla::ON_WEEKLY_SCHEDULE_DISABLED);
+
+  channel.setRelayWeeklyScheduleEnabled(true);
+  channel.setRelayWeeklyScheduleEnabled(true);  // no change, no event
+  channel.setRelayWeeklyScheduleEnabled(false);
+  channel.setRelayWeeklyScheduleEnabled(false);  // no change, no event
+}
+
 TEST_F(ChannelTestsFixture, Int32ChannelWithLocalActions) {
   Supla::Channel ch1;
 

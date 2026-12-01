@@ -53,6 +53,8 @@ class ElectricityMeter : public ElementWithChannelActions,
  public:
   ElectricityMeter();
 
+  // Call after applying all fields of a completed measurement. This updates
+  // local conditions and checks whether the measurement is ready to publish.
   virtual void updateChannelValues();
 
   // energy in 0.00001 kWh
@@ -362,10 +364,19 @@ class ElectricityMeter : public ElementWithChannelActions,
 
   void setRefreshRate(unsigned int sec);
 
+  // Optional publication interval for changed values. A power change of at
+  // least thresholdW on any phase can publish after minIntervalSec. The usual
+  // interval is setRefreshRate(). A zero threshold disables adaptive timing.
+  // Configure before startup. Drivers can use a separate sampling schedule.
+  bool setPowerUpdateThreshold(uint32_t thresholdW, uint16_t minIntervalSec);
+
+  // In adaptive mode, force publication on the next completed update at or
+  // after the delay. The driver's sampling schedule stays independent.
   void sendDataWithDelay(int delayMs = 0);
 
   Channel *getChannel() override;
   const Channel *getChannel() const override;
+  const TElectricityMeter_ExtendedValue_V3 *getLocalMeterValue() const override;
   void purgeConfig() override;
 
   void enableChannelConfig();
@@ -408,6 +419,19 @@ class ElectricityMeter : public ElementWithChannelActions,
   int32_t ledVoltageHigh = 25000;  // 250.00 V
   int32_t ledPowerLow = -5000;     // -50.00 W
   int32_t ledPowerHigh = 5000;     //  50.00 W
+
+ private:
+  void publishAdaptiveValue();
+  void markEnergyMeasured(_supla_int_t measuredValue);
+  bool exceedsPowerUpdateThreshold(
+      const TSuplaChannelExtendedValue &previous) const;
+
+  uint32_t powerUpdateThresholdW = 0;
+  uint32_t forcedPublicationTime = 0;
+  uint16_t minPowerUpdateIntervalSec = 0;
+  uint8_t activePowerPhases = 0;
+  bool forcePublicationScheduled : 1;
+  bool readParametersReset : 1;
 };
 
 };  // namespace Sensor

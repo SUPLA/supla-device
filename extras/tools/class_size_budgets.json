@@ -235,21 +235,23 @@
       "name": "Supla::Sensor::ElectricityMeter",
       "header": "supla/sensor/electricity_meter.h",
       "limits": {
-        "host": 728,
-        "avr": 659,
-        "esp8266": 696,
-        "esp32": 696
-      }
+        "host": 736,
+        "avr": 671,
+        "esp8266": 704,
+        "esp32": 704
+      },
+      "reason": "Adaptive publication stores the power threshold, minimum interval, active phase mask and forced publication deadline per meter."
     },
     {
       "name": "Supla::Sensor::OnePhaseElectricityMeter",
       "header": "supla/sensor/one_phase_electricity_meter.h",
       "limits": {
-        "host": 728,
-        "avr": 659,
-        "esp8266": 696,
-        "esp32": 696
-      }
+        "host": 736,
+        "avr": 671,
+        "esp8266": 704,
+        "esp32": 704
+      },
+      "reason": "Inherits the adaptive publication fields from ElectricityMeter."
     },
     {
       "name": "Supla::Sensor::BinaryBase",

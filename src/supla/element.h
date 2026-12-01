@@ -358,6 +358,9 @@ class Element {
    */
   virtual const Channel *getChannel() const;
   virtual Channel *getChannel();
+  virtual const TElectricityMeter_ExtendedValue_V3 *getLocalMeterValue() const {
+    return nullptr;
+  }
 
   /**
    * Returns pointer to secondary channel

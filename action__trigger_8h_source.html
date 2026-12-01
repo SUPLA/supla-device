@@ -335,47 +335,50 @@ $(function(){ initResizable(false); });
 <div class="line"><a id="l00234" name="l00234"></a><span class="lineno">  234</span>          temporaryUnlockDisabled(<span class="keyword">false</span>),</div>
 <div class="line"><a id="l00235" name="l00235"></a><span class="lineno">  235</span>          timerReportForced(<span class="keyword">false</span>),</div>
 <div class="line"><a id="l00236" name="l00236"></a><span class="lineno">  236</span>          timerReportPending(<span class="keyword">false</span>),</div>
-<div class="line"><a id="l00237" name="l00237"></a><span class="lineno">  237</span>          timerReportedActive(<span class="keyword">false</span>) {}</div>
-<div class="line"><a id="l00238" name="l00238"></a><span class="lineno">  238</span> </div>
-<div class="line"><a id="l00239" name="l00239"></a><span class="lineno">  239</span>    uint16_t storageEnabled : 1;</div>
-<div class="line"><a id="l00240" name="l00240"></a><span class="lineno">  240</span>    uint16_t alwaysUseOnClick1 : 1;</div>
-<div class="line"><a id="l00241" name="l00241"></a><span class="lineno">  241</span>    uint16_t enabled : 1;</div>
-<div class="line"><a id="l00242" name="l00242"></a><span class="lineno">  242</span>    uint16_t localHandlerSwitchConfigured : 1;</div>
-<div class="line"><a id="l00243" name="l00243"></a><span class="lineno">  243</span>    uint16_t channelConfigReceived : 1;</div>
-<div class="line"><a id="l00244" name="l00244"></a><span class="lineno">  244</span>    <span class="comment">// Native weekly schedule remains opt-in.</span></div>
-<div class="line"><a id="l00245" name="l00245"></a><span class="lineno">  245</span>    uint16_t weeklyScheduleAvailable : 1;</div>
-<div class="line"><a id="l00246" name="l00246"></a><span class="lineno">  246</span>    uint16_t localUnlockAllowed : 1;</div>
-<div class="line"><a id="l00247" name="l00247"></a><span class="lineno">  247</span>    uint16_t keepConfigButtonTriggerAlwaysAvailable : 1;</div>
-<div class="line"><a id="l00248" name="l00248"></a><span class="lineno">  248</span>    <span class="comment">// Button mode support: set by setButtonModeSupported() (explicit), or</span></div>
-<div class="line"><a id="l00249" name="l00249"></a><span class="lineno">  249</span>    <span class="comment">// enabled by attaching a Button.</span></div>
-<div class="line"><a id="l00250" name="l00250"></a><span class="lineno">  250</span>    uint16_t buttonModeExplicit : 1;</div>
-<div class="line"><a id="l00251" name="l00251"></a><span class="lineno">  251</span>    uint16_t buttonModeEnabled : 1;</div>
-<div class="line"><a id="l00252" name="l00252"></a><span class="lineno">  252</span>    uint16_t temporaryUnlockDisabled : 1;</div>
-<div class="line"><a id="l00253" name="l00253"></a><span class="lineno">  253</span>    <span class="comment">// Report timer state after registration, also when it is not running,</span></div>
-<div class="line"><a id="l00254" name="l00254"></a><span class="lineno">  254</span>    <span class="comment">// so a timer stored by the server before a restart is cleared.</span></div>
-<div class="line"><a id="l00255" name="l00255"></a><span class="lineno">  255</span>    uint16_t timerReportForced : 1;</div>
-<div class="line"><a id="l00256" name="l00256"></a><span class="lineno">  256</span>    <span class="comment">// Set on every timer (re)start, so a restart with the same end time</span></div>
-<div class="line"><a id="l00257" name="l00257"></a><span class="lineno">  257</span>    <span class="comment">// (e.g. different sender) is reported too.</span></div>
-<div class="line"><a id="l00258" name="l00258"></a><span class="lineno">  258</span>    uint16_t timerReportPending : 1;</div>
-<div class="line"><a id="l00259" name="l00259"></a><span class="lineno">  259</span>    <span class="comment">// Server was told that the timer is running. Kept outside of</span></div>
-<div class="line"><a id="l00260" name="l00260"></a><span class="lineno">  260</span>    <span class="comment">// temporaryUnlock, because that state may be released while the server</span></div>
-<div class="line"><a id="l00261" name="l00261"></a><span class="lineno">  261</span>    <span class="comment">// still shows a running timer.</span></div>
-<div class="line"><a id="l00262" name="l00262"></a><span class="lineno">  262</span>    uint16_t timerReportedActive : 1;</div>
-<div class="line"><a id="l00263" name="l00263"></a><span class="lineno">  263</span>  };</div>
+<div class="line"><a id="l00237" name="l00237"></a><span class="lineno">  237</span>          timerReportedActive(<span class="keyword">false</span>),</div>
+<div class="line"><a id="l00238" name="l00238"></a><span class="lineno">  238</span>          lockReported(<span class="keyword">false</span>) {}</div>
+<div class="line"><a id="l00239" name="l00239"></a><span class="lineno">  239</span> </div>
+<div class="line"><a id="l00240" name="l00240"></a><span class="lineno">  240</span>    uint16_t storageEnabled : 1;</div>
+<div class="line"><a id="l00241" name="l00241"></a><span class="lineno">  241</span>    uint16_t alwaysUseOnClick1 : 1;</div>
+<div class="line"><a id="l00242" name="l00242"></a><span class="lineno">  242</span>    uint16_t enabled : 1;</div>
+<div class="line"><a id="l00243" name="l00243"></a><span class="lineno">  243</span>    uint16_t localHandlerSwitchConfigured : 1;</div>
+<div class="line"><a id="l00244" name="l00244"></a><span class="lineno">  244</span>    uint16_t channelConfigReceived : 1;</div>
+<div class="line"><a id="l00245" name="l00245"></a><span class="lineno">  245</span>    <span class="comment">// Native weekly schedule remains opt-in.</span></div>
+<div class="line"><a id="l00246" name="l00246"></a><span class="lineno">  246</span>    uint16_t weeklyScheduleAvailable : 1;</div>
+<div class="line"><a id="l00247" name="l00247"></a><span class="lineno">  247</span>    uint16_t localUnlockAllowed : 1;</div>
+<div class="line"><a id="l00248" name="l00248"></a><span class="lineno">  248</span>    uint16_t keepConfigButtonTriggerAlwaysAvailable : 1;</div>
+<div class="line"><a id="l00249" name="l00249"></a><span class="lineno">  249</span>    <span class="comment">// Button mode support: set by setButtonModeSupported() (explicit), or</span></div>
+<div class="line"><a id="l00250" name="l00250"></a><span class="lineno">  250</span>    <span class="comment">// enabled by attaching a Button.</span></div>
+<div class="line"><a id="l00251" name="l00251"></a><span class="lineno">  251</span>    uint16_t buttonModeExplicit : 1;</div>
+<div class="line"><a id="l00252" name="l00252"></a><span class="lineno">  252</span>    uint16_t buttonModeEnabled : 1;</div>
+<div class="line"><a id="l00253" name="l00253"></a><span class="lineno">  253</span>    uint16_t temporaryUnlockDisabled : 1;</div>
+<div class="line"><a id="l00254" name="l00254"></a><span class="lineno">  254</span>    <span class="comment">// Report timer state after registration, also when it is not running,</span></div>
+<div class="line"><a id="l00255" name="l00255"></a><span class="lineno">  255</span>    <span class="comment">// so a timer stored by the server before a restart is cleared.</span></div>
+<div class="line"><a id="l00256" name="l00256"></a><span class="lineno">  256</span>    uint16_t timerReportForced : 1;</div>
+<div class="line"><a id="l00257" name="l00257"></a><span class="lineno">  257</span>    <span class="comment">// Set on every timer (re)start, so a restart with the same end time</span></div>
+<div class="line"><a id="l00258" name="l00258"></a><span class="lineno">  258</span>    <span class="comment">// (e.g. different sender) is reported too.</span></div>
+<div class="line"><a id="l00259" name="l00259"></a><span class="lineno">  259</span>    uint16_t timerReportPending : 1;</div>
+<div class="line"><a id="l00260" name="l00260"></a><span class="lineno">  260</span>    <span class="comment">// Server was told that the timer is running. Kept outside of</span></div>
+<div class="line"><a id="l00261" name="l00261"></a><span class="lineno">  261</span>    <span class="comment">// temporaryUnlock, because that state may be released while the server</span></div>
+<div class="line"><a id="l00262" name="l00262"></a><span class="lineno">  262</span>    <span class="comment">// still shows a running timer.</span></div>
+<div class="line"><a id="l00263" name="l00263"></a><span class="lineno">  263</span>    uint16_t timerReportedActive : 1;</div>
+<div class="line"><a id="l00264" name="l00264"></a><span class="lineno">  264</span>    <span class="comment">// Effective lock last reported by ON_LOCK/ON_UNLOCK.</span></div>
+<div class="line"><a id="l00265" name="l00265"></a><span class="lineno">  265</span>    uint16_t lockReported : 1;</div>
+<div class="line"><a id="l00266" name="l00266"></a><span class="lineno">  266</span>  };</div>
 </div>
-<div class="line"><a id="l00264" name="l00264"></a><span class="lineno">  264</span> </div>
-<div class="line"><a id="l00265" name="l00265"></a><span class="lineno">  265</span>  <span class="keyword">static_assert</span>(<span class="keyword">sizeof</span>(<a class="code hl_struct" href="structSupla_1_1Control_1_1ActionTrigger_1_1RuntimeFlags.html">RuntimeFlags</a>) == <span class="keyword">sizeof</span>(uint16_t),</div>
-<div class="line"><a id="l00266" name="l00266"></a><span class="lineno">  266</span>                <span class="stringliteral">&quot;ActionTrigger runtime flags must fit in uint16_t&quot;</span>);</div>
 <div class="line"><a id="l00267" name="l00267"></a><span class="lineno">  267</span> </div>
-<div class="line"><a id="l00268" name="l00268"></a><span class="lineno">  268</span>  <a class="code hl_struct" href="structSupla_1_1Control_1_1ActionTrigger_1_1RuntimeFlags.html">RuntimeFlags</a> runtimeFlags;</div>
-<div class="line"><a id="l00269" name="l00269"></a><span class="lineno">  269</span>  <a class="code hl_class" href="classSupla_1_1Control_1_1WeeklyScheduleComponents.html">WeeklyScheduleComponents</a> weeklyScheduleComponents;</div>
-<div class="line"><a id="l00270" name="l00270"></a><span class="lineno">  270</span>};</div>
+<div class="line"><a id="l00268" name="l00268"></a><span class="lineno">  268</span>  <span class="keyword">static_assert</span>(<span class="keyword">sizeof</span>(<a class="code hl_struct" href="structSupla_1_1Control_1_1ActionTrigger_1_1RuntimeFlags.html">RuntimeFlags</a>) == <span class="keyword">sizeof</span>(uint16_t),</div>
+<div class="line"><a id="l00269" name="l00269"></a><span class="lineno">  269</span>                <span class="stringliteral">&quot;ActionTrigger runtime flags must fit in uint16_t&quot;</span>);</div>
+<div class="line"><a id="l00270" name="l00270"></a><span class="lineno">  270</span> </div>
+<div class="line"><a id="l00271" name="l00271"></a><span class="lineno">  271</span>  <a class="code hl_struct" href="structSupla_1_1Control_1_1ActionTrigger_1_1RuntimeFlags.html">RuntimeFlags</a> runtimeFlags;</div>
+<div class="line"><a id="l00272" name="l00272"></a><span class="lineno">  272</span>  <a class="code hl_class" href="classSupla_1_1Control_1_1WeeklyScheduleComponents.html">WeeklyScheduleComponents</a> weeklyScheduleComponents;</div>
+<div class="line"><a id="l00273" name="l00273"></a><span class="lineno">  273</span>};</div>
 </div>
-<div class="line"><a id="l00271" name="l00271"></a><span class="lineno">  271</span> </div>
-<div class="line"><a id="l00272" name="l00272"></a><span class="lineno">  272</span>}  <span class="comment">// namespace Control</span></div>
-<div class="line"><a id="l00273" name="l00273"></a><span class="lineno">  273</span>}  <span class="comment">// namespace Supla</span></div>
 <div class="line"><a id="l00274" name="l00274"></a><span class="lineno">  274</span> </div>
-<div class="line"><a id="l00275" name="l00275"></a><span class="lineno">  275</span><span class="preprocessor">#endif  </span><span class="comment">// SRC_SUPLA_CONTROL_ACTION_TRIGGER_H_</span></div>
+<div class="line"><a id="l00275" name="l00275"></a><span class="lineno">  275</span>}  <span class="comment">// namespace Control</span></div>
+<div class="line"><a id="l00276" name="l00276"></a><span class="lineno">  276</span>}  <span class="comment">// namespace Supla</span></div>
+<div class="line"><a id="l00277" name="l00277"></a><span class="lineno">  277</span> </div>
+<div class="line"><a id="l00278" name="l00278"></a><span class="lineno">  278</span><span class="preprocessor">#endif  </span><span class="comment">// SRC_SUPLA_CONTROL_ACTION_TRIGGER_H_</span></div>
 <div class="ttc" id="aclassSuplaDeviceClass_html"><div class="ttname"><a href="classSuplaDeviceClass.html">SuplaDeviceClass</a></div><div class="ttdef"><b>Definition</b> SuplaDevice.h:167</div></div>
 <div class="ttc" id="aclassSupla_1_1ActionHandlerClient_html"><div class="ttname"><a href="classSupla_1_1ActionHandlerClient.html">Supla::ActionHandlerClient</a></div><div class="ttdef"><b>Definition</b> local_action.h:59</div></div>
 <div class="ttc" id="aclassSupla_1_1ActionHandler_html"><div class="ttname"><a href="classSupla_1_1ActionHandler.html">Supla::ActionHandler</a></div><div class="ttdef"><b>Definition</b> action_handler.h:8</div></div>
@@ -384,10 +387,10 @@ $(function(){ initResizable(false); });
 <div class="ttc" id="aclassSupla_1_1Control_1_1ActionTriggerWeeklySchedule_html"><div class="ttname"><a href="classSupla_1_1Control_1_1ActionTriggerWeeklySchedule.html">Supla::Control::ActionTriggerWeeklySchedule</a></div><div class="ttdef"><b>Definition</b> action_trigger.cpp:66</div></div>
 <div class="ttc" id="aclassSupla_1_1Control_1_1ActionTrigger_html"><div class="ttname"><a href="classSupla_1_1Control_1_1ActionTrigger.html">Supla::Control::ActionTrigger</a></div><div class="ttdef"><b>Definition</b> action_trigger.h:33</div></div>
 <div class="ttc" id="aclassSupla_1_1Control_1_1ActionTrigger_html_a2cd6976b77aeeac3d3875c8042aabfa4"><div class="ttname"><a href="classSupla_1_1Control_1_1ActionTrigger.html#a2cd6976b77aeeac3d3875c8042aabfa4">Supla::Control::ActionTrigger::onSaveState</a></div><div class="ttdeci">void onSaveState() override</div><div class="ttdoc">Method called periodically during SuplaDevice iteration.</div><div class="ttdef"><b>Definition</b> action_trigger.cpp:1149</div></div>
-<div class="ttc" id="aclassSupla_1_1Control_1_1ActionTrigger_html_a39ef2a3fd2f2718d5047d08025cbefa8"><div class="ttname"><a href="classSupla_1_1Control_1_1ActionTrigger.html#a39ef2a3fd2f2718d5047d08025cbefa8">Supla::Control::ActionTrigger::handleNewValueFromServer</a></div><div class="ttdeci">int32_t handleNewValueFromServer(TSD_SuplaChannelNewValue *newValue) override</div><div class="ttdoc">Handles &quot;new value&quot; request from server.</div><div class="ttdef"><b>Definition</b> action_trigger.cpp:1559</div></div>
+<div class="ttc" id="aclassSupla_1_1Control_1_1ActionTrigger_html_a39ef2a3fd2f2718d5047d08025cbefa8"><div class="ttname"><a href="classSupla_1_1Control_1_1ActionTrigger.html#a39ef2a3fd2f2718d5047d08025cbefa8">Supla::Control::ActionTrigger::handleNewValueFromServer</a></div><div class="ttdeci">int32_t handleNewValueFromServer(TSD_SuplaChannelNewValue *newValue) override</div><div class="ttdoc">Handles &quot;new value&quot; request from server.</div><div class="ttdef"><b>Definition</b> action_trigger.cpp:1575</div></div>
 <div class="ttc" id="aclassSupla_1_1Control_1_1ActionTrigger_html_a53f97db497aa4da28f8a61b7f620d7c2"><div class="ttname"><a href="classSupla_1_1Control_1_1ActionTrigger.html#a53f97db497aa4da28f8a61b7f620d7c2">Supla::Control::ActionTrigger::iterateAlways</a></div><div class="ttdeci">void iterateAlways() override</div><div class="ttdoc">Method called on each SuplaDevice iteration.</div><div class="ttdef"><b>Definition</b> action_trigger.cpp:1547</div></div>
 <div class="ttc" id="aclassSupla_1_1Control_1_1ActionTrigger_html_a58c3dbe3c9d07e9c8106d0690edc3a2c"><div class="ttname"><a href="classSupla_1_1Control_1_1ActionTrigger.html#a58c3dbe3c9d07e9c8106d0690edc3a2c">Supla::Control::ActionTrigger::iterateConnected</a></div><div class="ttdeci">bool iterateConnected() override</div><div class="ttdoc">Method called on each SuplaDevice iteration when device is connected and registered to Supla server o...</div><div class="ttdef"><b>Definition</b> action_trigger.cpp:514</div></div>
-<div class="ttc" id="aclassSupla_1_1Control_1_1ActionTrigger_html_a634bb3346a25c168ebaf0fd6847ef6fc"><div class="ttname"><a href="classSupla_1_1Control_1_1ActionTrigger.html#a634bb3346a25c168ebaf0fd6847ef6fc">Supla::Control::ActionTrigger::purgeConfig</a></div><div class="ttdeci">void purgeConfig() override</div><div class="ttdoc">Removes all configration data related to the element from Storage::Config.</div><div class="ttdef"><b>Definition</b> action_trigger.cpp:1687</div></div>
+<div class="ttc" id="aclassSupla_1_1Control_1_1ActionTrigger_html_a634bb3346a25c168ebaf0fd6847ef6fc"><div class="ttname"><a href="classSupla_1_1Control_1_1ActionTrigger.html#a634bb3346a25c168ebaf0fd6847ef6fc">Supla::Control::ActionTrigger::purgeConfig</a></div><div class="ttdeci">void purgeConfig() override</div><div class="ttdoc">Removes all configration data related to the element from Storage::Config.</div><div class="ttdef"><b>Definition</b> action_trigger.cpp:1703</div></div>
 <div class="ttc" id="aclassSupla_1_1Control_1_1ActionTrigger_html_a92fb57fbb265fe99136595e1b9a59ebf"><div class="ttname"><a href="classSupla_1_1Control_1_1ActionTrigger.html#a92fb57fbb265fe99136595e1b9a59ebf">Supla::Control::ActionTrigger::onRegistered</a></div><div class="ttdeci">void onRegistered(Supla::Protocol::SuplaSrpc *suplaSrpc=nullptr) override</div><div class="ttdoc">Method called each time when device successfully registers to Supla server.</div><div class="ttdef"><b>Definition</b> action_trigger.cpp:499</div></div>
 <div class="ttc" id="aclassSupla_1_1Control_1_1ActionTrigger_html_acb1b2931d9b28d135f31226a72405f3c"><div class="ttname"><a href="classSupla_1_1Control_1_1ActionTrigger.html#acb1b2931d9b28d135f31226a72405f3c">Supla::Control::ActionTrigger::onInit</a></div><div class="ttdeci">void onInit() override</div><div class="ttdoc">Third method called on element in SuplaDevice.begin()</div><div class="ttdef"><b>Definition</b> action_trigger.cpp:891</div></div>
 <div class="ttc" id="aclassSupla_1_1Control_1_1ActionTrigger_html_ad2217963796c741cf235e1bb3c66ecc0"><div class="ttname"><a href="classSupla_1_1Control_1_1ActionTrigger.html#ad2217963796c741cf235e1bb3c66ecc0">Supla::Control::ActionTrigger::onLoadState</a></div><div class="ttdeci">void onLoadState() override</div><div class="ttdoc">Second method called on element in SuplaDevice.begin().</div><div class="ttdef"><b>Definition</b> action_trigger.cpp:1274</div></div>

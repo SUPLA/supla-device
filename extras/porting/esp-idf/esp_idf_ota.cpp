@@ -314,7 +314,7 @@ void Supla::EspIdfOta::iterate() {
     return;
   }
   int checkStatusCode = esp_http_client_get_status_code(client);
-  if (checkStatusCode != 200) {
+  if (checkStatusCode != 200 && checkStatusCode != 404) {
     snprintf(buf,
              BUF_SIZE,
              "SW update: update check failed with status code %d",
@@ -344,7 +344,8 @@ void Supla::EspIdfOta::iterate() {
                              reinterpret_cast<char *>(otaBuffer + responseSize),
                              BUFFER_SIZE - responseSize);
     if (dataRead < 0) {
-      retryAllowed = mode != Supla::SwUpdateMode::OnlyCheck;
+      retryAllowed = checkStatusCode == 200 &&
+                     mode != Supla::SwUpdateMode::OnlyCheck;
       fail("SW update: data read error");
       return;
     } else if (dataRead > 0) {
@@ -362,7 +363,8 @@ void Supla::EspIdfOta::iterate() {
       if (esp_http_client_is_complete_data_received(client) == true) {
         break;
       }
-      retryAllowed = mode != Supla::SwUpdateMode::OnlyCheck;
+      retryAllowed = checkStatusCode == 200 &&
+                     mode != Supla::SwUpdateMode::OnlyCheck;
       fail("SW update: data read error");
       return;
     }
@@ -372,14 +374,28 @@ void Supla::EspIdfOta::iterate() {
     fail("SW update: error in receiving check update response");
     return;
   }
-  cJSON *json = cJSON_Parse(reinterpret_cast<const char *>(otaBuffer));
+  const char *body = reinterpret_cast<const char *>(otaBuffer);
+  const char *parseEnd = nullptr;
+  cJSON *json = checkStatusCode == 404 ?
+      cJSON_ParseWithOpts(body, &parseEnd, true) : cJSON_Parse(body);
+  cJSON *status = cJSON_GetObjectItemCaseSensitive(json, "status");
+  cJSON *latestUpdate = cJSON_GetObjectItemCaseSensitive(json, "latestUpdate");
+  // Products enter the SUPLA Updates catalog with their first published
+  // update. Until then, 404 "Unknown product" is reported as UP_TO_DATE.
+  if (checkStatusCode == 404 &&
+      (parseEnd != body + responseSize ||
+       !cJSON_IsString(status) || status->valuestring == nullptr ||
+       strcmp(status->valuestring, "Unknown product") != 0 ||
+       latestUpdate != nullptr)) {
+    cJSON_Delete(json);
+    fail("SW update: update check failed with status code 404");
+    return;
+  }
 
   if (json == nullptr) {
     fail("SW update: failed to parse check update response");
     return;
   }
-  cJSON *status = cJSON_GetObjectItemCaseSensitive(json, "status");
-  cJSON *latestUpdate = cJSON_GetObjectItemCaseSensitive(json, "latestUpdate");
   if (cJSON_IsString(status) && (status->valuestring != NULL)) {
     snprintf(buf, BUF_SIZE, "SW update status: %s", status->valuestring);
     SUPLA_LOG_INFO("%s", buf);

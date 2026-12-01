@@ -303,14 +303,13 @@ class HvacMqttHandler : public MqttChannelHandler {
         "%s"
         "}";
 
-    char c = '\0';
     size_t bufferSize = 0;
     char *payload = {};
     for (int i = 0; i < 2; i++) {
-      bufferSize =
+      const int written =
           SUPLA_MQTT_SNPRINTF(
-              i ? payload : &c,
-              i ? bufferSize : 1,
+              payload,
+              bufferSize,
               cfg,
               mqtt->getHAAvailability(ch),
               mqtt->getPrefix(),
@@ -342,9 +341,16 @@ class HvacMqttHandler : public MqttChannelHandler {
                    : "\"temperature_command_topic\":\"~/set/"
                      "temperature_setpoint\","
                      "\"temperature_state_topic\":\"~/state/"
-                     "temperature_setpoint\"")) +
-          1;
+                     "temperature_setpoint\""));
+
+      if (written < 0 ||
+          (i != 0 && static_cast<size_t>(written) >= bufferSize)) {
+        delete[] payload;
+        return;
+      }
+
       if (i == 0) {
+        bufferSize = static_cast<size_t>(written) + 1;
         payload = new char[bufferSize];
         if (payload == nullptr) {
           return;

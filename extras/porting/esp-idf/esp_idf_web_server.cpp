@@ -175,12 +175,6 @@ static bool validateHost(httpd_req_t *req) {
   return true;
 }
 
-#ifndef SUPLA_CSRF_LOGIN_SETUP_PROTECTION
-// Temporary workaround for missing CSRF protection handling in mobile
-// client for login and setup pages.
-#define SUPLA_CSRF_LOGIN_SETUP_PROTECTION 0
-#endif
-
 static bool readCsrfTokenFromBody(httpd_req_t *req,
                                   char *csrfToken,
                                   size_t csrfTokenLen) {
@@ -2088,14 +2082,13 @@ bool Supla::EspIdfWebServer::login(httpd_req_t *req,
       }
 
       buf[offset] = '\0';
-#if SUPLA_CSRF_LOGIN_SETUP_PROTECTION
       char csrfToken[65] = {};
-      httpd_query_key_value(buf, "csrf", csrfToken, sizeof(csrfToken));
-      if (!isCsrfTokenValid(csrfToken)) {
+      if (httpd_query_key_value(buf, "csrf", csrfToken, sizeof(csrfToken)) !=
+              ESP_OK ||
+          !isCsrfTokenValid(csrfToken)) {
         SUPLA_LOG_WARNING("Invalid CSRF token on login request");
         return false;
       }
-#endif
       char formPassword[64] = {};
       httpd_query_key_value(buf, "cfg_pwd", formPassword, sizeof(formPassword));
       urlDecodeInplace(formPassword, sizeof(formPassword));
@@ -2159,7 +2152,8 @@ void Supla::EspIdfWebServer::handleLogout(httpd_req_t *req) {
 
 Supla::SetupRequestResult Supla::EspIdfWebServer::handleSetup(
     httpd_req_t *req, char *sessionCookie, int sessionCookieLen) {
-  char buf[256] = {};
+  // Keep the existing password form capacity plus the CSRF field.
+  char buf[256 + sizeof("&csrf=") - 1 + 32] = {};
   int ret = 0;
   size_t remaining = req->content_len;
 
@@ -2184,14 +2178,13 @@ Supla::SetupRequestResult Supla::EspIdfWebServer::handleSetup(
     return SetupRequestResult::INVALID_REQUEST;
   }
 
-#if SUPLA_CSRF_LOGIN_SETUP_PROTECTION
   char csrfToken[65] = {};
-  httpd_query_key_value(buf, "csrf", csrfToken, sizeof(csrfToken));
-  if (!isCsrfTokenValid(csrfToken)) {
+  if (httpd_query_key_value(buf, "csrf", csrfToken, sizeof(csrfToken)) !=
+          ESP_OK ||
+      !isCsrfTokenValid(csrfToken)) {
     SUPLA_LOG_WARNING("Invalid CSRF token on setup request");
     return SetupRequestResult::INVALID_REQUEST;
   }
-#endif
 
   char oldPassword[64] = {};
   char password[64] = {};

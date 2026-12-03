@@ -36,6 +36,8 @@ class MigrationConfig : public KeyValue {
                            : KeyValue::forEachKey(filter, callback, ctx);
   }
   int getBlobSize(const char *key) override {
+    if (failIdentitySize && !strcmp(key, "sl-identity")) return -1;
+    if (failFenceSize && !strcmp(key, "sl-migration")) return -1;
     int size = KeyValue::getBlobSize(key);
     if (strstr(key, "hvac_cfg2") || strstr(key, "cnt_cfg2") ||
         strstr(key, "valve_cfg2") || !strncmp(key, "sl-peer-", 8) ||
@@ -60,6 +62,12 @@ class MigrationConfig : public KeyValue {
   bool setBlob(const char *key, const char *value, size_t size) override {
     return !failWrite && KeyValue::setBlob(key, value, size);
   }
+  bool getBlob(const char *key, char *value, size_t size) override {
+    if (!strcmp(key, "sl-identity") && ++identityReads == failIdentityRead) {
+      return false;
+    }
+    return KeyValue::getBlob(key, value, size);
+  }
   bool eraseKey(const char *key) override {
     return !failErase && KeyValue::eraseKey(key);
   }
@@ -79,6 +87,10 @@ class MigrationConfig : public KeyValue {
   }
   int commits = 0;
   int failCommit = -1;
+  int identityReads = 0;
+  int failIdentityRead = -1;
+  bool failIdentitySize = false;
+  bool failFenceSize = false;
   bool failWrite = false;
   bool failErase = false;
   std::vector<uint8_t> disk;
@@ -199,6 +211,133 @@ TEST_F(ServerMigrationTests, AllSlotsUseOldMapAndPreserveScalarsAndRoot) {
   config.reboot();
   identity.load(&config);
   EXPECT_EQ(identity.resolve(701).channelNumber, 0);
+  sanitized();
+}
+TEST_F(ServerMigrationTests, LegacyBootFinishesLocallyAndOnlyOnce) {
+  install();
+  const auto epoch = identity.rootEpoch();
+  ASSERT_TRUE(identity.loadForLegacy(&config));
+  sanitized();
+  EXPECT_FALSE(identity.scopeFenced());
+  EXPECT_EQ(identity.resolve(501).location, ServerChannelLocation::kUnresolved);
+  EXPECT_EQ(identity.rootEpoch(), epoch);
+  EXPECT_LT(config.getBlobSize("sl-identity"), 0);
+  EXPECT_LT(config.getBlobSize("sl-migration"), 0);
+
+  config.reboot();
+  const auto commits = config.commits;
+  EXPECT_TRUE(identity.loadForLegacy(&config));
+  EXPECT_EQ(config.commits, commits);
+  sanitized();
+}
+TEST_F(ServerMigrationTests, LegacyBootPreservesConfigOnIdentityReadFailure) {
+  install();
+  const auto baseline = config.disk;
+  for (int read : {1, 2}) {
+    SCOPED_TRACE(read);
+    config.failIdentityRead = config.identityReads + read;
+    EXPECT_FALSE(identity.loadForLegacy(&config));
+    EXPECT_TRUE(identity.scopeFenced());
+    EXPECT_EQ(config.disk, baseline);
+    EXPECT_GE(config.getBlobSize("sl-identity"), 0);
+    EXPECT_LT(config.getBlobSize("sl-migration"), 0);
+  }
+
+  config.failIdentityRead = -1;
+  config.failIdentitySize = true;
+  EXPECT_FALSE(identity.loadForLegacy(&config));
+  EXPECT_TRUE(identity.scopeFenced());
+  EXPECT_EQ(config.disk, baseline);
+  EXPECT_LT(config.getBlobSize("sl-migration"), 0);
+
+  config.failIdentitySize = false;
+  identity.load(nullptr);
+  config.reboot();
+  ASSERT_TRUE(identity.loadForLegacy(&config));
+  EXPECT_FALSE(identity.scopeFenced());
+  sanitized();
+}
+TEST_F(ServerMigrationTests, LegacyBootDetectsUnreadableIdentityWithoutRefs) {
+  const auto baseline = config.disk;
+  config.failIdentitySize = true;
+  EXPECT_FALSE(identity.loadForLegacy(&config));
+  EXPECT_TRUE(identity.scopeFenced());
+  EXPECT_EQ(config.disk, baseline);
+}
+TEST_F(ServerMigrationTests, LegacyBootPreservesUnreadableMigrationFence) {
+  install();
+  identity.load(nullptr);
+  ASSERT_TRUE(ServerIdentity::configuredServerChanged(&config));
+  const auto baseline = config.disk;
+  config.failFenceSize = true;
+  EXPECT_FALSE(identity.loadForLegacy(&config));
+  EXPECT_TRUE(identity.scopeFenced());
+  EXPECT_EQ(config.disk, baseline);
+
+  config.failFenceSize = false;
+  ASSERT_TRUE(identity.loadForLegacy(&config));
+  EXPECT_FALSE(identity.scopeFenced());
+  sanitized();
+}
+TEST_F(ServerMigrationTests, LegacyBootReplaysEveryInterruptedCommit) {
+  install();
+  const auto baseline = config.disk;
+  // Fence, three feature records, phase update, identity and fence removal.
+  for (int phase = 1; phase <= 7; ++phase) {
+    SCOPED_TRACE(phase);
+    identity.load(nullptr);
+    config.disk = baseline;
+    config.reboot();
+    config.failCommit = config.commits + phase;
+    EXPECT_FALSE(identity.loadForLegacy(&config));
+    EXPECT_TRUE(identity.scopeFenced());
+    EXPECT_EQ(identity.resolve(501).location,
+              ServerChannelLocation::kUnresolved);
+
+    config.failCommit = -1;
+    identity.load(nullptr);
+    config.reboot();
+    // After the map was removed, retrying cleanup only needs one commit.
+    config.failWrite = phase == 7;
+    const int beforeRetry = config.commits;
+    ASSERT_TRUE(identity.loadForLegacy(&config));
+    config.failWrite = false;
+    if (phase == 7) {
+      EXPECT_EQ(config.commits, beforeRetry + 1);
+    }
+    EXPECT_FALSE(identity.scopeFenced());
+    EXPECT_LT(config.getBlobSize("sl-identity"), 0);
+    EXPECT_LT(config.getBlobSize("sl-migration"), 0);
+    sanitized();
+  }
+}
+TEST_F(ServerMigrationTests, LegacyBootPreservesDeferredMigrationOnReadError) {
+  install();
+  identity.load(nullptr);
+  ASSERT_TRUE(ServerIdentity::configuredServerChanged(&config));
+  const auto baseline = config.disk;
+  config.reboot();
+
+  config.failIdentityRead = config.identityReads + 1;
+  EXPECT_FALSE(identity.loadForLegacy(&config));
+  EXPECT_TRUE(identity.scopeFenced());
+  EXPECT_EQ(config.disk, baseline);
+
+  config.failIdentityRead = -1;
+  identity.load(nullptr);
+  config.reboot();
+  ASSERT_TRUE(identity.loadForLegacy(&config));
+  sanitized();
+}
+TEST_F(ServerMigrationTests, LegacyBootFinishesExistingServerChange) {
+  install();
+  ASSERT_TRUE(ServerIdentity::configuredServerChanged(&config));
+  ASSERT_TRUE(identity.scopeFenced());
+  config.reboot();
+  ASSERT_TRUE(identity.loadForLegacy(&config));
+  EXPECT_FALSE(identity.scopeFenced());
+  EXPECT_LT(config.getBlobSize("sl-identity"), 0);
+  EXPECT_LT(config.getBlobSize("sl-migration"), 0);
   sanitized();
 }
 TEST_F(ServerMigrationTests, IdenticalAndReorderedMapsDoNotWrite) {

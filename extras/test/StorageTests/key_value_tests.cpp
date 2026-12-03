@@ -813,7 +813,7 @@ TEST(KeyValueIterationTests, EmptyStopAndInvalidArgumentsAreDistinct) {
 TEST(KeyValueIterationTests, UnsupportedBackendCannotMasqueradeAsEmptyStorage) {
   ConfigMock config;
   ConfigKeyCollector found;
-  EXPECT_EQ(config.forEachKey("", found.collect, &found),
+  EXPECT_EQ(config.Supla::Config::forEachKey("", found.collect, &found),
             Supla::ConfigIterationResult::UNSUPPORTED);
   EXPECT_EQ(found.visits, 0);
 }

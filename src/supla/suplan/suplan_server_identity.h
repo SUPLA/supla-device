@@ -31,6 +31,7 @@ class ServerIdentity {
   ServerIdentity(const ServerIdentity &) = delete;
   ServerIdentity &operator=(const ServerIdentity &) = delete;
   void load(Config *config);
+  bool loadForLegacy(Config *config);
   bool retryLegacyCleanup();
   bool capable() const;
   static const ServerIdentity *current() { return active; }
@@ -81,8 +82,10 @@ class ServerIdentity {
       kIdentityPrefix + 5 * SUPLA_CHANNELMAXCOUNT + 2;
   bool ensureRoot();
   bool beginMigration(bool full,
-      const TSD_SuplaDeviceIdentities *next = nullptr, int removed = -1);
+      const TSD_SuplaDeviceIdentities *next = nullptr, int removed = -1,
+      bool legacyDowngrade = false);
   bool resumeMigration(bool reload);
+  bool clearMigrationFence();
   void notifyMigration();
   static ServerIdentity *active;
   void abandonRegistration();

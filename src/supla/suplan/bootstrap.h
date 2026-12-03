@@ -5,6 +5,12 @@
 
 #include <stdint.h>
 
+namespace Supla {
+namespace Device {
+constexpr uint8_t kSupLanMinSrpcVersion = 29;
+}  // namespace Device
+}  // namespace Supla
+
 #ifndef ARDUINO_ARCH_AVR
 #include <new>
 #include <utility>
@@ -12,6 +18,7 @@ class SuplaDeviceClass;
 namespace Supla {
 namespace SupLan { class CryptoPort; }
 namespace Device {
+
 // Private SDK ownership boundary. Factories are linked by enableSupLan,
 // not by begin(): firmware without opt-in does not retain platform pools.
 class SupLanStack {

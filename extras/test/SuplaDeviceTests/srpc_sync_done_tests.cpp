@@ -53,10 +53,12 @@ class PendingElement : public Supla::Element {
   bool pending = true;
 };
 
-uint32_t captureRegistrationFlags(int version, bool sleeping) {
+uint32_t captureRegistrationFlags(int version, bool sleeping,
+                                  uint32_t initialFlags = 0) {
   Supla::RegisterDevice::resetToDefaults();
   Supla::RegisterDevice::setServerName("supla.example");
   Supla::RegisterDevice::setEmail("user@example.com");
+  Supla::RegisterDevice::addFlags(initialFlags);
   if (sleeping) {
     Supla::RegisterDevice::addFlags(SUPLA_DEVICE_FLAG_SLEEP_MODE_ENABLED);
   }
@@ -120,6 +122,13 @@ TEST_F(SuplaSrpcSyncDoneTests,
   EXPECT_EQ(captureRegistrationFlags(29, false) &
                 SUPLA_DEVICE_FLAG_SYNC_DONE_SUPPORTED,
             0U);
+}
+
+TEST_F(SuplaSrpcSyncDoneTests,
+       LegacyRegistrationClearsPreviouslyAdvertisedV29Flags) {
+  constexpr uint32_t v29Flags = SUPLA_DEVICE_FLAG_SUPLAN_SUPPORTED |
+                               SUPLA_DEVICE_FLAG_SYNC_DONE_SUPPORTED;
+  EXPECT_EQ(captureRegistrationFlags(28, true, v29Flags) & v29Flags, 0u);
 }
 
 TEST_F(SuplaSrpcSyncDoneTests, SleepingV29WaitsForSyncDone) {

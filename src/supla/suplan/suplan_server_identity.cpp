@@ -315,6 +315,56 @@ void Supla::Device::ServerIdentity::load(Config *cfg) {
       deviceId, static_cast<unsigned>(count), rootEpoch());
 }
 
+bool Supla::Device::ServerIdentity::loadForLegacy(Config *cfg) {
+  load(cfg);
+  if (!cfg) return true;
+
+  const bool hasIdentity = identityValid || cfg->getBlobSize(kIdentityKey) >= 0;
+  const bool hasFence = migrationPending ||
+      cfg->getBlobSize(kMigrationKey) >= 0;
+
+  bool lookupFailed = false;
+  if ((!hasIdentity || !hasFence) && !legacyCleanupPending) {
+    // Confirm absence separately from blob size, which also reports errors.
+    struct MissingKeys {
+      bool identity;
+      bool fence;
+    } missing{!hasIdentity, !hasFence};
+    lookupFailed = cfg->forEachKey(
+        "sl-",
+        [](const char *key, ConfigValueType, void *context) {
+          const auto &missing = *static_cast<const MissingKeys *>(context);
+          return !(missing.identity && !strcmp(key, kIdentityKey)) &&
+                 !(missing.fence && !strcmp(key, kMigrationKey));
+        },
+        &missing) != ConfigIterationResult::COMPLETED;
+  }
+  if (legacyCleanupPending || lookupFailed ||
+      (hasIdentity && !identityValid)) {
+    migrationPending = fullMigration = transition = true;
+    return false;
+  }
+  const bool hasSupLanState = cfg->getBlobSize(kRootKey) >= 0 ||
+      cfg->getBlobSize(SupLanPeerStore::kKey) >= 0;
+  if (!hasIdentity && !hasFence &&
+      !(hasSupLanState && ServerMigration::hasServerState(cfg))) return true;
+
+  // Element configuration has not been loaded yet.
+  migrationPending = hasFence;
+  if (!beginMigration(true, nullptr, -1, true)) return false;
+
+  // Keep the replay record until all references and peer state have been
+  // converted and the old map has been durably removed.
+  if (hasIdentity && (!cfg->eraseKey(kIdentityKey) || !cfg->commit()))
+    return false;
+  // Conversion and map removal are durable. Either outcome of an interrupted
+  // fence removal is safe on the next boot.
+  if (!cfg->eraseKey(kMigrationKey) || !cfg->commit()) return false;
+  load(cfg);
+  SUPLA_LOG_INFO("SupLAN: migrated stored configuration to legacy protocol");
+  return true;
+}
+
 bool Supla::Device::ServerIdentity::retryLegacyCleanup() {
   const ChangeScope change(&changes);
   if (legacyCleanupPending) load(config);
@@ -414,27 +464,29 @@ void Supla::Device::ServerIdentity::syncDone() {
       }
       identityDurable = true;
     }
-    if (migrationPending) {
-      // Erasure must be durable before SERVER can become READY. On failure,
-      // restage the fence, so unrelated later commits cannot release it.
-      Buffer fence(ServerMigration::kMaxSize);
-      const int size = config->getBlobSize(kMigrationKey);
-      if (!fence.data || size < ServerMigration::kPrefix + 2 ||
-          size > ServerMigration::kMaxSize ||
-          !config->getBlob(kMigrationKey,
-              reinterpret_cast<char *>(fence.data), size)) return;
-      if (!config->eraseKey(kMigrationKey) || !config->commit()) {
-        config->setBlob(kMigrationKey,
-            reinterpret_cast<const char *>(fence.data), size);
-        return;
-      }
-      migrationPending = fullMigration = false;
-    }
+    if (migrationPending && !clearMigrationFence()) return;
     syncComplete = true;
     transition = false;
     identityGeneration = Supla::Channel::identityGeneration();
   }
 }
+bool Supla::Device::ServerIdentity::clearMigrationFence() {
+  // Restage the replay record on failure so later commits cannot release it.
+  Buffer fence(ServerMigration::kMaxSize);
+  const int size = config->getBlobSize(kMigrationKey);
+  if (!fence.data || size < ServerMigration::kPrefix + 2 ||
+      size > ServerMigration::kMaxSize ||
+      !config->getBlob(kMigrationKey,
+          reinterpret_cast<char *>(fence.data), size)) return false;
+  if (!config->eraseKey(kMigrationKey) || !config->commit()) {
+    config->setBlob(kMigrationKey,
+        reinterpret_cast<const char *>(fence.data), size);
+    return false;
+  }
+  migrationPending = fullMigration = false;
+  return true;
+}
+
 bool Supla::Device::ServerIdentity::identityTransition() const {
   return transition || (identityValid && identityGeneration !=
       Supla::Channel::identityGeneration());
@@ -765,15 +817,24 @@ bool Supla::Device::ServerIdentity::configuredService(
 }
 
 bool Supla::Device::ServerIdentity::beginMigration(bool full,
-    const TSD_SuplaDeviceIdentities *next, int removed) {
+    const TSD_SuplaDeviceIdentities *next, int removed, bool legacyDowngrade) {
   const ChangeScope change(&changes);
   if (!config) return false;
-  bool existed = config->getBlobSize(kMigrationKey) >= 0;
+  int size = config->getBlobSize(kMigrationKey);
+  bool existed = size >= 0;
+  if (legacyDowngrade && migrationPending && !existed) return false;
   const bool oldPending = migrationPending;
   const bool oldFull = fullMigration;
   const bool oldTransition = transition;
   const bool oldSync = syncComplete;
   const bool oldAccepted = identitiesAccepted;
+  const auto restoreScopeAfterRefusal = [&] {
+    migrationPending = oldPending;
+    fullMigration = oldFull;
+    transition = oldTransition;
+    syncComplete = oldSync;
+    identitiesAccepted = oldAccepted;
+  };
   migrationPending = true;
   fullMigration = fullMigration || full;
   identitiesAccepted = syncComplete = false;
@@ -784,13 +845,16 @@ bool Supla::Device::ServerIdentity::beginMigration(bool full,
   Buffer workspace(ServerMigration::kMaxSize);
   if (!workspace.data) return false;
   auto fence = workspace.data;
-  int size = config->getBlobSize(kMigrationKey);
   if (existed) {
     if (size < ServerMigration::kPrefix + 2 ||
         size > ServerMigration::kMaxSize ||
         !config->getBlob(kMigrationKey,
             reinterpret_cast<char *>(fence), size) ||
         !validMigration(fence, size)) return false;
+    // Legacy boot verified the map is absent. A completed full conversion
+    // only needs to remove its fence after an interrupted cleanup.
+    if (legacyDowngrade && !identityValid && fence[1] == 2 && fence[2])
+      return true;
     bool oldMapIsCurrent = identityValid &&
         get32(fence + 4) == static_cast<uint32_t>(deviceId);
     for (int i = 0; i < fence[3] && oldMapIsCurrent; ++i) {
@@ -821,7 +885,7 @@ bool Supla::Device::ServerIdentity::beginMigration(bool full,
       const bool notify = fence[1] != 2 || full || changesCurrent;
       workspace.reset();
       if (notify) notifyMigration();
-      return resumeMigration(true);
+      return resumeMigration(!legacyDowngrade);
     } else if (full) {
       fence[2] = 1;
     }
@@ -837,15 +901,19 @@ bool Supla::Device::ServerIdentity::beginMigration(bool full,
         fence[12 + n / 8] |= 1u << (n % 8);
     }
     // Read the persisted OLD map, not incidental current registration order.
-    Buffer previous(kIdentityMaxSize);
     const int oldSize = config->getBlobSize(kIdentityKey);
-    if (!previous.data) return false;
-    if (identityValid && oldSize >= kIdentityPrefix + 2 &&
-        oldSize <= kIdentityMaxSize &&
-        config->getBlob(kIdentityKey,
-            reinterpret_cast<char *>(previous.data), oldSize) &&
-        valid(previous.data, oldSize) &&
-        oldSize == kIdentityPrefix + 5 * previous.data[1] + 2) {
+    if (identityValid || (legacyDowngrade && oldSize >= 0)) {
+      Buffer previous(kIdentityMaxSize);
+      if (!identityValid || !previous.data ||
+          oldSize < kIdentityPrefix + 2 || oldSize > kIdentityMaxSize ||
+          !config->getBlob(kIdentityKey,
+              reinterpret_cast<char *>(previous.data), oldSize) ||
+          !valid(previous.data, oldSize) ||
+          oldSize != kIdentityPrefix + 5 * previous.data[1] + 2) {
+        if (removed >= 0 && !full) restoreScopeAfterRefusal();
+        return false;
+      }
+
       fence[3] = previous.data[1];
       for (int i = 0; i < fence[3]; ++i) {
         auto out = fence + ServerMigration::kPrefix + 6 * i;
@@ -877,11 +945,7 @@ bool Supla::Device::ServerIdentity::beginMigration(bool full,
   if (!persist(kMigrationKey, fence, size)) {
     if (!full && !existed) {
       // The proposed local removal/renumbering was refused. Nothing migrated.
-      migrationPending = oldPending;
-      fullMigration = oldFull;
-      transition = oldTransition;
-      syncComplete = oldSync;
-      identitiesAccepted = oldAccepted;
+      restoreScopeAfterRefusal();
     } else {
       notifyMigration();
     }
@@ -889,7 +953,7 @@ bool Supla::Device::ServerIdentity::beginMigration(bool full,
   }
   workspace.reset();
   notifyMigration();
-  return topologyReady ? resumeMigration(true) : true;
+  return topologyReady ? resumeMigration(!legacyDowngrade) : true;
 }
 
 bool Supla::Device::ServerIdentity::resumeMigration(bool reload) {
@@ -906,6 +970,7 @@ bool Supla::Device::ServerIdentity::resumeMigration(bool reload) {
   if (!topologyReady) return true;
   if (fence[1] == 0) {
     // Deferred explicit user intent was recorded before dynamic topology load.
+    if (fence[3] && !identityValid) return false;
     memset(fence + 12, 0, 32);
     for (auto ch = Supla::Channel::Begin(); ch; ch = ch->next()) {
       const auto n = ch->getChannelNumber();

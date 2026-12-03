@@ -912,6 +912,17 @@ char SRPC_ICACHE_FLASH srpc_getdata(void *_srpc, TsrpcReceivedData *rd,
     }
 #endif
 
+#if defined(SUPLA_DEVICE) || defined(ARDUINO) || defined(ESP8266) || \
+    defined(ESP32) || defined(__AVR__)
+    // The Server can use a newer packet version for a compatible call.
+    // Gate the call itself against the Device's configured protocol version.
+    if (sproto_get_version(srpc->proto) <
+        srpc_call_min_version_required(_srpc, srpc->sdp.call_id)) {
+      rd->call_id = 0;
+      return lck_unlock_r(srpc->lck, SUPLA_RESULT_FALSE);
+    }
+#endif
+
     // first one
     rd->data.dcs_ping = NULL;
 

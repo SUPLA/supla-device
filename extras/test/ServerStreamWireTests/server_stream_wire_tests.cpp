@@ -12,6 +12,7 @@ struct Wire {
   std::vector<char> bytes;
   bool accepted = false;
   int calls = 0;
+  unsigned int callId = 0;
   TSD_SuplaRemoteChannelState state = {};
   static int read(void *out, int count, void *context) {
     auto self = static_cast<Wire *>(context);
@@ -27,19 +28,20 @@ struct Wire {
     ++self->calls;
     TsrpcReceivedData data = {};
     self->accepted = srpc_getdata(parser, &data, 0) == SUPLA_RESULT_TRUE;
-    if (self->accepted) {
-      EXPECT_EQ(data.call_id, SUPLA_SD_CALL_REMOTE_CHANNEL_STATE);
+    self->callId = data.call_id;
+    if (self->accepted && data.call_id == SUPLA_SD_CALL_REMOTE_CHANNEL_STATE) {
       ASSERT_NE(data.data.sd_remote_channel_state, nullptr);
       self->state = *data.data.sd_remote_channel_state;
     }
     srpc_rd_free(&data);
   }
-  void run(size_t size) {
+  void run(size_t size, unsigned char version = 29,
+           unsigned int call = SUPLA_SD_CALL_REMOTE_CHANNEL_STATE) {
     TSuplaDataPacket packet = {};
     memcpy(packet.tag, "SUPLA", SUPLA_TAG_SIZE);
     packet.version = 29;
     packet.rr_id = 1;
-    packet.call_id = SUPLA_SD_CALL_REMOTE_CHANNEL_STATE;
+    packet.call_id = call;
     packet.data_size = size;
     TSD_SuplaRemoteChannelState value = {};
     value.ChannelId = 1001;
@@ -58,8 +60,8 @@ struct Wire {
     params.user_params = this;
     auto parser = srpc_init(&params);
     ASSERT_NE(parser, nullptr);
-    srpc_set_proto_version(parser, 29);
-    srpc_iterate(parser);
+    srpc_set_proto_version(parser, version);
+    EXPECT_EQ(srpc_iterate(parser), SUPLA_RESULT_TRUE);
     srpc_free(parser);
   }
 };
@@ -68,8 +70,24 @@ TEST(ServerStreamWire, ActualSrpcParserAcceptsExact40BytePayload) {
   wire.run(40);
   ASSERT_EQ(wire.calls, 1);
   ASSERT_TRUE(wire.accepted);
+  EXPECT_EQ(wire.callId, SUPLA_SD_CALL_REMOTE_CHANNEL_STATE);
   EXPECT_EQ(wire.state.ChannelId, 1001);
   EXPECT_EQ(wire.state.Channel.Number, 0xff);
+}
+TEST(ServerStreamWire, ActualSrpcParserUsesLocalVersionForIncomingCalls) {
+  Wire wire;
+  wire.run(sizeof(TSD_SuplaRemoteChannelState), 28);
+  EXPECT_FALSE(wire.accepted);
+  wire.run(0, 28, SUPLA_SD_CALL_DEVICE_SYNC_DONE);
+  EXPECT_FALSE(wire.accepted);
+  wire.run(sizeof(TSD_ChannelConfigFinished), 20,
+           SUPLA_SD_CALL_CHANNEL_CONFIG_FINISHED);
+  EXPECT_FALSE(wire.accepted);
+  wire.run(sizeof(TSD_ChannelConfigFinished), 28,
+           SUPLA_SD_CALL_CHANNEL_CONFIG_FINISHED);
+  EXPECT_TRUE(wire.accepted);
+  EXPECT_EQ(wire.callId, SUPLA_SD_CALL_CHANNEL_CONFIG_FINISHED);
+  EXPECT_EQ(wire.calls, 4);
 }
 TEST(ServerStreamWire, ActualSrpcParserRejectsTruncatedAndOversizedPayload) {
   for (size_t size : {0, 1, 39, 41, 80}) {

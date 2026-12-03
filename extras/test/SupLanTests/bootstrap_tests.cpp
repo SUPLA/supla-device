@@ -156,6 +156,74 @@ TEST_F(SupLanBootstrap, DisabledBothVersionsDoNotConstructOrAdvertise) {
   }
   EXPECT_EQ(creates, 0);
 }
+TEST_F(SupLanBootstrap, OlderBeginMigratesBeforeLoadingHvacConfig) {
+  Supla::Sensor::VirtualThermometer thermometer;
+  OutputSimulator output;
+  Supla::Control::HvacBase hvac(&output);
+  {
+    SuplaDeviceClass beta;
+    ASSERT_TRUE(beta.begin(kSupLanMinSrpcVersion));
+    auto &identity = beta.getSrpcLayer()->serverIdentity();
+    ASSERT_TRUE(identity.registrationStarted());
+    identity.registrationSucceeded();
+    TSD_SuplaDeviceIdentities ids = {};
+    ids.DeviceId = 202;
+    ids.ChannelCount = 2;
+    ids.ChannelId[0] = 501;
+    ids.ChannelId[1] = 601;
+    ASSERT_EQ(identity.accept(ids).Result, SUPLA_SUPLAN_RESULT_OK);
+    identity.syncDone();
+  }
+  const auto function = SUPLA_CHANNELFNC_HVAC_THERMOSTAT;
+  ASSERT_TRUE(config.setChannelFunction(hvac.getChannelNumber(), function));
+  TChannelConfig_HVAC wire = {};
+  wire.MainThermometerChannelId = 501;
+  const auto stored =
+      Supla::Control::storeHvacConfig(
+          Supla::Control::HvacConfiguration::fromServer(wire), function);
+  char key[SUPLA_CONFIG_MAX_KEY_SIZE] = {};
+  Supla::Config::generateKey(key, hvac.getChannelNumber(), "hvac_cfg2");
+  ASSERT_TRUE(config.setBlob(key, reinterpret_cast<const char *>(&stored),
+                             sizeof(stored)));
+  ASSERT_TRUE(config.commit());
+
+  {
+    config.failCommit = true;
+    SuplaDeviceClass blocked;
+    blocked.enableLastStateLog();
+    ASSERT_TRUE(blocked.begin(kSupLanMinSrpcVersion - 1));
+    auto *srpc = blocked.getSrpcLayer();
+    ASSERT_TRUE(srpc->serverIdentity().scopeFenced());
+    ASSERT_FALSE(network.ready);
+    blocked.iterate();
+    ASSERT_TRUE(blocked.prepareLastStateLog());
+    bool migrationLogged = false;
+    while (const char *entry = blocked.getLastStateLog()) {
+      migrationLogged |= strstr(entry, "SupLAN migration failed") != nullptr;
+    }
+    EXPECT_TRUE(migrationLogged);
+    EXPECT_FALSE(srpc->iterate(0));
+    EXPECT_EQ(blocked.getCurrentStatus(), STATUS_UNKNOWN_ERROR);
+
+    ASSERT_TRUE(config.setSuplaCommProtocolEnabled(false));
+    ASSERT_TRUE(srpc->onLoadConfig());
+    ASSERT_FALSE(srpc->isEnabled());
+    blocked.status(STATUS_INITIALIZED, nullptr);
+    EXPECT_FALSE(srpc->iterate(0));
+    EXPECT_EQ(blocked.getCurrentStatus(), STATUS_INITIALIZED);
+  }
+  config.failCommit = false;
+  config.reboot();
+
+  SuplaDeviceClass legacy;
+  ASSERT_TRUE(legacy.begin(kSupLanMinSrpcVersion - 1));
+  EXPECT_EQ(hvac.getMainThermometerChannelNo(), thermometer.getChannelNumber());
+  EXPECT_FALSE(legacy.getSrpcLayer()->serverIdentity().scopeFenced());
+  auto &cfg = static_cast<Supla::Config &>(config);
+  EXPECT_LT(cfg.getBlobSize("sl-identity"), 0);
+  EXPECT_LT(cfg.getBlobSize("sl-migration"), 0);
+}
+
 TEST_F(SupLanBootstrap, DisabledIdentityKeepsLegacyWireAndLocalConfig) {
   Supla::Sensor::VirtualThermometer thermometer;
   OutputSimulator output;

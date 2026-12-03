@@ -1638,7 +1638,16 @@ bool Supla::Protocol::SuplaSrpc::onLoadConfig() {
 
 void Supla::Protocol::SuplaSrpc::restoreServerIdentity() {
 #ifndef ARDUINO_ARCH_AVR
-  serverIdentityState.load(Supla::Storage::ConfigInstance());
+  auto config = Supla::Storage::ConfigInstance();
+  if (effectiveSrpcVersion(version) < Supla::Device::kSupLanMinSrpcVersion) {
+    if (!serverIdentityState.loadForLegacy(config)) {
+      sdc->addLastStateLog("SupLAN migration failed. Restart device to retry.");
+      SUPLA_LOG_ERROR("SupLAN: migration to legacy protocol failed. "
+                      "Restart device to retry.");
+    }
+  } else {
+    serverIdentityState.load(config);
+  }
 #endif  // !ARDUINO_ARCH_AVR
 }
 
@@ -2628,6 +2637,15 @@ bool Supla::Protocol::SuplaSrpc::iterate(uint32_t _millis) {
     return false;
   }
 
+#ifndef ARDUINO_ARCH_AVR
+  if (effectiveSrpcVersion(version) < Supla::Device::kSupLanMinSrpcVersion &&
+      serverIdentityState.scopeFenced()) {
+    sdc->status(STATUS_UNKNOWN_ERROR,
+                F("SupLAN migration failed. Restart device to retry."));
+    return false;
+  }
+#endif
+
   // rr_id is sender-local. A timed-out anonymous reply cannot safely be
   // assigned to another request on this connection. Close outside callbacks;
   // normal bootstrap reevaluates demand, leaving LAN authorization intact.
@@ -2989,6 +3007,11 @@ void Supla::Protocol::SuplaSrpc::setServerPort(int value) {
 
 void Supla::Protocol::SuplaSrpc::setVersion(int value) {
   version = value;
+  if (effectiveSrpcVersion(version) < Supla::Device::kSupLanMinSrpcVersion) {
+    Supla::RegisterDevice::removeFlags(
+        SUPLA_DEVICE_FLAG_SUPLAN_SUPPORTED |
+        SUPLA_DEVICE_FLAG_SYNC_DONE_SUPPORTED);
+  }
 }
 
 bool Supla::Protocol::SuplaSrpc::hasWriteFailure() const {

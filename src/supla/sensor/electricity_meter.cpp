@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: AC SOFTWARE SP. Z O.O.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <stddef.h>
 #include <string.h>
 #include <supla/time.h>
 #include <supla/log_wrapper.h>
@@ -16,7 +17,8 @@
 #include "supla/element_with_channel_actions.h"
 #include "electricity_meter.h"
 
-Supla::Sensor::ElectricityMeter::ElectricityMeter() {
+Supla::Sensor::ElectricityMeter::ElectricityMeter()
+    : forcePublicationScheduled(false), readParametersReset(false) {
   extChannel.setType(SUPLA_CHANNELTYPE_ELECTRICITY_METER);
   extChannel.setDefaultFunction(SUPLA_CHANNELFNC_ELECTRICITY_METER);
   extChannel.setFlag(SUPLA_CHANNEL_FLAG_CALCFG_RESET_COUNTERS);
@@ -26,7 +28,13 @@ Supla::Sensor::ElectricityMeter::ElectricityMeter() {
 }
 
 void Supla::Sensor::ElectricityMeter::updateChannelValues() {
-  if (!valueChanged && lastChannelUpdateTime != 0) {
+  const bool adaptive = powerUpdateThresholdW != 0;
+  const bool firstUpdate = adaptive ? extChannel.getExtValue()->size == 0 :
+                                      lastChannelUpdateTime == 0;
+  if (!valueChanged && !firstUpdate) {
+    if (adaptive) {
+      publishAdaptiveValue();
+    }
     return;
   }
   valueChanged = false;
@@ -139,14 +147,64 @@ void Supla::Sensor::ElectricityMeter::updateChannelValues() {
     }
   }
 
-  // Prepare extended channel value
-  srpc_evtool_v3_emextended2extended(&emValue, extChannel.getExtValue());
-  if (lastChannelUpdateTime == 0 ||
-      millis() - lastChannelUpdateTime >= refreshRateSec * 1000) {
-    lastChannelUpdateTime = millis();
-    extChannel.setNewValue(emValue);
+  if (adaptive) {
+    publishAdaptiveValue();
+  } else {
+    srpc_evtool_v3_emextended2extended(&emValue, extChannel.getExtValue());
+    if (lastChannelUpdateTime == 0 ||
+        millis() - lastChannelUpdateTime >= refreshRateSec * 1000UL) {
+      lastChannelUpdateTime = millis();
+      extChannel.setNewValue(emValue);
+    }
   }
   runAction(Supla::ON_CHANGE);
+}
+
+void Supla::Sensor::ElectricityMeter::publishAdaptiveValue() {
+  const auto previous = extChannel.getExtValue();
+  const auto now = millis();
+  if (emValue.m_count > 0) {
+    readParametersReset = false;
+  }
+  const bool hasMeasurement = emValue.m_count > 0 ||
+      (emValue.measured_values & EM_VAR_ALL_ENERGY_REGISTERS);
+  const bool force = forcePublicationScheduled && !readParametersReset &&
+      hasMeasurement &&
+      static_cast<int32_t>(now - forcedPublicationTime) >= 0;
+  if (!force && previous->size != 0) {
+    const auto elapsed = now - lastChannelUpdateTime;
+    if (elapsed < refreshRateSec * 1000UL &&
+        (elapsed < minPowerUpdateIntervalSec * 1000UL ||
+         !exceedsPowerUpdateThreshold(*previous))) {
+      return;
+    }
+
+    const auto size = offsetof(TElectricityMeter_ExtendedValue_V3, m) +
+        emValue.m_count * sizeof(TElectricityMeter_Measurement);
+    if (previous->type == EV_TYPE_ELECTRICITY_METER_MEASUREMENT_V3 &&
+        previous->size == size &&
+        memcmp(previous->value, &emValue, size) == 0) {
+      return;
+    }
+  }
+
+  if (srpc_evtool_v3_emextended2extended(&emValue, previous)) {
+    lastChannelUpdateTime = now;
+    extChannel.setNewValue(emValue);
+    if (force) {
+      forcePublicationScheduled = false;
+    }
+  }
+}
+
+void Supla::Sensor::ElectricityMeter::markEnergyMeasured(
+    _supla_int_t measuredValue) {
+  emValue.measured_values |= measuredValue;
+  // An energy-only meter can recover without an instantaneous sample.
+  if (readParametersReset &&
+      !(emValue.measured_values & ~EM_VAR_ALL_ENERGY_REGISTERS)) {
+    readParametersReset = false;
+  }
 }
 
 // energy in 0.00001 kWh
@@ -157,7 +215,7 @@ void Supla::Sensor::ElectricityMeter::setFwdActEnergy(
       valueChanged = true;
     }
     emValue.total_forward_active_energy[phase] = energy;
-    emValue.measured_values |= EM_VAR_FORWARD_ACTIVE_ENERGY;
+    markEnergyMeasured(EM_VAR_FORWARD_ACTIVE_ENERGY);
   }
 }
 
@@ -169,7 +227,7 @@ void Supla::Sensor::ElectricityMeter::setRvrActEnergy(
       valueChanged = true;
     }
     emValue.total_reverse_active_energy[phase] = energy;
-    emValue.measured_values |= EM_VAR_REVERSE_ACTIVE_ENERGY;
+    markEnergyMeasured(EM_VAR_REVERSE_ACTIVE_ENERGY);
   }
 }
 
@@ -181,7 +239,7 @@ void Supla::Sensor::ElectricityMeter::setFwdReactEnergy(
       valueChanged = true;
     }
     emValue.total_forward_reactive_energy[phase] = energy;
-    emValue.measured_values |= EM_VAR_FORWARD_REACTIVE_ENERGY;
+    markEnergyMeasured(EM_VAR_FORWARD_REACTIVE_ENERGY);
   }
 }
 
@@ -193,7 +251,7 @@ void Supla::Sensor::ElectricityMeter::setRvrReactEnergy(
       valueChanged = true;
     }
     emValue.total_reverse_reactive_energy[phase] = energy;
-    emValue.measured_values |= EM_VAR_REVERSE_REACTIVE_ENERGY;
+    markEnergyMeasured(EM_VAR_REVERSE_REACTIVE_ENERGY);
   }
 }
 
@@ -203,7 +261,7 @@ void Supla::Sensor::ElectricityMeter::setFwdBalancedEnergy(uint64_t energy) {
     valueChanged = true;
   }
   emValue.total_forward_active_energy_balanced = energy;
-  emValue.measured_values |= EM_VAR_FORWARD_ACTIVE_ENERGY_BALANCED;
+  markEnergyMeasured(EM_VAR_FORWARD_ACTIVE_ENERGY_BALANCED);
 }
 
 // energy in 0.00001 kWh
@@ -212,7 +270,7 @@ void Supla::Sensor::ElectricityMeter::setRvrBalancedEnergy(uint64_t energy) {
     valueChanged = true;
   }
   emValue.total_reverse_active_energy_balanced = energy;
-  emValue.measured_values |= EM_VAR_REVERSE_ACTIVE_ENERGY_BALANCED;
+  markEnergyMeasured(EM_VAR_REVERSE_ACTIVE_ENERGY_BALANCED);
 }
 
 // voltage in 0.01 V
@@ -232,7 +290,8 @@ void Supla::Sensor::ElectricityMeter::setVoltage(
 void Supla::Sensor::ElectricityMeter::setCurrent(
     int phase, unsigned _supla_int_t current) {
   if (phase >= 0 && phase < MAX_PHASES) {
-    if (rawCurrent[phase] != current) {
+    if (rawCurrent[phase] != current ||
+        (powerUpdateThresholdW != 0 && !currentMeasurementAvailable)) {
       valueChanged = true;
     }
     rawCurrent[phase] = current;
@@ -254,13 +313,55 @@ void Supla::Sensor::ElectricityMeter::setFreq(unsigned _supla_int16_t freq) {
 // power in 0.00001 W
 void Supla::Sensor::ElectricityMeter::setPowerActive(int phase, int64_t power) {
   if (phase >= 0 && phase < MAX_PHASES) {
-    if (rawActivePower[phase] != power) {
+    if (rawActivePower[phase] != power ||
+        (powerUpdateThresholdW != 0 && !powerActiveMeasurementAvailable)) {
       valueChanged = true;
       rawActivePower[phase] = power;
     }
+    activePowerPhases |= uint8_t{1} << phase;
     emValue.m_count = 1;
     powerActiveMeasurementAvailable = true;
   }
+}
+
+bool Supla::Sensor::ElectricityMeter::exceedsPowerUpdateThreshold(
+    const TSuplaChannelExtendedValue &previous) const {
+  constexpr auto measurementOffset =
+      offsetof(TElectricityMeter_ExtendedValue_V3, m);
+  if (activePowerPhases == 0 || emValue.m_count == 0 ||
+      previous.type != EV_TYPE_ELECTRICITY_METER_MEASUREMENT_V3 ||
+      previous.size <
+          measurementOffset + sizeof(TElectricityMeter_Measurement)) {
+    return false;
+  }
+
+  _supla_int_t measuredValues;
+  memcpy(&measuredValues,
+         previous.value + offsetof(TElectricityMeter_ExtendedValue_V3,
+                                   measured_values),
+         sizeof(measuredValues));
+  if (!(measuredValues & (EM_VAR_POWER_ACTIVE | EM_VAR_POWER_ACTIVE_KW))) {
+    return false;
+  }
+
+  constexpr auto powerOffset = measurementOffset +
+      offsetof(TElectricityMeter_Measurement, power_active);
+  const auto threshold = static_cast<int64_t>(powerUpdateThresholdW) * 100000;
+  const int multiplier = measuredValues & EM_VAR_POWER_ACTIVE_KW ? 1000 : 1;
+  for (int phase = 0; phase < MAX_PHASES; phase++) {
+    if (activePowerPhases & (uint8_t{1} << phase)) {
+      _supla_int_t previousPower;
+      memcpy(&previousPower,
+             previous.value + powerOffset + phase * sizeof(previousPower),
+             sizeof(previousPower));
+      const int64_t delta = getPowerActive(emValue, phase) -
+          static_cast<int64_t>(previousPower) * multiplier;
+      if (delta >= threshold || delta <= -threshold) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 // power in 0.00001 var
@@ -379,6 +480,8 @@ void Supla::Sensor::ElectricityMeter::clearCurrentPhaseSequenceFlag() {
 
 void Supla::Sensor::ElectricityMeter::resetReadParameters() {
   emValue.m_count = 0;
+  readParametersReset = true;
+  activePowerPhases = 0;
   if (emValue.measured_values != 0) {
     memset(&emValue.m[0], 0, sizeof(TElectricityMeter_Measurement));
     memset(&rawCurrent, 0, sizeof(rawCurrent));
@@ -408,6 +511,7 @@ void Supla::Sensor::ElectricityMeter::resetReadParametersForPhase(int phase) {
     emValue.m[0].phase_angle[phase] = 0;
     rawCurrent[phase] = 0;
     rawActivePower[phase] = 0;
+    activePowerPhases &= ~(uint8_t{1} << phase);
     rawReactivePower[phase] = 0;
     rawApparentPower[phase] = 0;
 
@@ -730,8 +834,9 @@ void Supla::Sensor::ElectricityMeter::onInit() {
 }
 
 void Supla::Sensor::ElectricityMeter::iterateAlways() {
-  if (lastReadTime == 0 || millis() - lastReadTime > refreshRateSec * 1000) {
-    lastReadTime = millis();
+  const auto now = millis();
+  if (lastReadTime == 0 || now - lastReadTime > refreshRateSec * 1000UL) {
+    lastReadTime = now;
     readValuesFromDevice();
     updateChannelValues();
   }
@@ -752,12 +857,31 @@ const Supla::Channel *Supla::Sensor::ElectricityMeter::getChannel() const {
   return &extChannel;
 }
 
+const TElectricityMeter_ExtendedValue_V3 *
+Supla::Sensor::ElectricityMeter::getLocalMeterValue() const {
+  return powerUpdateThresholdW != 0 ? &emValue : nullptr;
+}
+
 void Supla::Sensor::ElectricityMeter::setRefreshRate(unsigned int sec) {
   SUPLA_LOG_INFO("EM[%d] setRefreshRate: %d", getChannelNumber(), sec);
   refreshRateSec = sec;
   if (refreshRateSec == 0) {
     refreshRateSec = 1;
   }
+}
+
+bool Supla::Sensor::ElectricityMeter::setPowerUpdateThreshold(
+    uint32_t thresholdW, uint16_t minIntervalSec) {
+  if (thresholdW != 0 &&
+      (minIntervalSec == 0 || minIntervalSec > refreshRateSec)) {
+    return false;
+  }
+  powerUpdateThresholdW = thresholdW;
+  minPowerUpdateIntervalSec = minIntervalSec;
+  if (thresholdW == 0) {
+    forcePublicationScheduled = false;
+  }
+  return true;
 }
 
 // energy 1 == 0.00001 kWh
@@ -1267,6 +1391,11 @@ void Supla::Sensor::ElectricityMeter::onRegistered(
 }
 
 void Supla::Sensor::ElectricityMeter::sendDataWithDelay(int delayMs) {
+  if (powerUpdateThresholdW != 0) {
+    forcedPublicationTime = millis() + (delayMs > 0 ? delayMs : 0);
+    forcePublicationScheduled = true;
+    return;
+  }
   lastChannelUpdateTime = 0;
   lastReadTime = millis() - (refreshRateSec * 1000 - delayMs);
 }

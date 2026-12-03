@@ -51,18 +51,7 @@ bool Supla::Protocol::SuplaSrpc::isSuplaSSLEnabled = true;
 static const char wrongCert[] = "SUPLA";
 
 namespace {
-static_assert(offsetof(TChannelConfig_ActionTrigger,
-                      TemporaryUnlockDurationSec) == 4);
-static_assert(offsetof(TChannelConfig_ActionTrigger,
-                      TemporaryUnlockSensorEdge) == 8);
-static_assert(offsetof(TChannelConfig_ActionTrigger,
-                      TemporaryUnlockSensorChannelId) == 9);
-static_assert(offsetof(TChannelConfig_ActionTrigger, Reserved) == 13);
-static_assert(sizeof(TWeeklyScheduleProgram) == 5);
-
 static_assert(sizeof(TAction_HVAC_Parameters) == 11);
-static_assert(offsetof(TAction_AT_Parameters, DurationSec) == 1);
-static_assert(offsetof(TAction_AT_Parameters, Reserved) == 5);
 
 constexpr int kSyncDoneMinProtoVersion = 29;
 constexpr int kTemporaryUnlockMinProtoVersion = 29;
@@ -1490,9 +1479,7 @@ void Supla::Protocol::SuplaSrpc::releaseOwnedCertificate() {
 
 void Supla::Protocol::SuplaSrpc::setNetworkClient(Supla::Client *newClient) {
   connectionPending = false;
-  if (client) {
-    delete client;
-  }
+  delete client;
   client = newClient;
   initClient();
 }

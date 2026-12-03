@@ -1651,16 +1651,32 @@ void Supla::Control::ActionTrigger::refreshSupLanRecognition() {
 }
 
 void Supla::Control::ActionTrigger::iterateAlways() {
-  Supla::AutoLock lock(SuplaDevice.getTimerAccessMutex());
-  refreshSupLanRecognition();
-  auto *weeklySchedule = weeklyScheduleComponents.getController();
-  if (weeklySchedule != nullptr && isWeeklyScheduleSupported()) {
-    weeklySchedule->processWeeklySchedule();
+  bool reportLock = false;
+  {
+    Supla::AutoLock lock(SuplaDevice.getTimerAccessMutex());
+    refreshSupLanRecognition();
+    auto *weeklySchedule = weeklyScheduleComponents.getController();
+    if (weeklySchedule != nullptr && isWeeklyScheduleSupported()) {
+      weeklySchedule->processWeeklySchedule();
+    }
+    // Sample edges before retiring an expired timer. An edge that arrived
+    // between timer iterations must not revive the just-expired unlock.
+    updateUnlockSensor();
+    updateTemporaryUnlock();
+    // Mode switches pass through intermediate modes. Report only the settled
+    // effective lock. runtimeFlags share a word written under this lock.
+    const bool locked = isEffectivelyLocked();
+    if (locked != runtimeFlags.lockReported) {
+      runtimeFlags.lockReported = locked;
+      reportLock = true;
+    }
   }
-  // Sample edges before retiring an expired timer. An edge that arrived
-  // between timer iterations must not revive the just-expired unlock.
-  updateUnlockSensor();
-  updateTemporaryUnlock();
+  // Run local actions outside of the timer lock. Only this method writes
+  // lockReported, so reading it here is safe.
+  if (reportLock) {
+    channel.runAction(runtimeFlags.lockReported ? Supla::ON_LOCK
+                                                : Supla::ON_UNLOCK);
+  }
 }
 
 int32_t Supla::Control::ActionTrigger::handleNewValueFromServer(

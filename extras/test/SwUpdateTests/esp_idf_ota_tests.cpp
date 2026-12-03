@@ -245,6 +245,60 @@ TEST_F(EspIdfOtaTests, UpdateCheckRejectsNonSuccessStatusBeforeBody) {
   EXPECT_FALSE(EspIdfOtaMock::wasOtaBeginCalled());
 }
 
+TEST_F(EspIdfOtaTests, UnknownProductIsReportedAsUpToDate) {
+  EspIdfOtaMock::setHttpResponse(R"({"status":"Unknown product"})");
+  EspIdfOtaMock::setHttpStatusCode(0, 404);
+  TestEspIdfOta update(Supla::SwUpdateMode::OnlyCheck);
+  ObserverMock observer;
+
+  EXPECT_CALL(observer,
+              onSwUpdateResult(Supla::Device::SwUpdateResult::UP_TO_DATE,
+                               IsNull()));
+  run(update, observer);
+
+  EXPECT_TRUE(update.isAborted());
+  EXPECT_FALSE(update.isFailed());
+  EXPECT_FALSE(update.isRetryAllowed());
+  EXPECT_FALSE(EspIdfOtaMock::wasOtaBeginCalled());
+}
+
+TEST_F(EspIdfOtaTests, OtherCatalogNotFoundResponseIsAnError) {
+  EspIdfOtaMock::setHttpResponse(R"({"status":"Not found"})");
+  EspIdfOtaMock::setHttpStatusCode(0, 404);
+  TestEspIdfOta update(Supla::SwUpdateMode::CheckAndUpdate);
+  ObserverMock observer;
+
+  EXPECT_CALL(observer,
+              onSwUpdateFinished(
+                  false,
+                  StrEq("SW update: update check failed with status code "
+                        "404")));
+  run(update, observer);
+
+  EXPECT_TRUE(update.isFailed());
+  EXPECT_FALSE(update.isRetryAllowed());
+  EXPECT_FALSE(EspIdfOtaMock::wasOtaBeginCalled());
+}
+
+TEST_F(EspIdfOtaTests, UnknownProductWithEmbeddedNullIsAnError) {
+  const char body[] = "{\"status\":\"Unknown product\"}\0trailing";
+  EspIdfOtaMock::setHttpResponse(std::string(body, sizeof(body) - 1));
+  EspIdfOtaMock::setHttpStatusCode(0, 404);
+  TestEspIdfOta update(Supla::SwUpdateMode::OnlyCheck);
+  ObserverMock observer;
+
+  EXPECT_CALL(observer,
+              onSwUpdateFinished(
+                  false,
+                  StrEq("SW update: update check failed with status code "
+                        "404")));
+  run(update, observer);
+
+  EXPECT_TRUE(update.isFailed());
+  EXPECT_FALSE(update.isRetryAllowed());
+  EXPECT_FALSE(EspIdfOtaMock::wasOtaBeginCalled());
+}
+
 TEST_F(EspIdfOtaTests, DataReadErrorAbortsPartialSessionAndRetryRestarts) {
   std::string firmware = makeFirmware();
   EspIdfOtaMock::setHttpResponse(AVAILABLE_UPDATE_RESPONSE);

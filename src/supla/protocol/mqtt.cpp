@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: AC SOFTWARE SP. Z O.O.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#ifndef ARDUINO_ARCH_AVR
+
 #include "mqtt.h"
 
 #include <SuplaDevice.h>
@@ -21,6 +23,14 @@
 #include <supla/storage/config.h>
 #include <supla/time.h>
 #include <supla/tools.h>
+
+namespace Supla {
+namespace Protocol {
+
+void RegisterImpulseCounterMqttIfLinked() __attribute__((weak));
+
+}  // namespace Protocol
+}  // namespace Supla
 
 using Supla::Protocol::Mqtt;
 
@@ -230,6 +240,10 @@ void Supla::Protocol::Mqtt::generateClientId(
 void Supla::Protocol::Mqtt::onInit() {
   if (!enabled) {
     return;
+  }
+
+  if (RegisterImpulseCounterMqttIfLinked) {
+    RegisterImpulseCounterMqttIfLinked();
   }
 
   auto cfg = Supla::Storage::ConfigInstance();
@@ -652,6 +666,12 @@ void Supla::Protocol::Mqtt::publishChannelState(int channel) {
       }
       break;
     }
+    case SUPLA_CHANNELTYPE_IMPULSE_COUNTER: {
+      if (auto handler = findChannelHandler(ch->getChannelType())) {
+        handler->mqttPublishChannelState(this, element);
+      }
+      break;
+    }
     case SUPLA_CHANNELTYPE_ELECTRICITY_METER: {
       // Data for EM is published by publishExtendedChannelState method
       break;
@@ -1057,6 +1077,7 @@ void Supla::Protocol::Mqtt::subscribeChannel(int channel) {
     case SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR:
     case SUPLA_CHANNELTYPE_ACTIONTRIGGER:
     case SUPLA_CHANNELTYPE_ELECTRICITY_METER:
+    case SUPLA_CHANNELTYPE_IMPULSE_COUNTER:
     case SUPLA_CHANNELTYPE_BINARYSENSOR: {
       // no subscriptions
       break;
@@ -1208,7 +1229,7 @@ bool Supla::Protocol::Mqtt::processData(const char *topic,
       break;
     }
     case SUPLA_CHANNELTYPE_RGBLEDCONTROLLER: {
-      processRGBWRequest(part, payload, element, channel);
+      processRGBRequest(part, payload, element, channel);
       break;
     }
     case SUPLA_CHANNELTYPE_DIMMERANDRGBLED: {
@@ -1297,6 +1318,12 @@ void Supla::Protocol::Mqtt::publishHADiscovery(int channel) {
     }
     case SUPLA_CHANNELTYPE_ACTIONTRIGGER: {
       publishHADiscoveryActionTrigger(element);
+      break;
+    }
+    case SUPLA_CHANNELTYPE_IMPULSE_COUNTER: {
+      if (auto handler = findChannelHandler(ch->getChannelType())) {
+        handler->mqttPublishHADiscovery(this, element);
+      }
       break;
     }
     case SUPLA_CHANNELTYPE_ELECTRICITY_METER: {
@@ -1411,7 +1438,6 @@ void Mqtt::publishHADiscoveryBinarySensor(Supla::Element *element) {
       "%s"  // payload_on and payload_off for open/closed functions
       "}";
 
-  char c = '\0';
   char expireAfter[40] = {};
   getHAExpireAfter(ch, expireAfter, sizeof(expireAfter));
 
@@ -1419,10 +1445,10 @@ void Mqtt::publishHADiscoveryBinarySensor(Supla::Element *element) {
   char *payload = {};
 
   for (int i = 0; i < 2; i++) {
-    bufferSize =
+    const int written =
         SUPLA_MQTT_SNPRINTF(
-            i ? payload : &c,
-            i ? bufferSize : 1,
+            payload,
+            bufferSize,
             cfg,
             getHAAvailability(ch),
             prefix,
@@ -1438,10 +1464,16 @@ void Mqtt::publishHADiscoveryBinarySensor(Supla::Element *element) {
             getDeviceClassStr(deviceClass),
             isOpenClosedBinarySensorFunction(chFunction)
                 ? ",\"payload_on\":\"open\",\"payload_off\":\"closed\""
-                : "") +
-        1;
+                : "");
+
+    if (written < 0 ||
+        (i != 0 && static_cast<size_t>(written) >= bufferSize)) {
+      delete[] payload;
+      return;
+    }
 
     if (i == 0) {
+      bufferSize = static_cast<size_t>(written) + 1;
       payload = new char[bufferSize];
       if (payload == nullptr) {
         return;
@@ -1531,16 +1563,14 @@ void Mqtt::publishHADiscoveryRelayImpulse(Supla::Element *element,
       "%s"                       // dev_cla
       "}";
 
-  char c = '\0';
-
   size_t bufferSize = 0;
   char *payload = {};
 
   for (int i = 0; i < 2; i++) {
-    bufferSize =
+    const int written =
         SUPLA_MQTT_SNPRINTF(
-            i ? payload : &c,
-            i ? bufferSize : 1,
+            payload,
+            bufferSize,
             cfg,
             getHAAvailability(ch),
             prefix,
@@ -1552,10 +1582,16 @@ void Mqtt::publishHADiscoveryRelayImpulse(Supla::Element *element,
             ch->getChannelNumber(),
             Supla::getRelayChannelName(chFunction),
             objectId,
-            getDeviceClassStr(deviceClass)) +
-        1;
+            getDeviceClassStr(deviceClass));
+
+    if (written < 0 ||
+        (i != 0 && static_cast<size_t>(written) >= bufferSize)) {
+      delete[] payload;
+      return;
+    }
 
     if (i == 0) {
+      bufferSize = static_cast<size_t>(written) + 1;
       payload = new char[bufferSize];
       if (payload == nullptr) {
         return;
@@ -1638,16 +1674,14 @@ void Supla::Protocol::Mqtt::publishHADiscoveryRelay(Supla::Element *element,
       "%s"  // dev_cla
       "}";
 
-  char c = '\0';
-
   size_t bufferSize = 0;
   char *payload = {};
 
   for (int i = 0; i < 2; i++) {
-    bufferSize =
+    const int written =
         SUPLA_MQTT_SNPRINTF(
-            i ? payload : &c,
-            i ? bufferSize : 1,
+            payload,
+            bufferSize,
             cfg,
             getHAAvailability(ch),
             prefix,
@@ -1659,10 +1693,16 @@ void Supla::Protocol::Mqtt::publishHADiscoveryRelay(Supla::Element *element,
             ch->getChannelNumber(),
             Supla::getRelayChannelName(chFunction),
             objectId,
-            getDeviceClassStr(deviceClass)) +
-        1;
+            getDeviceClassStr(deviceClass));
+
+    if (written < 0 ||
+        (i != 0 && static_cast<size_t>(written) >= bufferSize)) {
+      delete[] payload;
+      return;
+    }
 
     if (i == 0) {
+      bufferSize = static_cast<size_t>(written) + 1;
       payload = new char[bufferSize];
       if (payload == nullptr) {
         return;
@@ -1769,16 +1809,14 @@ void Supla::Protocol::Mqtt::publishHADiscoveryRollerShutter(
       "%s"  // dev_cla
       "}";
 
-  char c = '\0';
-
   size_t bufferSize = 0;
   char *payload = {};
 
   for (int i = 0; i < 2; i++) {
-    bufferSize =
+    const int written =
         SUPLA_MQTT_SNPRINTF(
-            i ? payload : &c,
-            i ? bufferSize : 1,
+            payload,
+            bufferSize,
             cfg,
             getHAAvailability(ch),
             prefix,
@@ -1800,10 +1838,16 @@ void Supla::Protocol::Mqtt::publishHADiscoveryRollerShutter(
                              "{% elif value | int > 100 %}100"
                              "{% else %}{{value | int}}{% endif %}\""
                            : "",
-            getDeviceClassStr(deviceClass)) +
-        1;
+            getDeviceClassStr(deviceClass));
+
+    if (written < 0 ||
+        (i != 0 && static_cast<size_t>(written) >= bufferSize)) {
+      delete[] payload;
+      return;
+    }
 
     if (i == 0) {
+      bufferSize = static_cast<size_t>(written) + 1;
       payload = new char[bufferSize];
       if (payload == nullptr) {
         return;
@@ -1852,6 +1896,12 @@ void Supla::Protocol::Mqtt::clearHADiscoveryForChannel(
       for (const auto *type : types) {
         auto topic = getHADiscoveryTopic(type, objectId);
         publish(topic.c_str(), "", -1, 1, true);
+      }
+      break;
+    }
+    case SUPLA_CHANNELTYPE_IMPULSE_COUNTER: {
+      if (auto handler = findChannelHandler(channel->getChannelType())) {
+        handler->mqttClearHADiscovery(this, channel);
       }
       break;
     }
@@ -1945,6 +1995,12 @@ void Supla::Protocol::Mqtt::clearStateForChannel(Supla::Channel *channel) {
       publish((topic / "shut").c_str(), "", -1, 1);
       break;
     }
+    case SUPLA_CHANNELTYPE_IMPULSE_COUNTER: {
+      if (auto handler = findChannelHandler(channel->getChannelType())) {
+        handler->mqttClearChannelState(this, channel);
+      }
+      break;
+    }
     default:
       break;
   }
@@ -1990,7 +2046,6 @@ void Supla::Protocol::Mqtt::publishHADiscoveryThermometer(
       "\"stat_t\":\"~/state/temperature\""
       "}";
 
-  char c = '\0';
   char expireAfter[40] = {};
   getHAExpireAfter(ch, expireAfter, sizeof(expireAfter));
 
@@ -1998,10 +2053,10 @@ void Supla::Protocol::Mqtt::publishHADiscoveryThermometer(
   char *payload = {};
 
   for (int i = 0; i < 2; i++) {
-    bufferSize =
+    const int written =
         SUPLA_MQTT_SNPRINTF(
-            i ? payload : &c,
-            i ? bufferSize : 1,
+            payload,
+            bufferSize,
             cfg,
             getHAAvailability(ch),
             prefix,
@@ -2013,10 +2068,16 @@ void Supla::Protocol::Mqtt::publishHADiscoveryThermometer(
             element->getChannelNumber(),
 
             objectId,
-            expireAfter) +
-        1;
+            expireAfter);
+
+    if (written < 0 ||
+        (i != 0 && static_cast<size_t>(written) >= bufferSize)) {
+      delete[] payload;
+      return;
+    }
 
     if (i == 0) {
+      bufferSize = static_cast<size_t>(written) + 1;
       payload = new char[bufferSize];
       if (payload == nullptr) {
         return;
@@ -2094,7 +2155,6 @@ void Supla::Protocol::Mqtt::publishHADiscoveryHumidity(
       "\"stat_t\":\"~/state/humidity\""
       "}";
 
-  char c = '\0';
   char expireAfter[40] = {};
   getHAExpireAfter(ch, expireAfter, sizeof(expireAfter));
 
@@ -2102,10 +2162,10 @@ void Supla::Protocol::Mqtt::publishHADiscoveryHumidity(
   char *payload = {};
 
   for (int i = 0; i < 2; i++) {
-    bufferSize =
+    const int written =
         SUPLA_MQTT_SNPRINTF(
-            i ? payload : &c,
-            i ? bufferSize : 1,
+            payload,
+            bufferSize,
             cfg,
             getHAAvailability(ch),
             prefix,
@@ -2116,10 +2176,16 @@ void Supla::Protocol::Mqtt::publishHADiscoveryHumidity(
             Supla::RegisterDevice::getSoftVer(),
             element->getChannelNumber(),
             objectId,
-            expireAfter) +
-        1;
+            expireAfter);
+
+    if (written < 0 ||
+        (i != 0 && static_cast<size_t>(written) >= bufferSize)) {
+      delete[] payload;
+      return;
+    }
 
     if (i == 0) {
+      bufferSize = static_cast<size_t>(written) + 1;
       payload = new char[bufferSize];
       if (payload == nullptr) {
         return;
@@ -2231,17 +2297,15 @@ void Supla::Protocol::Mqtt::publishHADiscoveryActionTrigger(
           "\"ret\":false"
           "}";
 
-      char c = '\0';
-
       size_t bufferSize = 0;
       char *payload = {};
       const char *atType = getActionTriggerType(actionIdx);
 
       for (int i = 0; i < 2; i++) {
-        bufferSize =
+        const int written =
             SUPLA_MQTT_SNPRINTF(
-                i ? payload : &c,
-                i ? bufferSize : 1,
+                payload,
+                bufferSize,
                 cfg,
                 hostname,
                 getManufacturer(Supla::RegisterDevice::getManufacturerId()),
@@ -2252,10 +2316,16 @@ void Supla::Protocol::Mqtt::publishHADiscoveryActionTrigger(
                 atType,
                 atType,
                 buttonNumber,
-                atType) +
-            1;
+                atType);
+
+        if (written < 0 ||
+            (i != 0 && static_cast<size_t>(written) >= bufferSize)) {
+          delete[] payload;
+          return;
+        }
 
         if (i == 0) {
+          bufferSize = static_cast<size_t>(written) + 1;
           payload = new char[bufferSize];
           if (payload == nullptr) {
             return;
@@ -2389,7 +2459,6 @@ void Supla::Protocol::Mqtt::publishHADiscoveryEMParameter(
       "%s%s"
       "}";
 
-  char c = '\0';
   char expireAfter[40] = {};
   getHAExpireAfter(ch, expireAfter, sizeof(expireAfter));
 
@@ -2397,10 +2466,10 @@ void Supla::Protocol::Mqtt::publishHADiscoveryEMParameter(
   char *payload = {};
 
   for (int i = 0; i < 2; i++) {
-    bufferSize =
+    const int written =
         SUPLA_MQTT_SNPRINTF(
-            i ? payload : &c,
-            i ? bufferSize : 1,
+            payload,
+            bufferSize,
             cfg,
             getHAAvailability(ch),
             prefix,
@@ -2417,10 +2486,16 @@ void Supla::Protocol::Mqtt::publishHADiscoveryEMParameter(
             phaseTopicPart,
             parameterName,
             getStateClassStr(stateClass),
-            getDeviceClassStr(deviceClass)) +
-        1;
+            getDeviceClassStr(deviceClass));
+
+    if (written < 0 ||
+        (i != 0 && static_cast<size_t>(written) >= bufferSize)) {
+      delete[] payload;
+      return;
+    }
 
     if (i == 0) {
+      bufferSize = static_cast<size_t>(written) + 1;
       payload = new char[bufferSize];
       if (payload == nullptr) {
         return;
@@ -2818,16 +2893,14 @@ void Mqtt::publishHADiscoveryRGB(Supla::Element *element) {
       "\"rgb_cmd_t\":\"~/set/color\""
       "}";
 
-  char c = '\0';
-
   size_t bufferSize = 0;
   char *payload = {};
 
   for (int i = 0; i < 2; i++) {
-    bufferSize =
+    const int written =
         SUPLA_MQTT_SNPRINTF(
-            i ? payload : &c,
-            i ? bufferSize : 1,
+            payload,
+            bufferSize,
             cfg,
             getHAAvailability(ch),
             prefix,
@@ -2838,10 +2911,16 @@ void Mqtt::publishHADiscoveryRGB(Supla::Element *element) {
             Supla::RegisterDevice::getSoftVer(),
             objectId,
             subId == 1 ? "/rgb" : "",
-            subId == 1 ? "/rgb" : "") +
-        1;
+            subId == 1 ? "/rgb" : "");
+
+    if (written < 0 ||
+        (i != 0 && static_cast<size_t>(written) >= bufferSize)) {
+      delete[] payload;
+      return;
+    }
 
     if (i == 0) {
+      bufferSize = static_cast<size_t>(written) + 1;
       payload = new char[bufferSize];
       if (payload == nullptr) {
         return;
@@ -2897,16 +2976,14 @@ void Mqtt::publishHADiscoveryDimmer(Supla::Element *element) {
       "\"bri_stat_t\":\"~/state/brightness\""
       "}";
 
-  char c = '\0';
-
   size_t bufferSize = 0;
   char *payload = {};
 
   for (int i = 0; i < 2; i++) {
-    bufferSize =
+    const int written =
         SUPLA_MQTT_SNPRINTF(
-            i ? payload : &c,
-            i ? bufferSize : 1,
+            payload,
+            bufferSize,
             cfg,
             getHAAvailability(ch),
             prefix,
@@ -2917,10 +2994,16 @@ void Mqtt::publishHADiscoveryDimmer(Supla::Element *element) {
             Supla::RegisterDevice::getSoftVer(),
             objectId,
             subchannels ? "/dimmer" : "",
-            subchannels ? "/dimmer" : "") +
-        1;
+            subchannels ? "/dimmer" : "");
+
+    if (written < 0 ||
+        (i != 0 && static_cast<size_t>(written) >= bufferSize)) {
+      delete[] payload;
+      return;
+    }
 
     if (i == 0) {
+      bufferSize = static_cast<size_t>(written) + 1;
       payload = new char[bufferSize];
       if (payload == nullptr) {
         return;
@@ -3144,10 +3227,8 @@ void Mqtt::processDimmerRequest(const char *part,
   } else if (strcmp(part, "execute_action") == 0) {
     if (strncmpInsensitive(payload, "turn_on", 8) == 0) {
       newValue.value[6] = RGBW_COMMAND_TURN_ON_DIMMER;
-      element->handleNewValueFromServer(&newValue);
     } else if (strncmpInsensitive(payload, "turn_off", 9) == 0) {
       newValue.value[6] = RGBW_COMMAND_TURN_OFF_DIMMER;
-      element->handleNewValueFromServer(&newValue);
     } else if (strncmpInsensitive(payload, "toggle", 7) == 0) {
       newValue.value[6] = RGBW_COMMAND_TOGGLE_DIMMER;
     } else {
@@ -3205,3 +3286,5 @@ void Mqtt::processConfigChanges() {
     }
   }
 }
+
+#endif  // ARDUINO_ARCH_AVR

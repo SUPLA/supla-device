@@ -134,9 +134,19 @@ enum Event {
 
   ON_COUNTDOWN_TIMER,
 
+  // ActionTrigger channel effective button lock (with temporary unlock),
+  // reported from ActionTrigger::iterateAlways() after the state settles
+  ON_LOCK,
+  ON_UNLOCK,
+
   // Keep it as last item
   EVENT_ID_MAX
 };
+
+// Weekly schedule flag changed on HVAC, relay or ActionTrigger channel.
+// Aliases keep a single event id for every channel type.
+constexpr Event ON_WEEKLY_SCHEDULE_ENABLED = ON_HVAC_WEEKLY_SCHEDULE_ENABLED;
+constexpr Event ON_WEEKLY_SCHEDULE_DISABLED = ON_HVAC_WEEKLY_SCHEDULE_DISABLED;
 
 // Internally, event ids are stored as uint16_t
 static_assert(Supla::EVENT_ID_MAX <= UINT16_MAX);

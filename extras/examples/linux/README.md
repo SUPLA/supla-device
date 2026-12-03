@@ -492,7 +492,7 @@ Supported channel types:
 * `CmdRelay` - related class `Supla::Control::CmdRelay`
 * `CustomRelay` - related class `Supla::Control::CustomRelay`
 * `CmdValve` - related class `Supla::Control::CmdValve`
-* `CmdRollerShutter` - related class `Supla::Control::CmdRollerShutter`
+* `CmdRollerShutter` - native shutter and blind control via commands, with optional state output.
 * `Fronius` - related class `Supla::PV::Fronius`
 * `SolarEdge` - related class `Supla::PV::SolarEdge`
 * `Afore` - related class `Supla::PV::Afore`
@@ -511,9 +511,10 @@ Supported channel types:
 * `WeightParsed` - related class `Supla::Sensor::Weight`
 * `DistanceParsed` - related class `Supla::Sensor::Distance`
 * `ContainerParsed` - related class `Supla::Sensor::ContainerParsed`
-* `Hvac`, `CustomHvac` - related class `Supla::Control::HvacBase`
+* `Hvac`, `HvacRemote`, `CustomHvac` - related class `Supla::Control::HvacBase`
 * `CustomChannel` - supports arbitrary channel type
-* `RgbCctParsed` - related class `Supla::Control::RgbCctBase` - not a real support for this function. Just a working class to test it.
+* `RgbCctParsed` - native PWM lighting (`LightingPwmBase`), with optional duty-cycle output and local buttons.
+* `RgbCctRemote` - logical commands and feedback for external lighting controllers.
 
 Example channels configuration (details are explained later):
 
@@ -959,9 +960,94 @@ to send actions. "at1" is a name of `ActionTriggerParsed` instance.
 `CmdRollerShutter` is a "Parsed" channel, so it allows to use `parser` and
 `source` configuration with `battery` settings.
 
+`output` optionally publishes actual runtime state through `File`, `Cmd`
+or `MQTT`. `payload` defaults to `{type: Json}`. Specify `{type: Simple}` for one
+value per line in the order below, with booleans encoded as `0` or `1`.
+`Cmd` receives the complete payload as one argument. MQTT publishes it as
+one message.
+
+| Field | Meaning |
+| --- | --- |
+| `position` | `0` open, `100` closed, `-1` unknown. |
+| `tilt` | `0` at the up end of tilting, `100` at the down end, `-1` unknown or unavailable. |
+| `direction` | `0` stopped, `1` down, `2` up. |
+| `target_position` | `0`–`100`, `-1` unknown, `-2` stop, `-3` move up, `-4` move down. |
+| `target_tilt` | `0`–`100`, `-1` unknown or unavailable. |
+| `tilt_enabled` | The active function has tilt. |
+| `calibrated` | The native controller considers its position calibrated. |
+| `calibration_requested` | Calibration is pending and can start with the current settings. |
+| `calibration_in_progress` | Calibration is running. |
+| `calibration_failed` | The native controller reports a calibration failure. |
+| `calibration_lost` | The native controller reports loss of calibration. |
+
+These are positions tracked by the native timing algorithm. A configured
+tilt function can have an unknown tilt. Check the calibration fields even when
+a position is present.
+
+`output_interval_ms` sets the minimum time between output attempts. It
+defaults to `250` and accepts `10`–`60000` when an output is configured.
+The first iteration sends the initial or restored state. Later it sends only
+changes, including movement samples and the final stopped state. A failed
+output is retried with the latest state at the configured interval. The four
+motor commands work independently of the optional state output.
+
+Each motor command runs synchronously with a `motor_command_timeout_ms`
+limit (default `1000`, allowed `10`–`10000`). Use short foreground commands
+that exit with status zero only after completing the operation. A timeout
+terminates the command's process group. A failed motor command cancels the
+target, marks the position unknown and reports a motor fault. A failed
+`OFF` blocks the next `ON` in that operation. A new movement command checks
+the opposite output again before starting. While a motor command runs, it
+can delay the other timer callbacks.
+
+For a new shutter, `opening_time_ms` and `closing_time_ms` can provide both
+initial travel times (`1`–`600000` ms each). With neither set, the native
+defaults apply. To configure tilt timing in YAML, select a tilt function
+with `default_function_number` (`900` for a facade blind) and supply both
+`tilting_time_ms` (`1`–`600000`) and `tilt_control_type` (`1` stays in position
+while tilting, `2` changes position while tilting, `3` tilts only when fully
+closed). For modes `1` and `3` the tilt time must be shorter than both
+travel times. Native saved settings and remotely configured times take
+precedence. Calibrate before using percentage targets on a new device.
+See [shutter_state.yaml](shutter_state.yaml) for a shutter and a facade blind
+that log motor commands and publish their state to separate files.
+
+### Channel availability
+
+`availability` reads the channel's SUPLA status from a parser. A scalar uses
+the channel's parser. Use a JSON field name or JSON Pointer for `Json`, or a
+zero-based index for `Simple`. To read availability from a separate named
+parser, specify both `parser` and `field`:
+
+```yaml
+  - type: VirtualRelay
+    availability:
+      parser: boiler_status
+      field: /status
+```
+
+The parser can report an integer, a string containing its single-digit code,
+or one of the following names:
+
+| Code | Name |
+| --- | --- |
+| 0 | `online` |
+| 1 | `offline` |
+| 2 | `online_but_not_available` |
+| 3 | `offline_remote_wakeup_not_supported` |
+| 4 | `firmware_update_ongoing` |
+
+When the availability source disconnects, the channel reports `offline`.
+If the source is connected and the field is missing or invalid, the channel
+reports its normal status. On a two-channel element the setting applies to both
+channels. The setting changes the channel state used by SUPLA reports, the
+MQTT bridge, and local automation. A valid availability reading takes
+precedence over automatic online/offline updates from the value parser.
+
 ### Hvac
 
-`Hvac` is a thermostat channel.
+`Hvac` is a local thermostat. It calculates heating or cooling demand and
+switches its outputs on and off.
 
 Required parameters:
 
@@ -1066,6 +1152,55 @@ optional for `Simple`, which publishes the raw value.\
 `turn_on_payload` - value to be published on turn on,\
 `turn_off_payload` - value to be published on turn off.
 
+### HvacRemote
+
+`HvacRemote` connects SUPLA to a thermostat that regulates temperature itself.
+Provide a `parser` for device feedback, an `output` for desired settings, and
+`main_thermometer_channel_no` for the thermostat's temperature channel.
+
+Use `default_function: heat` (the default), `cool`, or `heat_cool`. For a
+heating output, choose `heating_opening` for 0–100% feedback or
+`heating_active` for binary feedback. A cooling output uses `cooling_active`.
+Binary feedback uses 0 and 1. A malformed field leaves the last valid output
+reading in place. Use a JSON key or pointer for `Json`, or a zero-based line
+index for `Simple`.
+When the feedback source disconnects, the channel goes offline and keeps its
+last valid output reading. A valid `availability` reading takes precedence.
+
+The optional fields `mode`, `setpoint_heat`, and `setpoint_cool` map the
+settings read back from the thermostat. Modes are `off`, `heat`, `cool`,
+and `heat_cool`. Temperatures are in degrees Celsius. The first complete
+readback and subsequent device-side changes update the SUPLA channel without
+sending the same settings back. With no settings feedback configured,
+sd4linux sends settings when the SUPLA mode or setpoint changes.
+
+The output receives one JSON object per change, for example
+`{"mode":"heat","setpoint_heat":21.5}`. The object includes the setpoints
+relevant to the mode when they are set.
+
+For app or server testing, use a file as the source and a separate file for
+outgoing settings. In this example, channel 0 is an existing thermometer.
+
+```yaml
+  - type: HvacRemote
+    main_thermometer_channel_no: 0
+    source:
+      type: File
+      file: hvac-test.txt
+    parser:
+      type: Simple
+      refresh_time_ms: 250
+    output:
+      type: File
+      file: hvac-command.json
+    heating_opening: 0
+    availability: 1
+```
+
+Write `35` on the first line of `hvac-test.txt` and `online` on the second.
+Edit either line while sd4linux is running. Changes made in the SUPLA app
+appear in `hvac-command.json`.
+
 ### CustomHvac
 
 `CustomHvac` is `Hvac` channel with `output` support.
@@ -1097,10 +1232,154 @@ is disabled.
 
 ### RgbCctParsed
 
-`RgbCctParsed` is a channel which allows to control RGB+CCT light.
+`RgbCctParsed` uses the native PWM lighting channel type
+`SUPLA_CHANNELTYPE_DIMMERANDRGBLED`. `layout` selects the default native
+function and the available physical output count. As on `LightingPwmLeds`,
+the channel also advertises functions in the table that need fewer outputs.
+When the active function changes, the receiver must apply slots in the order
+for that function.
 
-`RgbCctParsed` accepts the following parameters:
-`fade_effect_ms` - fade effect time in milliseconds.
+| YAML `layout` | Active outputs | Slot order |
+| --- | ---: | --- |
+| `dimmer` | 1 | white |
+| `cct` | 2 | warm white, cold white |
+| `rgb` | 3 | red, green, blue |
+| `rgbw` | 4 | red, green, blue, white |
+| `rgbcct` | 5 | red, green, blue, warm white, cold white |
+| 2×CCT | 2 per channel | Two `layout: cct` entries, one per independently controlled pair |
+
+Omitting `layout` keeps the previous RGB+CCT default and full set of native
+functions. With an explicit layout, `default_function_number` can select a
+compatible initial function. Each half of a 2×CCT installation uses a
+distinct output or MQTT topic. There is no single native 2×CCT function.
+
+* `pwm_resolution_bits` defaults to `10` and accepts `1`–`15`. Duty cycles
+  are integers from `0` through `max_pwm` (`2^bits - 1`).
+* `fade_effect_ms` sets the native fade duration in ms (default `500`,
+  `0` for immediate changes).
+* `initial_state` selects `restore` (default), `on` or `off`, using native
+  startup and brightness behavior.
+* `output` is optional. `File`, `Cmd` and `MQTT` support the PWM state
+  payload. `payload: {type: Json}` is the default. `{type: Simple}` sends
+  seven lines with the five PWM slots, active output count, and maximum
+  PWM value in that order. With `Cmd`, the complete payload is one argument.
+* `output_interval_ms` sets the minimum time between output attempts.
+  It defaults to `250` and accepts `10`–`60000` when an output is configured.
+
+Example JSON payload for CCT at 10-bit resolution:
+
+```json
+{"pwm":[612,411,0,0,0],"active_outputs":2,"max_pwm":1023}
+```
+
+Each publication includes all five slots. Slots beyond `active_outputs`
+are always zero so the receiver can turn off outputs left over from a
+previous layout. A disabled channel publishes zeros with `active_outputs: 0`.
+Treat the payload as a complete snapshot and assign all physical slots
+as one update. The native SDK calculates the PWM values using the configured
+brightness, color, white temperature and fade.
+
+The fast timer keeps the latest snapshot. The main loop sends the initial
+frame and any changes, coalescing intermediate fade values. The final changed
+frame remains pending until it can be sent, including after an output failure.
+File and MQTT outputs suit frequent updates. A `Cmd` output runs one command
+per published frame and waits for it in the main loop. Use a short-running
+command and a longer interval for command-based consumers.
+
+See [pwm_lighting.yaml](pwm_lighting.yaml) for all layouts, both payload
+formats, File and Cmd outputs, and a local button. To publish the PWM
+snapshot to a broker, use the existing [MQTT configuration](#mqtt-broker-connection)
+and replace the channel's `output` with:
+
+```yaml
+output: {type: MQTT, control_topic: lights/dimmer/pwm, qos: 1}
+```
+
+### RgbCctRemote
+
+Use `RgbCctRemote` when the external controller handles its own dimming,
+color mixing and transitions. `RgbCctParsed` publishes native PWM duty
+cycles. `RgbCctRemote` sends a complete logical command for the current
+function. Both use the same native channel type, layout selection, local
+actions and button attachment.
+
+| Parameter | Meaning |
+| --- | --- |
+| `layout` | `dimmer`, `cct`, `rgb`, `rgbw`, or `rgbcct` (default). As with `RgbCctParsed`, the channel supports functions that use fewer outputs. |
+| `default_function_number` | Optional native function within the layout's capabilities. |
+| `initial_state` | `restore` (default), `on`, or `off`. With feedback, startup adopts valid external settings. In output-only mode, explicit `on` or `off` is sent at startup, and `restore` waits for a new local command. |
+| `output` | Required. Use `File`, `Cmd`, or `MQTT`. |
+| `payload` | `{type: Json}` (default) or `{type: Simple}`. A `Cmd` output receives the full payload as one argument. |
+| `source`, `parser` | Optional feedback. Map each desired field with a JSON key, JSON Pointer, or zero-based Simple line index. |
+| `output_interval_ms` | Minimum interval between publication attempts, default `100`, range `10`–`10000`. Fast changes coalesce to the latest request. |
+| `sync_timeout_ms` | Retry and feedback window starting at the first output attempt, default `2000` or `output_interval_ms` if larger. Set it between `output_interval_ms` and `60000`. Use a window longer than the external controller's transition and parser refresh interval. |
+| `availability` | Optional [generic override](#channel-availability). Applies to both feedback and output-only operation. |
+
+The table gives the exact output names and Simple line order. Fields for inactive
+parts of the layout are omitted and consume no lines. Feedback mappings are
+optional and may use different input names. Every mapped field applicable to
+the active function must be valid in the same sample.
+
+| Field | Range | Applicable layout |
+| --- | --- | --- |
+| `state` | JSON boolean or Simple `0`/`1`. Feedback also accepts `on`/`off`, `true`/`false`, and `0`/`1` as text. | All |
+| `white_brightness` | Integer `0`–`100` percent | Dimmer, CCT, RGBW, RGB+CCT |
+| `white_temperature` | Integer `0`–`100`. `0` is warm and `100` is cold. | CCT, RGB+CCT |
+| `rgb_brightness` | Integer `0`–`100` percent | RGB, RGBW, RGB+CCT |
+| `red`, `green`, `blue` | Integers `0`–`255`, in that order | RGB, RGBW, RGB+CCT |
+
+Zero brightness switches that part off. Feedback with `state: false`
+reports both parts off while remembering supplied nonzero brightness,
+color and temperature. A later native ON restores the remembered brightness.
+Without a state mapping, the mapped brightness fields determine whether
+their part is on. Feedback that says ON with all applicable brightness
+fields explicitly zero is invalid. PWM resolution and fade duration are
+configured on the external controller.
+
+The channel waits for valid feedback at startup and adopts it without echo.
+An explicit local command may be sent before feedback arrives. During
+synchronization, the latest local request wins until a newer sample agrees
+on the mapped fields or the window expires. Intermediate transition samples
+can update availability during this window. The command stays in effect
+in the SUPLA channel until synchronization ends. After timeout the latest
+valid sample wins, if available. Otherwise the channel keeps its last
+logical value and waits for valid feedback. A successful output call
+confirms submission only. Failed output attempts retry the latest command
+within the window. There is no command replay from restored state. Losing
+the source connection drops the pending command. New explicit commands can
+still use the output while feedback is unavailable. After reconnection the
+next valid sample is used, subject to any new bounded command window.
+A runtime function change discards commands for the old function.
+
+An invalid, missing, disconnected or expired sample makes a feedback-enabled
+channel offline until valid data returns, subject to the generic availability
+override. With no feedback mappings, the channel is available by default and
+follows its internal state. A parser may still be used for availability.
+An empty or unreadable File sample is invalid for feedback even during the
+File source's legacy cache grace period.
+
+See [remote_devices.yaml](remote_devices.yaml) for a meter and all five light
+layouts with File sources and outputs. To use MQTT with CCT, add the broker
+settings described in [MQTT broker connection](#mqtt-broker-connection) and
+use this entry under `channels`:
+
+```yaml
+- type: RgbCctRemote
+  name: kitchen
+  layout: cct
+  source: {type: MQTT, state_topic: lights/kitchen/state, expiration_time_sec: 120}
+  parser: {type: Json, refresh_time_ms: 100}
+  state: state
+  white_brightness: brightness
+  white_temperature: temperature
+  availability: availability
+  output: {type: MQTT, control_topic: lights/kitchen/set}
+```
+
+For feedback, the controller can publish
+`{"state":true,"brightness":80,"temperature":35,"availability":"online"}`.
+A command to the controller uses
+`{"state":true,"white_brightness":50,"white_temperature":70}`.
 
 ## Parsed channel `source` parameter
 
@@ -1422,6 +1701,24 @@ sensor. Allowed values: `opening_door`, `opening_window`, `opening_roller_shutte
 `binary`, `motion`.
 
 ### `ElectricityMeterParsed`
+
+* `supported_phases` is an optional non-empty list of distinct phase numbers
+  `1`, `2`, and `3`. Omit it to advertise all three phases, regardless of
+  the supplied mappings. A mapped measurement on an explicitly unsupported
+  phase is a configuration error.
+* `offline_on_invalid_measurements` defaults to `false`. Set it to `true`
+  to report offline when there is no valid sample, the source is disconnected
+  or expired, or any configured measurement is missing or invalid. All mapped
+  measurements must pass before the channel reports online. A value is
+  invalid if it does not fit the SDK field after unit conversion (for
+  example a negative or above 655.35 V voltage). With a `Simple` parser, a
+  line must contain only the number (`21.5C` is invalid). While a `File`
+  source serves its cached content after a failed read, the previous values
+  and status are kept. An explicit `availability` value takes precedence. Measurement reset and counter
+  retention follow the existing meter behavior.
+
+For a single-phase meter, see [remote_devices.yaml](remote_devices.yaml).
+
 
 Add 3-phase electricity meter channel.
 
@@ -1756,7 +2053,8 @@ Optional top-level `buttons` section adds local buttons
 (`Supla::Control::ButtonParsed`, a regular `Supla::Control::Button` reading its
 input from `source`/`parser` instead of a GPIO). Buttons are not channels and
 are not visible in Supla Cloud. They can be attached to roller shutters
-(`CmdRollerShutter`) and relays (`VirtualRelay`, `CmdRelay`, `CustomRelay`)
+(`CmdRollerShutter`), relays (`VirtualRelay`, `CmdRelay`, `CustomRelay`),
+and lights (`RgbCctParsed`, `RgbCctRemote`)
 and behave as physical buttons attached in firmware, which is useful for
 testing local button logic.
 
@@ -1784,6 +2082,11 @@ Parameters:
   * `direction` - `up` or `down`, mandatory for roller shutters only,
   * `internal` - roller shutters only, default `true`. Internal buttons follow
     the "buttons upside down" setting from Supla Cloud.
+  * `button_control` - `RgbCctParsed` and `RgbCctRemote`. Select `all`, `rgb`, `white` or
+    `disabled`. Omit to use the native setting (normally `all`). Attach one
+    button per lighting channel. Monostable buttons toggle on click and
+    adjust brightness on hold. Bistable buttons toggle on a state change.
+    Motion-sensor and central modes follow press and release.
 
 Button actions are set up by the attached channel, the same way as in
 firmware. E.g. a monostable button on a roller shutter with tilt functions

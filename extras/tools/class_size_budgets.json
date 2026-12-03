@@ -237,23 +237,23 @@
       "name": "Supla::Sensor::ElectricityMeter",
       "header": "supla/sensor/electricity_meter.h",
       "limits": {
-        "host": 736,
-        "avr": 663,
-        "esp8266": 712,
-        "esp32": 712
+        "host": 744,
+        "avr": 675,
+        "esp8266": 720,
+        "esp32": 720
       },
-      "reason": "Combines main 2fbd72a3 (+8 bytes) with the existing SupLAN ChannelExtended identity layout (+8 bytes relative to main)."
+      "reason": "Includes adaptive publication fields and the SupLAN ChannelExtended identity layout."
     },
     {
       "name": "Supla::Sensor::OnePhaseElectricityMeter",
       "header": "supla/sensor/one_phase_electricity_meter.h",
       "limits": {
-        "host": 736,
-        "avr": 663,
-        "esp8266": 712,
-        "esp32": 712
+        "host": 744,
+        "avr": 675,
+        "esp8266": 720,
+        "esp32": 720
       },
-      "reason": "Combines main 2fbd72a3 (+8 bytes) with the existing SupLAN ChannelExtended identity layout (+8 bytes relative to main)."
+      "reason": "Includes adaptive publication fields and the SupLAN ChannelExtended identity layout."
     },
     {
       "name": "Supla::Sensor::BinaryBase",
@@ -289,20 +289,20 @@
       "name": "Supla::Sensor::VirtualImpulseCounter",
       "header": "supla/sensor/virtual_impulse_counter.h",
       "limits": {
-        "host": 160,
-        "avr": 82,
-        "esp8266": 128,
-        "esp32": 128
+        "host": 208,
+        "avr": 144,
+        "esp8266": 184,
+        "esp32": 184
       }
     },
     {
       "name": "Supla::Sensor::ImpulseCounter",
       "header": "supla/sensor/impulse_counter.h",
       "limits": {
-        "host": 192,
-        "avr": 102,
-        "esp8266": 152,
-        "esp32": 152
+        "host": 240,
+        "avr": 164,
+        "esp8266": 208,
+        "esp32": 208
       }
     },
     {

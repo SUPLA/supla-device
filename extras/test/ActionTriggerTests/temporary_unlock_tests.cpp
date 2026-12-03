@@ -83,6 +83,11 @@ class Counter : public Supla::ActionHandler {
   void handleAction(int, int) override { ++calls; }
   int calls = 0;
 };
+class EventLog : public Supla::ActionHandler {
+ public:
+  void handleAction(int event, int) override { events.push_back(event); }
+  std::vector<int> events;
+};
 class TemporaryUnlock : public testing::Test {
  protected:
   SuplaDeviceClass sd;
@@ -452,6 +457,85 @@ TEST_F(TemporaryUnlock, DestroyingButtonDetachesTrigger) {
   time.advance(5000);
   at.iterateAlways();
   EXPECT_TRUE(at.isEffectivelyLocked());
+}
+
+TEST_F(TemporaryUnlock, ChannelReportsLockAndWeeklyTransitionsOnce) {
+  ActionTrigger at;
+  at.setButtonModeSupported();
+  auto *channel = static_cast<Supla::AtChannel *>(at.getChannel());
+  EventLog log;
+  for (auto event : {Supla::ON_LOCK, Supla::ON_UNLOCK,
+                     Supla::ON_WEEKLY_SCHEDULE_ENABLED,
+                     Supla::ON_WEEKLY_SCHEDULE_DISABLED}) {
+    channel->addAction(Supla::TURN_ON, log, event, true);
+  }
+  ASSERT_EQ(configure(at), SUPLA_CONFIG_RESULT_TRUE);
+  // Lock events are reported from iterateAlways() once the state settles.
+  auto apply = [&](uint8_t mode) {
+    ASSERT_EQ(command(at, mode), 1);
+    at.iterateAlways();
+  };
+
+  apply(SUPLA_BUTTON_MODE_LOCKED);
+  apply(SUPLA_BUTTON_MODE_LOCKED);  // same state
+  apply(SUPLA_BUTTON_MODE_NOT_SET);
+  // Temporary unlock: mode 6 locks, command 7 unlocks, expiry locks again.
+  apply(SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED);
+  apply(SUPLA_BUTTON_MODE_CMD_TEMPORARY_UNLOCK);
+  time.advance(5000);
+  at.iterateAlways();
+  at.iterateAlways();  // expired timer does not report the lock again
+  EXPECT_EQ(log.events,
+            (std::vector<int>{Supla::ON_LOCK, Supla::ON_UNLOCK, Supla::ON_LOCK,
+                              Supla::ON_UNLOCK, Supla::ON_LOCK}));
+
+  log.events.clear();
+  channel->setWeeklyScheduleEnabled(true);
+  channel->setWeeklyScheduleEnabled(true);  // no change, no event
+  channel->setWeeklyScheduleEnabled(false);
+  channel->setWeeklyScheduleEnabled(false);  // no change, no event
+  EXPECT_EQ(log.events,
+            (std::vector<int>{Supla::ON_WEEKLY_SCHEDULE_ENABLED,
+                              Supla::ON_WEEKLY_SCHEDULE_DISABLED}));
+}
+
+TEST_F(TemporaryUnlock, WeeklySwitchWithSameLockReportsNoTransientUnlock) {
+  ClockStub clock;
+  time.advance(31000);
+  ActionTrigger at;
+  at.setButtonModeSupported();
+  EventLog log;
+  for (auto event : {Supla::ON_LOCK, Supla::ON_UNLOCK,
+                     Supla::ON_WEEKLY_SCHEDULE_ENABLED,
+                     Supla::ON_WEEKLY_SCHEDULE_DISABLED}) {
+    at.getChannel()->addAction(Supla::TURN_ON, log, event, true);
+  }
+  ASSERT_EQ(configure(at), SUPLA_CONFIG_RESULT_TRUE);
+  at.setWeeklyScheduleAvailable();
+  TSD_ChannelConfig request = {};
+  request.ConfigType = SUPLA_CONFIG_TYPE_WEEKLY_SCHEDULE;
+  request.ConfigSize = sizeof(TChannelConfig_WeeklySchedule);
+  auto *schedule = reinterpret_cast<TChannelConfig_WeeklySchedule *>(
+      request.Config);
+  schedule->Program[0].Mode = SUPLA_BUTTON_MODE_LOCKED;
+  Supla::Control::WeeklyScheduleBuffer buffer;
+  for (int i = 0; i < SUPLA_WEEKLY_SCHEDULE_VALUES_SIZE; ++i)
+    buffer.setWeeklySchedule(schedule, i, 1);
+  ASSERT_EQ(at.handleWeeklySchedule(&request, false, false),
+            SUPLA_CONFIG_RESULT_TRUE);
+
+  // Manual LOCKED -> weekly program LOCKED -> manual LOCKED. The switch
+  // passes through mode 0, which must not be reported as an unlock.
+  for (auto mode : {SUPLA_BUTTON_MODE_LOCKED,
+                    SUPLA_BUTTON_MODE_CMD_WEEKLY_SCHEDULE,
+                    SUPLA_BUTTON_MODE_LOCKED}) {
+    ASSERT_EQ(command(at, mode), 1);
+    at.iterateAlways();
+    EXPECT_TRUE(at.isEffectivelyLocked());
+  }
+  EXPECT_EQ(log.events,
+            (std::vector<int>{Supla::ON_LOCK, Supla::ON_WEEKLY_SCHEDULE_ENABLED,
+                              Supla::ON_WEEKLY_SCHEDULE_DISABLED}));
 }
 
 TEST_F(TemporaryUnlock, WeeklyProgramOverridesDurationAndValidatesTimes) {

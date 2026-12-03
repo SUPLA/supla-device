@@ -262,7 +262,8 @@ class ActionTrigger : public ElementWithChannelActions, public ActionHandler {
           temporaryUnlockDisabled(false),
           timerReportForced(false),
           timerReportPending(false),
-          timerReportedActive(false) {}
+          timerReportedActive(false),
+          lockReported(false) {}
 
     uint16_t storageEnabled : 1;
     uint16_t alwaysUseOnClick1 : 1;
@@ -288,6 +289,8 @@ class ActionTrigger : public ElementWithChannelActions, public ActionHandler {
     // temporaryUnlock, because that state may be released while the server
     // still shows a running timer.
     uint16_t timerReportedActive : 1;
+    // Effective lock last reported by ON_LOCK/ON_UNLOCK.
+    uint16_t lockReported : 1;
   };
 
   static_assert(sizeof(RuntimeFlags) == sizeof(uint16_t),

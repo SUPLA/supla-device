@@ -143,7 +143,7 @@ class EspIdfWebServer : public Supla::WebServer {
   bool dataSaved = false;
 
   /**
-   * @brief Verifies embedded HTTPS server certificates format
+   * @brief Verifies embedded HTTPS certificate format and subject CN.
    *
    * @return true if certificates are valid
    * @return false otherwise
@@ -172,6 +172,7 @@ class EspIdfWebServer : public Supla::WebServer {
   bool isPasswordConfigured() const;
   bool isPasswordCorrect(const char *password) const;
   bool isHttpsEnalbled() const;
+  void setCertificateCommonNameHeader(httpd_req_t *req) const;
   bool isAuthorizationBlocked(httpd_req_t *req);
   void reloadSaltPassword();
   void addSecurityLog(httpd_req_t *req, const char *log) const;
@@ -234,6 +235,10 @@ class EspIdfWebServer : public Supla::WebServer {
   bool sessionSecretInitialized = false;
 
   char *sendBuf = nullptr;
+
+ private:
+  static constexpr size_t MAX_CERTIFICATE_COMMON_NAME_LENGTH = 64;
+  char certificateCommonName[MAX_CERTIFICATE_COMMON_NAME_LENGTH + 1] = {};
 };
 
 };  // namespace Supla

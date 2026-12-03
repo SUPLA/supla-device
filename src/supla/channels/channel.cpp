@@ -137,10 +137,8 @@ Channel::~Channel() {
   }
 #endif
   Supla::RegisterDevice::removeChannel(channelNumber);
-  if (initialCaption != nullptr) {
-    delete[] initialCaption;
-    initialCaption = nullptr;
-  }
+  delete[] initialCaption;
+  initialCaption = nullptr;
 
   if (Begin() == this) {
     firstPtr = next();
@@ -581,6 +579,10 @@ void Channel::sendUpdate() {
       proto->sendChannelStateResult(0, static_cast<uint8_t>(channelNumber));
     }
   }
+}
+
+bool Channel::getImpulseCounterValue(double *, const char **) {
+  return false;
 }
 
 TSuplaChannelExtendedValue *Channel::getExtValue() {
@@ -2201,6 +2203,7 @@ void Channel::setRelayWeeklyScheduleEnabled(bool enabled) {
                  (enabled ? SUPLA_RELAY_FLAG_WEEKLY_SCHEDULE_ENABLED : 0);
   logRelayChannelValue(channelNumber, "weekly flag changed", relay);
   setSendValue();
+  runAction(enabled ? ON_WEEKLY_SCHEDULE_ENABLED : ON_WEEKLY_SCHEDULE_DISABLED);
 }
 
 bool Channel::isRelayWeeklyScheduleEnabled() const {

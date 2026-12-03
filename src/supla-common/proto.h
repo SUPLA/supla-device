@@ -705,7 +705,6 @@ extern char sproto_tag[SUPLA_TAG_SIZE];
   0x800000000  // ver. >= 29
 #define SUPLA_CHANNEL_FLAG_RELAY_MODE_NOT_SET_SUPPORTED \
   0x1000000000  // ver. >= 29; weekly schedule no-op program
-
 #define SUPLA_CHANNEL_FLAG_BUTTON_TEMPORARY_UNLOCK_SUPPORTED \
   0x2000000000  // ver. >= 29
 #pragma pack(push, 1)
@@ -869,7 +868,6 @@ typedef struct {
 #define SUPLA_BUTTON_MODE_CMD_SWITCH_TO_MANUAL \
   5  // Command to switch to
      // manual mode
-
 // Locked, but can be temporarily unlocked by the configured sensor edge
 // (TChannelConfig_ActionTrigger) or by SUPLA_BUTTON_MODE_CMD_TEMPORARY_UNLOCK.
 // While unlocked, ButtonMode still reports this mode and
@@ -881,6 +879,7 @@ typedef struct {
 // SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED. Doesn't change mode
 // nor config. Duration is passed in DurationSec.
 #define SUPLA_BUTTON_MODE_CMD_TEMPORARY_UNLOCK 7  // v. >= 29
+#define SUPLA_BUTTON_TEMPORARY_UNLOCK_MAX_DURATION_SEC 64800
 // Temporary unlock duration (default, program and command) is limited to
 // 18 h = 64800 s. Greater values are invalid and rejected (not truncated).
 // Device restart or leaving SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED
@@ -1268,6 +1267,9 @@ typedef struct {
   union {
     unsigned _supla_int_t DurationMS;
     unsigned _supla_int_t DurationSec;  // ver. >= 21. Applies to HVAC
+                                        // ver. >= 29. Applies to AT with
+                                        // SUPLA_BUTTON_MODE_CMD_TEMPORARY_
+                                        // UNLOCK (see TAction_AT_Parameters)
   };
 
   char value[SUPLA_CHANNELVALUE_SIZE];
@@ -1282,6 +1284,8 @@ typedef struct {
   union {
     unsigned _supla_int_t DurationMS;
     unsigned _supla_int_t DurationSec;  // ver. >= 21. Applies to HVAC
+                                        // ver. >= 29. Applies to AT temporary
+                                        // unlock command
   };
   char value[SUPLA_CHANNELVALUE_SIZE];
 } TSD_SuplaChannelGroupNewValue;  // v. >= 13
@@ -1676,10 +1680,12 @@ typedef struct {
 #define ACTION_DISABLE 210
 #define ACTION_SEND 220
 #define ACTION_HVAC_SET_PARAMETERS 230
-#define ACTION_HVAC_SWITCH_TO_PROGRAM_MODE 231
-#define ACTION_HVAC_SWITCH_TO_MANUAL_MODE 232
+#define ACTION_SWITCH_TO_PROGRAM_MODE 231
+#define ACTION_SWITCH_TO_MANUAL_MODE 232
 #define ACTION_HVAC_SET_TEMPERATURES 233
 #define ACTION_HVAC_SET_TEMPERATURE 234
+#define ACTION_SET_AT_PARAMETERS 236
+#define ACTION_SET_RELAY_PARAMETERS 237
 #define ACTION_READ 1000
 #define ACTION_SET 2000
 #define ACTION_EXECUTE 3000
@@ -1728,6 +1734,11 @@ typedef struct {
   unsigned _supla_int_t DurationSec;
   char Reserved[11];
 } TAction_AT_Parameters;
+
+typedef struct {
+  unsigned char Mode;  // SUPLA_RELAY_MODE_
+  char Reserved[15];
+} TAction_Relay_Parameters;
 
 typedef struct {
   _supla_int_t ActionId;
@@ -3308,6 +3319,11 @@ typedef struct {
 } TChannelConfig_ActionTrigger;  // v. >= 16
 
 // Weekly schedule definition for HVAC, Relay, AT channels
+#define SUPLA_WEEKLY_SCHEDULE_PROGRAM_MODE_TYPE_NOT_SUPPORTED 0
+#define SUPLA_WEEKLY_SCHEDULE_PROGRAM_MODE_TYPE_HVAC 1
+#define SUPLA_WEEKLY_SCHEDULE_PROGRAM_MODE_TYPE_RELAY 2
+#define SUPLA_WEEKLY_SCHEDULE_PROGRAM_MODE_TYPE_BUTTON 3
+
 typedef struct {
   unsigned char Mode;  // for HVAC: SUPLA_HVAC_MODE_
                        // for AT: SUPLA_BUTTON_MODE_
@@ -3318,7 +3334,10 @@ typedef struct {
     // Relay: duration of the state selected by START_ON/START_OFF, in seconds.
     // Zero in both duration fields preserves the untimed program behavior.
     unsigned _supla_int16_t RelayModeDurationS;
-    // AT mode 6: temporary unlock seconds (0 uses the default, max 64800).
+    // AT, Mode == SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED: unlock
+    // duration in seconds (max 64800). 0 - use
+    // TChannelConfig_ActionTrigger.TemporaryUnlockDurationSec.
+    // Value2 is not used for AT (0).
     unsigned _supla_int16_t ButtonTemporaryUnlockDurationS;
   };
   union {
@@ -4130,6 +4149,15 @@ void PROTO_ICACHE_FLASH sproto_set_null_terminated_string(
 void PROTO_ICACHE_FLASH sproto__set_null_terminated_string(
     const char *src, char *dest, unsigned _supla_int16_t *dest_size,
     unsigned int max_size);
+
+char PROTO_ICACHE_FLASH supla_weekly_schedule_is_relay_function(
+    _supla_int_t func);
+char PROTO_ICACHE_FLASH supla_weekly_schedule_is_function_supported(
+    _supla_int_t func);
+unsigned char PROTO_ICACHE_FLASH
+supla_weekly_schedule_get_program_mode_type(_supla_int_t func);
+char PROTO_ICACHE_FLASH supla_action_mode_from_text(
+    _supla_int_t action_id, const char *name, unsigned char *mode);
 
 #ifdef __cplusplus
 }

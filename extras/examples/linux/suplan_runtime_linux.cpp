@@ -155,16 +155,23 @@ LinuxSupLanRuntime::LinuxSupLanRuntime(const LinuxSupLanConfig& config)
 
 LinuxSupLanRuntime::~LinuxSupLanRuntime() = default;
 
-bool LinuxSupLanRuntime::initialize() {
+bool LinuxSupLanRuntime::initialize(uint8_t srpcVersion) {
   if (!config_.enabled) return false;
   if (config_.serverProvisioning) {
+    if (srpcVersion < SUPLA_SUPLAN_MIN_PROTO_VERSION ||
+        srpcVersion > SUPLA_PROTO_VERSION) {
+      SUPLA_LOG_ERROR("SupLAN SERVER provisioning requires SUPLA proto %u..%u",
+                      static_cast<unsigned>(SUPLA_SUPLAN_MIN_PROTO_VERSION),
+                      static_cast<unsigned>(SUPLA_PROTO_VERSION));
+      return false;
+    }
     transport_.reset(new TransportLifecycle(
         &datagrams_, config_.unicastPort, config_.bindAddress));
     protocol_.reset(new Protocol::SupLan(
         &SuplaDevice, &peers_, onApplicationEvent, this));
     runtime_.reset(new SupLan::Runtime(&crypto_, &datagrams_, protocol_.get(),
                                        &peers_, {SupLan::kNodeIdDevice, 0},
-                                       29));
+                                       srpcVersion));
     associations_.reset(
         new Device::ServerAssociations(&peers_, runtime_.get()));
     protocol_->attachRuntime(runtime_.get());

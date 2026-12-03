@@ -269,7 +269,8 @@ class BindingAdapter : public Protocol::SupLan {
 
 class CoherenceSrpc : public Protocol::SuplaSrpc {
  public:
-  explicit CoherenceSrpc(SuplaDeviceClass *device) : SuplaSrpc(device, 29) {}
+  explicit CoherenceSrpc(SuplaDeviceClass *device)
+      : SuplaSrpc(device, SUPLA_SUPLAN_MIN_PROTO_VERSION) {}
   void prepare(void *handle) {
     if (!client) setNetworkClient(new AuthenticatedClientStub);
     srpc = handle;

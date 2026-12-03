@@ -24,7 +24,7 @@ class LinuxSupLanRuntime {
   explicit LinuxSupLanRuntime(const LinuxSupLanConfig& config);
   ~LinuxSupLanRuntime();
 
-  bool initialize();
+  bool initialize(uint8_t srpcVersion);
   bool processDebugCommand(const char* line,
                            Debug::ResponseWriter* writer);
   Protocol::SupLan* protocol() const;

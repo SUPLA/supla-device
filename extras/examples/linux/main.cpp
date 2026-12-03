@@ -265,10 +265,11 @@ int main(int argc, char *argv[]) {
         new Supla::Device::FileStateLogger(config->getStateFilesPath()));
     Supla::LinuxNetwork network;
 
+    const auto protoVersion = config->getProtoVersion();
     std::unique_ptr<Supla::LinuxSupLanRuntime> suplanRuntime;
     if (suplanConfig.enabled) {
       suplanRuntime.reset(new Supla::LinuxSupLanRuntime(suplanConfig));
-      if (!suplanRuntime->initialize()) {
+      if (!suplanRuntime->initialize(protoVersion)) {
         SUPLA_LOG_ERROR("SupLAN runtime initialization failed. Exit");
         exit(1);
       }
@@ -294,7 +295,7 @@ int main(int argc, char *argv[]) {
     }
 
     SuplaDevice.setProtoVerboseLog(config->isProtoVerboseLog());
-    SuplaDevice.begin(config->getProtoVersion());
+    SuplaDevice.begin(protoVersion);
 
     if (SuplaDevice.getCurrentStatus() != STATUS_INITIALIZED) {
       SUPLA_LOG_INFO("Incomplete configuration. Please fix it and try again");

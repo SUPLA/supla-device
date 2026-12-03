@@ -442,7 +442,8 @@ TEST_F(ServerIdentityTests, FactoryResetRemovesBothRecords) {
 
 class TestSrpc : public Supla::Protocol::SuplaSrpc {
  public:
-  explicit TestSrpc(SuplaDeviceClass *sdc, int version = 29)
+  explicit TestSrpc(SuplaDeviceClass *sdc,
+                    int version = SUPLA_SUPLAN_MIN_PROTO_VERSION)
       : SuplaSrpc(sdc, version) {}
   void attach(void *handle) {
     if (!client) setNetworkClient(new AuthenticatedClientStub);
@@ -485,7 +486,7 @@ TEST_F(ServerIdentityTests,
             return 1;
           });
   Supla::messageReceived(&handle, 1, SUPLA_SD_CALL_SUPLAN_DEVICE_IDENTITIES,
-                         &protocol, 29);
+                         &protocol, SUPLA_SUPLAN_MIN_PROTO_VERSION);
   EXPECT_FALSE(protocol.serverIdentity().identityTransition());
   protocol.onDeviceSyncDone();
   EXPECT_FALSE(protocol.serverIdentity().identityTransition());
@@ -754,7 +755,8 @@ TEST_F(ServerIdentityTests,
   SuplaDeviceClass device;
   TestSrpc protocol(&device);
   Supla::Device::OwnedSupLanStack<Supla::SupLan::OpenSslCryptoPort,
-                                 BootstrapUdp> stack(&device, 29);
+                                 BootstrapUdp> stack(
+      &device, SUPLA_SUPLAN_MIN_PROTO_VERSION);
   ASSERT_TRUE(stack.initialize());
   protocol.restoreServerIdentity();
   protocol.onInit();
@@ -1244,7 +1246,8 @@ TEST_F(ServerIdentityTests, MissingDisabledOrForeignStackCannotAdvertise) {
         Supla::SupLan::OpenSslCryptoPort, BootstrapUdp>;
     std::unique_ptr<Stack> stack;
     if (variant) {
-      stack.reset(new Stack(variant == 3 ? &other : &device, 29));
+      stack.reset(new Stack(variant == 3 ? &other : &device,
+                            SUPLA_SUPLAN_MIN_PROTO_VERSION));
       if (variant != 1) {
         ASSERT_TRUE(stack->initialize());
       }

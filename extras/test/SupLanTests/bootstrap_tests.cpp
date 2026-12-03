@@ -147,8 +147,9 @@ class SupLanBootstrap : public testing::Test {
   BootConfig config;
   BootNetwork network;
 };
-TEST_F(SupLanBootstrap, DisabledBothVersionsDoNotConstructOrAdvertise) {
-  for (uint8_t version : {23, 29}) {
+TEST_F(SupLanBootstrap, DisabledVersionsDoNotConstructOrAdvertise) {
+  for (uint8_t version : {23, SUPLA_SUPLAN_MIN_PROTO_VERSION - 1,
+                          SUPLA_SUPLAN_MIN_PROTO_VERSION}) {
     SuplaDeviceClass device;
     EXPECT_TRUE(device.begin(version));
     EXPECT_EQ(protocolFor(&device), nullptr);
@@ -162,7 +163,7 @@ TEST_F(SupLanBootstrap, OlderBeginMigratesBeforeLoadingHvacConfig) {
   Supla::Control::HvacBase hvac(&output);
   {
     SuplaDeviceClass beta;
-    ASSERT_TRUE(beta.begin(kSupLanMinSrpcVersion));
+    ASSERT_TRUE(beta.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
     auto &identity = beta.getSrpcLayer()->serverIdentity();
     ASSERT_TRUE(identity.registrationStarted());
     identity.registrationSucceeded();
@@ -191,7 +192,7 @@ TEST_F(SupLanBootstrap, OlderBeginMigratesBeforeLoadingHvacConfig) {
     config.failCommit = true;
     SuplaDeviceClass blocked;
     blocked.enableLastStateLog();
-    ASSERT_TRUE(blocked.begin(kSupLanMinSrpcVersion - 1));
+    ASSERT_TRUE(blocked.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION - 1));
     auto *srpc = blocked.getSrpcLayer();
     ASSERT_TRUE(srpc->serverIdentity().scopeFenced());
     ASSERT_FALSE(network.ready);
@@ -216,7 +217,7 @@ TEST_F(SupLanBootstrap, OlderBeginMigratesBeforeLoadingHvacConfig) {
   config.reboot();
 
   SuplaDeviceClass legacy;
-  ASSERT_TRUE(legacy.begin(kSupLanMinSrpcVersion - 1));
+  ASSERT_TRUE(legacy.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION - 1));
   EXPECT_EQ(hvac.getMainThermometerChannelNo(), thermometer.getChannelNumber());
   EXPECT_FALSE(legacy.getSrpcLayer()->serverIdentity().scopeFenced());
   auto &cfg = static_cast<Supla::Config &>(config);
@@ -229,7 +230,7 @@ TEST_F(SupLanBootstrap, DisabledIdentityKeepsLegacyWireAndLocalConfig) {
   OutputSimulator output;
   Supla::Control::HvacBase hvac(&output);
   SuplaDeviceClass device;
-  ASSERT_TRUE(device.begin(29));
+  ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   hvac.setMainThermometerChannelNo(thermometer.getChannelNumber());
   hvac.setAuxThermometerChannelNo(hvac.getChannelNumber());
   hvac.setBinarySensorChannelNo(hvac.getChannelNumber());
@@ -268,7 +269,7 @@ TEST_F(SupLanBootstrap, EnabledIdentityMaterializesLocalReferenceAsServerId) {
   Supla::Control::HvacBase hvac(&output);
   SuplaDeviceClass device;
   ASSERT_TRUE(device.enableSupLan());
-  ASSERT_TRUE(device.begin(29));
+  ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   hvac.setMainThermometerChannelNo(thermometer.getChannelNumber());
   hvac.setAuxThermometerChannelNo(hvac.getChannelNumber());
   hvac.setBinarySensorChannelNo(hvac.getChannelNumber());
@@ -294,7 +295,7 @@ TEST_F(SupLanBootstrap, EnabledBeforeLoadAndInitWithoutIpAndDoubleEnable) {
   EXPECT_TRUE(device.enableSupLan());
   EXPECT_TRUE(device.enableSupLan());
   EXPECT_EQ(creates, 0);
-  ASSERT_TRUE(device.begin(29));
+  ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   EXPECT_EQ(creates, 1);
   auto protocol = protocolFor(&device);
   ASSERT_NE(protocol, nullptr);
@@ -306,11 +307,12 @@ TEST_F(SupLanBootstrap, EnabledBeforeLoadAndInitWithoutIpAndDoubleEnable) {
             &device.getSrpcLayer()->serverIdentity());
   EXPECT_FALSE(protocol->isTransportOpen());
   EXPECT_FALSE(device.enableSupLan());
-  EXPECT_FALSE(device.begin(29));
+  EXPECT_FALSE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   EXPECT_EQ(creates, 1);
 }
 TEST_F(SupLanBootstrap, InvalidVersionDoesNotAllocateStack) {
-  for (uint8_t version : {23, 28, 30, 255}) {
+  for (uint8_t version : {23, 28, SUPLA_SUPLAN_MIN_PROTO_VERSION - 1,
+                          SUPLA_PROTO_VERSION + 1, 255}) {
     SuplaDeviceClass device;
     ASSERT_TRUE(device.enableSupLan());
     EXPECT_FALSE(device.begin(version));
@@ -322,7 +324,7 @@ TEST_F(SupLanBootstrap, UnsupportedHostIsExplicitAndNoAutomaticStack) {
   setSupLanFactoryForTest(nullptr);
   SuplaDeviceClass device;
   EXPECT_FALSE(device.enableSupLan());
-  EXPECT_TRUE(device.begin(29));
+  EXPECT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   EXPECT_EQ(creates, 0);
   EXPECT_FALSE(hasSupLanServerStack(&device));
 }
@@ -335,7 +337,7 @@ TEST_F(SupLanBootstrap, EveryAllocationFailureRollsBackRegisteredLayer) {
       EXPECT_FALSE(device.enableSupLan());
     } else {
       ASSERT_TRUE(device.enableSupLan());
-      EXPECT_FALSE(device.begin(29)) << allowed;
+      EXPECT_FALSE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION)) << allowed;
     }
     EXPECT_EQ(protocolFor(&device), nullptr) << allowed;
     EXPECT_FALSE(hasSupLanServerStack(&device)) << allowed;
@@ -345,7 +347,7 @@ TEST_F(SupLanBootstrap, StartsWithoutAllocatingUnusedBindingOwner) {
   SuplaDeviceClass device;
   failSupLanAllocationAfter(5);
   ASSERT_TRUE(device.enableSupLan());
-  ASSERT_TRUE(device.begin(29));
+  ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   auto protocol = protocolFor(&device);
   ASSERT_NE(protocol, nullptr);
   ASSERT_NE(protocol->remoteResources(), nullptr);
@@ -364,7 +366,7 @@ TEST_F(SupLanBootstrap, FailedRandomInitializationCannotAdvertise) {
   SuplaDeviceClass device;
   ASSERT_TRUE(device.enableSupLan());
   crypto.failRandom = true;
-  EXPECT_FALSE(device.begin(29));
+  EXPECT_FALSE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   EXPECT_FALSE(hasSupLanServerStack(&device));
   EXPECT_EQ(protocolFor(&device), nullptr);
 }
@@ -377,7 +379,8 @@ TEST_F(SupLanBootstrap, UnsupportedCipherCannotLeaveCapableStack) {
   };
   SuplaDeviceClass device;
   {
-    OwnedSupLanStack<RejectCrypto, BootstrapUdp> stack(&device, 29);
+    OwnedSupLanStack<RejectCrypto, BootstrapUdp> stack(
+        &device, SUPLA_SUPLAN_MIN_PROTO_VERSION);
     EXPECT_FALSE(stack.initialize());
     EXPECT_FALSE(stack.ready());
     EXPECT_FALSE(hasSupLanServerStack(&device));
@@ -386,12 +389,12 @@ TEST_F(SupLanBootstrap, UnsupportedCipherCannotLeaveCapableStack) {
 }
 TEST_F(SupLanBootstrap, ManualCompleteStackTakesPrecedenceAndStaysOwned) {
   auto device = new SuplaDeviceClass;
-  Stack manual(device, 29);
+  Stack manual(device, SUPLA_SUPLAN_MIN_PROTO_VERSION);
   ASSERT_TRUE(manual.initialize());
   auto protocol = protocolFor(device);
   ASSERT_NE(protocol, nullptr);
   ASSERT_TRUE(device->enableSupLan());
-  ASSERT_TRUE(device->begin(29));
+  ASSERT_TRUE(device->begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   EXPECT_EQ(creates, 0);
   EXPECT_EQ(protocolFor(device), protocol);
   delete device;
@@ -401,9 +404,9 @@ TEST_F(SupLanBootstrap, ManualCompleteStackTakesPrecedenceAndStaysOwned) {
 TEST_F(SupLanBootstrap, ManualRegisteredAfterEnableDoesNotDuplicate) {
   SuplaDeviceClass device;
   ASSERT_TRUE(device.enableSupLan());
-  Stack manual(&device, 29);
+  Stack manual(&device, SUPLA_SUPLAN_MIN_PROTO_VERSION);
   ASSERT_TRUE(manual.initialize());
-  ASSERT_TRUE(device.begin(29));
+  ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   EXPECT_EQ(creates, 0);
 }
 TEST_F(SupLanBootstrap, IncompleteOrDuplicateManualStackFailsExplicitly) {
@@ -411,7 +414,7 @@ TEST_F(SupLanBootstrap, IncompleteOrDuplicateManualStackFailsExplicitly) {
   Supla::SupLan::PeerTable peers;
   Supla::Protocol::SupLan incomplete(&device, &peers);
   EXPECT_FALSE(device.enableSupLan());
-  Stack manual(&device, 29);
+  Stack manual(&device, SUPLA_SUPLAN_MIN_PROTO_VERSION);
   ASSERT_TRUE(manual.initialize());
   EXPECT_FALSE(device.enableSupLan());
   EXPECT_FALSE(hasSupLanServerStack(&device));
@@ -421,7 +424,7 @@ TEST_F(SupLanBootstrap, ConflictIntroducedAfterEnableCannotStartAuto) {
   ASSERT_TRUE(device.enableSupLan());
   Supla::SupLan::PeerTable peers;
   Supla::Protocol::SupLan incomplete(&device, &peers);
-  EXPECT_FALSE(device.begin(29));
+  EXPECT_FALSE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   EXPECT_EQ(creates, 0);
 }
 TEST_F(SupLanBootstrap, DeviceDestructionRemovesOnlyOwnedLayer) {
@@ -429,7 +432,7 @@ TEST_F(SupLanBootstrap, DeviceDestructionRemovesOnlyOwnedLayer) {
   {
     SuplaDeviceClass device;
     ASSERT_TRUE(device.enableSupLan());
-    ASSERT_TRUE(device.begin(29));
+    ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
     ASSERT_NE(protocolFor(&device), nullptr);
   }
   EXPECT_EQ(Supla::Protocol::ProtocolLayer::last(), before);
@@ -476,7 +479,7 @@ TEST_F(SupLanBootstrap, EthernetReadyDoesNotNeedWifiOrServer) {
 TEST_F(SupLanBootstrap, FactoryResetClearsRuntimeAuthorization) {
   SuplaDeviceClass device;
   ASSERT_TRUE(device.enableSupLan());
-  ASSERT_TRUE(device.begin(29));
+  ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   auto protocol = protocolFor(&device);
   ASSERT_NE(protocol, nullptr);
   auto identity = &device.getSrpcLayer()->serverIdentity();
@@ -513,7 +516,7 @@ TEST_F(SupLanBootstrap, FailedResetReportsFailureAndBlocksReactivation) {
   for (bool eraseFailure : {false, true}) {
     SuplaDeviceClass device;
     ASSERT_TRUE(device.enableSupLan());
-    ASSERT_TRUE(device.begin(29));
+    ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
     auto identity = &device.getSrpcLayer()->serverIdentity();
     ASSERT_TRUE(identity->registrationStarted());
     identity->registrationSucceeded();
@@ -544,7 +547,7 @@ TEST_F(SupLanBootstrap, PopulatedResetDurablyRemovesAllSupLanAuthorization) {
   relay.getChannel()->setDefault(SUPLA_CHANNELFNC_PUMPSWITCH);
   SuplaDeviceClass device;
   ASSERT_TRUE(device.enableSupLan());
-  ASSERT_TRUE(device.begin(29));
+  ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   auto protocol = protocolFor(&device);
   auto identity = &device.getSrpcLayer()->serverIdentity();
   ASSERT_TRUE(identity->registrationStarted());
@@ -608,7 +611,7 @@ TEST_F(SupLanBootstrap, ResetPreservesReadonlyDevicePartitionCredentials) {
   config.fixedCredentials = true;
   SuplaDeviceClass device;
   ASSERT_TRUE(device.enableSupLan());
-  ASSERT_TRUE(device.begin(29));
+  ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   EXPECT_TRUE(device.resetToFactorySettingsChecked());
   config.reboot();
   char guid[SUPLA_GUID_SIZE], auth[SUPLA_AUTHKEY_SIZE];
@@ -625,7 +628,7 @@ class ResetPolicyDevice : public SuplaDeviceClass {
 };
 TEST_F(SupLanBootstrap, TransientResetFailureRetriesOnceAndSucceeds) {
   SuplaDeviceClass device;
-  ASSERT_TRUE(device.begin(29));
+  ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   config.transientEraseFailures = 1;
   EXPECT_TRUE(device.resetToFactorySettingsChecked());
   EXPECT_EQ(config.eraseAttempts, 2);
@@ -633,14 +636,14 @@ TEST_F(SupLanBootstrap, TransientResetFailureRetriesOnceAndSucceeds) {
 }
 TEST_F(SupLanBootstrap, SuccessfulResetDoesNotRetry) {
   SuplaDeviceClass device;
-  ASSERT_TRUE(device.begin(29));
+  ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   EXPECT_TRUE(device.resetToFactorySettingsChecked());
   EXPECT_EQ(config.eraseAttempts, 1);
 }
 TEST_F(SupLanBootstrap, FailedButtonResetRestartsWithoutConfigMode) {
   ResetPolicyDevice device;
   ASSERT_TRUE(device.enableSupLan());
-  ASSERT_TRUE(device.begin(29));
+  ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   config.failErase = true;
   testing::StrictMock<BoardMock> board;
   EXPECT_CALL(board, deviceSoftwareReset()).Times(1);
@@ -652,7 +655,7 @@ TEST_F(SupLanBootstrap, FailedButtonResetRestartsWithoutConfigMode) {
 }
 TEST_F(SupLanBootstrap, FailedFactoryTestResetReportsFailureAndRestarts) {
   ResetPolicyDevice device;
-  ASSERT_TRUE(device.begin(29));
+  ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   Supla::Device::FactoryTest factory(&device, 30);
   factory.setTestFinished();
   config.failErase = true;
@@ -666,7 +669,7 @@ TEST_F(SupLanBootstrap, FailedFactoryTestResetReportsFailureAndRestarts) {
 }
 TEST_F(SupLanBootstrap, TransientFactoryTestResetFailureStillPasses) {
   ResetPolicyDevice device;
-  ASSERT_TRUE(device.begin(29));
+  ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   Supla::Device::FactoryTest factory(&device, 30);
   factory.setTestFinished();
   config.transientEraseFailures = 1;
@@ -688,7 +691,7 @@ TEST_F(SupLanBootstrap, FactoryTestRestartSkipsPreResetStateAndConfigWrites) {
     testing::NiceMock<StorageMockSimulator> stateStorage;
     SaveCountingRelay relay;
     ResetPolicyDevice device;
-    ASSERT_TRUE(device.begin(29));
+    ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
     relay.turnOn();
     Supla::Device::FactoryTest factory(&device, 30);
     factory.setTestFinished();
@@ -727,7 +730,7 @@ TEST_F(SupLanBootstrap, LegacyResetPreservesDurableGuidAndAuthKey) {
   ASSERT_TRUE(legacy.setSuplaServer("supla.example"));
   ASSERT_TRUE(legacy.setEmail("user@example.com"));
   SuplaDeviceClass device;
-  ASSERT_TRUE(device.begin(29));
+  ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
   ASSERT_TRUE(device.resetToFactorySettingsChecked());
   legacy.reboot();
   char restoredGuid[SUPLA_GUID_SIZE], restoredAuth[SUPLA_AUTHKEY_SIZE];

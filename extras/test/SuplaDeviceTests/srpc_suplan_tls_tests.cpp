@@ -58,7 +58,8 @@ class TlsClient : public Supla::Client {
 };
 class TlsSrpc : public Supla::Protocol::SuplaSrpc {
  public:
-  explicit TlsSrpc(SuplaDeviceClass *device) : SuplaSrpc(device, 29) {}
+  explicit TlsSrpc(SuplaDeviceClass *device)
+      : SuplaSrpc(device, SUPLA_SUPLAN_MIN_PROTO_VERSION) {}
   uint32_t retryDelay() const { return waitForIterate; }
 };
 class TlsStack : public Supla::Protocol::ProtocolLayer {

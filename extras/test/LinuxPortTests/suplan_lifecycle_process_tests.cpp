@@ -45,7 +45,7 @@ class DynamicTopology : public Supla::Element {
 class ProcessDevice {
  public:
   explicit ProcessDevice(const std::string &yaml)
-      : config(yaml), protocol(&device, 29) {}
+      : config(yaml), protocol(&device, SUPLA_SUPLAN_MIN_PROTO_VERSION) {}
   ~ProcessDevice() {
     protocol.serverIdentity().load(nullptr);
     topology.binary.reset();
@@ -55,7 +55,7 @@ class ProcessDevice {
     }
   }
   void start() {
-    ASSERT_TRUE(device.begin(29));
+    ASSERT_TRUE(device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION));
     ASSERT_EQ(topology.calls, 1);
     ASSERT_NE(topology.container, nullptr);
     ASSERT_EQ(topology.container->getChannelNumber(), 7);
@@ -96,7 +96,8 @@ class SupLanLifecycleProcessTests : public ::testing::Test {
     yaml = directory + "/device.yaml";
     std::ofstream file(yaml);
     file << "name: M1B lifecycle process fixture\nstate_files_path: "
-         << directory << "\nsecurity_level: 0\nsupla:\n  proto: 29\n"
+         << directory << "\nsecurity_level: 0\nsupla:\n  proto: "
+         << SUPLA_SUPLAN_MIN_PROTO_VERSION << "\n"
          << "  server: 127.0.0.2\n  mail: fixture@example.invalid\n"
          << "channels: []\n";
     ASSERT_TRUE(file.good());

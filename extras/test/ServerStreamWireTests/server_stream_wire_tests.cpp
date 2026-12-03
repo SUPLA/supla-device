@@ -35,11 +35,12 @@ struct Wire {
     }
     srpc_rd_free(&data);
   }
-  void run(size_t size, unsigned char version = 29,
-           unsigned int call = SUPLA_SD_CALL_REMOTE_CHANNEL_STATE) {
+  void run(size_t size, unsigned char version = SUPLA_SUPLAN_MIN_PROTO_VERSION,
+           unsigned int call = SUPLA_SD_CALL_REMOTE_CHANNEL_STATE,
+           unsigned char packetVersion = SUPLA_SUPLAN_MIN_PROTO_VERSION) {
     TSuplaDataPacket packet = {};
     memcpy(packet.tag, "SUPLA", SUPLA_TAG_SIZE);
-    packet.version = 29;
+    packet.version = packetVersion;
     packet.rr_id = 1;
     packet.call_id = call;
     packet.data_size = size;
@@ -74,20 +75,26 @@ TEST(ServerStreamWire, ActualSrpcParserAcceptsExact40BytePayload) {
   EXPECT_EQ(wire.state.ChannelId, 1001);
   EXPECT_EQ(wire.state.Channel.Number, 0xff);
 }
-TEST(ServerStreamWire, ActualSrpcParserUsesLocalVersionForIncomingCalls) {
+TEST(ServerStreamWire, SupLanRequiresMinimumVersionOnBothEnds) {
   Wire wire;
-  wire.run(sizeof(TSD_SuplaRemoteChannelState), 28);
+  constexpr auto supLanVersion = SUPLA_SUPLAN_MIN_PROTO_VERSION;
+  wire.run(sizeof(TSD_SuplaRemoteChannelState), supLanVersion - 1);
   EXPECT_FALSE(wire.accepted);
-  wire.run(0, 28, SUPLA_SD_CALL_DEVICE_SYNC_DONE);
+  wire.run(sizeof(TSD_SuplaRemoteChannelState), supLanVersion,
+           SUPLA_SD_CALL_REMOTE_CHANNEL_STATE, supLanVersion - 1);
   EXPECT_FALSE(wire.accepted);
-  wire.run(sizeof(TSD_ChannelConfigFinished), 20,
-           SUPLA_SD_CALL_CHANNEL_CONFIG_FINISHED);
-  EXPECT_FALSE(wire.accepted);
+  EXPECT_EQ(wire.calls, 2);
+}
+TEST(ServerStreamWire, NewerPacketsCanCarryLegacyCalls) {
+  Wire wire;
+  wire.run(0, 29, SUPLA_SD_CALL_DEVICE_SYNC_DONE);
+  EXPECT_TRUE(wire.accepted);
+  EXPECT_EQ(wire.callId, SUPLA_SD_CALL_DEVICE_SYNC_DONE);
   wire.run(sizeof(TSD_ChannelConfigFinished), 28,
            SUPLA_SD_CALL_CHANNEL_CONFIG_FINISHED);
   EXPECT_TRUE(wire.accepted);
   EXPECT_EQ(wire.callId, SUPLA_SD_CALL_CHANNEL_CONFIG_FINISHED);
-  EXPECT_EQ(wire.calls, 4);
+  EXPECT_EQ(wire.calls, 2);
 }
 TEST(ServerStreamWire, ActualSrpcParserRejectsTruncatedAndOversizedPayload) {
   for (size_t size : {0, 1, 39, 41, 80}) {

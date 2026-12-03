@@ -51,6 +51,22 @@ bool Supla::Protocol::SuplaSrpc::isSuplaSSLEnabled = true;
 static const char wrongCert[] = "SUPLA";
 
 namespace {
+static_assert(offsetof(TChannelConfig_ActionTrigger,
+                      TemporaryUnlockDurationSec) == 4);
+static_assert(offsetof(TChannelConfig_ActionTrigger,
+                      TemporaryUnlockSensorEdge) == 8);
+static_assert(offsetof(TChannelConfig_ActionTrigger,
+                      TemporaryUnlockSensorChannelId) == 9);
+static_assert(offsetof(TChannelConfig_ActionTrigger, Reserved) == 13);
+static_assert(sizeof(TWeeklyScheduleProgram) == 5);
+
+static_assert(sizeof(TAction_HVAC_Parameters) == 11);
+static_assert(offsetof(TAction_AT_Parameters, DurationSec) == 1);
+static_assert(offsetof(TAction_AT_Parameters, Reserved) == 5);
+
+constexpr int kSyncDoneMinProtoVersion = 29;
+constexpr int kTemporaryUnlockMinProtoVersion = 29;
+
 bool shouldTrackDeviceCalCfgResult(
     const TDS_DeviceCalCfgResult &result,
     Supla::Protocol::CalCfgResultPending &pending) {
@@ -1639,7 +1655,7 @@ bool Supla::Protocol::SuplaSrpc::onLoadConfig() {
 void Supla::Protocol::SuplaSrpc::restoreServerIdentity() {
 #ifndef ARDUINO_ARCH_AVR
   auto config = Supla::Storage::ConfigInstance();
-  if (effectiveSrpcVersion(version) < Supla::Device::kSupLanMinSrpcVersion) {
+  if (effectiveSrpcVersion(version) < SUPLA_SUPLAN_MIN_PROTO_VERSION) {
     if (!serverIdentityState.loadForLegacy(config)) {
       sdc->addLastStateLog("SupLAN migration failed. Restart device to retry.");
       SUPLA_LOG_ERROR("SupLAN: migration to legacy protocol failed. "
@@ -1750,6 +1766,11 @@ void Supla::messageReceived(void *srpc,
   suplaSrpc->updateLastResponseTime();
 
   if (SUPLA_RESULT_TRUE == (getDataResult = srpc_getdata(srpc, &rd, 0))) {
+    if (!suplaSrpc->supportsSrpcCall(rd.call_id)) {
+      srpc_rd_free(&rd);
+      return;
+    }
+
     Supla::LogIndent messageIndent;
     switch (rd.call_id) {
       case SUPLA_SDC_CALL_VERSIONERROR:
@@ -1776,7 +1797,8 @@ void Supla::messageReceived(void *srpc,
 
       case SUPLA_SD_CALL_REMOTE_CHANNEL_STATE:
 #ifndef ARDUINO_ARCH_AVR
-        if (protoVersion >= 29 && suplaSrpc->ownsSrpc(srpc))
+        if (protoVersion >= SUPLA_SUPLAN_MIN_PROTO_VERSION &&
+            suplaSrpc->ownsSrpc(srpc))
           suplaSrpc->onRemoteChannelState(rd.data.sd_remote_channel_state);
 #endif
         break;
@@ -2328,7 +2350,8 @@ void Supla::Protocol::SuplaSrpc::onSetSuplanSourceAssociation(
   result.AclRevision = request->AclRevision;
   result.Result = SUPLA_SUPLAN_RESULT_UNSUPPORTED;
 #ifndef ARDUINO_ARCH_AVR
-  if (effectiveSrpcVersion(version) >= 29 && serverIdentityState.capable()) {
+  if (effectiveSrpcVersion(version) >= SUPLA_SUPLAN_MIN_PROTO_VERSION &&
+      serverIdentityState.capable()) {
     if (!isRegisteredAndReady()) {
       result.Result = SUPLA_SUPLAN_RESULT_INVALID_ARGUMENT;
     } else {
@@ -2354,7 +2377,8 @@ void Supla::Protocol::SuplaSrpc::onSetSuplanDestinationAssociation(
   result.AclRevision = request->AclRevision;
   result.Result = SUPLA_SUPLAN_RESULT_UNSUPPORTED;
 #ifndef ARDUINO_ARCH_AVR
-  if (effectiveSrpcVersion(version) >= 29 && serverIdentityState.capable()) {
+  if (effectiveSrpcVersion(version) >= SUPLA_SUPLAN_MIN_PROTO_VERSION &&
+      serverIdentityState.capable()) {
     if (!isRegisteredAndReady()) {
       result.Result = SUPLA_SUPLAN_RESULT_INVALID_ARGUMENT;
     } else {
@@ -2378,7 +2402,8 @@ void Supla::Protocol::SuplaSrpc::onDeviceIdentities(
 #ifdef ARDUINO_ARCH_AVR
   result.Result = SUPLA_SUPLAN_RESULT_UNSUPPORTED;
 #else
-  if (effectiveSrpcVersion(version) < 29 || !serverIdentityState.capable()) {
+  if (effectiveSrpcVersion(version) < SUPLA_SUPLAN_MIN_PROTO_VERSION ||
+      !serverIdentityState.capable()) {
     result.Result = SUPLA_SUPLAN_RESULT_UNSUPPORTED;
     result.RootEpoch = serverIdentityState.rootEpoch();
   } else if (isRegisteredAndReady()) {
@@ -2638,7 +2663,7 @@ bool Supla::Protocol::SuplaSrpc::iterate(uint32_t _millis) {
   }
 
 #ifndef ARDUINO_ARCH_AVR
-  if (effectiveSrpcVersion(version) < Supla::Device::kSupLanMinSrpcVersion &&
+  if (effectiveSrpcVersion(version) < SUPLA_SUPLAN_MIN_PROTO_VERSION &&
       serverIdentityState.scopeFenced()) {
     sdc->status(STATUS_UNKNOWN_ERROR,
                 F("SupLAN migration failed. Restart device to retry."));
@@ -2824,7 +2849,8 @@ bool Supla::Protocol::SuplaSrpc::iterate(uint32_t _millis) {
 #ifdef ARDUINO_ARCH_AVR
     registerHeader->Flags &= ~SUPLA_DEVICE_FLAG_SUPLAN_SUPPORTED;
 #else
-    if (effectiveSrpcVersion(version) >= 29 && serverIdentityState.capable() &&
+    if (effectiveSrpcVersion(version) >= SUPLA_SUPLAN_MIN_PROTO_VERSION &&
+        serverIdentityState.capable() &&
         Supla::Device::hasSupLanServerStack(sdc)) {
       registerHeader->Flags |= SUPLA_DEVICE_FLAG_SUPLAN_SUPPORTED |
                                SUPLA_DEVICE_FLAG_SYNC_DONE_SUPPORTED;
@@ -2832,13 +2858,14 @@ bool Supla::Protocol::SuplaSrpc::iterate(uint32_t _millis) {
       registerHeader->Flags &= ~SUPLA_DEVICE_FLAG_SUPLAN_SUPPORTED;
     }
     // Identity/config synchronization support does not require a D2D stack.
-    if (effectiveSrpcVersion(version) >= 29 && serverIdentityState.capable())
+    if (effectiveSrpcVersion(version) >= kSyncDoneMinProtoVersion &&
+        serverIdentityState.capable())
       registerHeader->Flags |= SUPLA_DEVICE_FLAG_SYNC_DONE_SUPPORTED;
 #endif  // ARDUINO_ARCH_AVR
     if (Supla::RegisterDevice::isSleepingDeviceEnabled() &&
-        effectiveSrpcVersion(version) >= 29) {
+        effectiveSrpcVersion(version) >= kSyncDoneMinProtoVersion) {
       registerHeader->Flags |= SUPLA_DEVICE_FLAG_SYNC_DONE_SUPPORTED;
-    } else if (effectiveSrpcVersion(version) < 29) {
+    } else if (effectiveSrpcVersion(version) < kSyncDoneMinProtoVersion) {
       registerHeader->Flags &= ~SUPLA_DEVICE_FLAG_SYNC_DONE_SUPPORTED;
     }
     SUPLA_LOG_INFO(
@@ -3007,11 +3034,19 @@ void Supla::Protocol::SuplaSrpc::setServerPort(int value) {
 
 void Supla::Protocol::SuplaSrpc::setVersion(int value) {
   version = value;
-  if (effectiveSrpcVersion(version) < Supla::Device::kSupLanMinSrpcVersion) {
-    Supla::RegisterDevice::removeFlags(
-        SUPLA_DEVICE_FLAG_SUPLAN_SUPPORTED |
-        SUPLA_DEVICE_FLAG_SYNC_DONE_SUPPORTED);
+  if (effectiveSrpcVersion(version) < SUPLA_SUPLAN_MIN_PROTO_VERSION) {
+    Supla::RegisterDevice::removeFlags(SUPLA_DEVICE_FLAG_SUPLAN_SUPPORTED);
   }
+  if (effectiveSrpcVersion(version) < kSyncDoneMinProtoVersion) {
+    Supla::RegisterDevice::removeFlags(SUPLA_DEVICE_FLAG_SYNC_DONE_SUPPORTED);
+  }
+}
+
+bool Supla::Protocol::SuplaSrpc::supportsSrpcCall(
+    unsigned _supla_int_t callId) const {
+  // A newer Server packet can carry a call supported by an older Device.
+  return effectiveSrpcVersion(version) >=
+      srpc_call_min_version_required(srpc, callId);
 }
 
 bool Supla::Protocol::SuplaSrpc::hasWriteFailure() const {
@@ -3138,7 +3173,7 @@ bool Supla::Protocol::SuplaSrpc::isUpdatePending() {
       (supLanTlsRequired(sdc) && !serverIdentityState.serverSyncComplete());
 #endif
   if (Supla::RegisterDevice::isSleepingDeviceEnabled() &&
-      effectiveSrpcVersion(version) >= 29 &&
+      effectiveSrpcVersion(version) >= kSyncDoneMinProtoVersion &&
       (syncPending || !calCfgResultPending.empty())) {
     return true;
   }
@@ -3269,7 +3304,7 @@ bool Supla::Protocol::SuplaSrpc::setChannelConfig(uint8_t channelNumber,
 
   // Older servers accept only the four-byte AT action bitmap. Never mark a
   // non-default v29 temporary-unlock configuration as sent to such a server.
-  if (effectiveSrpcVersion(version) < 29 &&
+  if (effectiveSrpcVersion(version) < kTemporaryUnlockMinProtoVersion &&
       channelFunction == SUPLA_CHANNELFNC_ACTIONTRIGGER &&
       configType == SUPLA_CONFIG_TYPE_DEFAULT &&
       size == sizeof(TChannelConfig_ActionTrigger)) {
@@ -3762,7 +3797,8 @@ bool Supla::Protocol::SuplaSrpc::ensureResourceShare(
     const TDS_SuplaEnsureResourceShare &request) {
 #ifndef ARDUINO_ARCH_AVR
   if (!client || !client->isSecure()) return false;
-  if (effectiveSrpcVersion(version) < 29 || !serverIdentityState.capable() ||
+  if (effectiveSrpcVersion(version) < SUPLA_SUPLAN_MIN_PROTO_VERSION ||
+      !serverIdentityState.capable() ||
       !isRegisteredAndReady() || !serverIdentityState.serverSyncComplete() ||
       shareResponsePending) return false;
   auto wire = request;
@@ -3791,7 +3827,8 @@ bool Supla::Protocol::SuplaSrpc::ensureResourceAccess(
     const TDS_SuplaEnsureResourceAccess &request) {
 #ifndef ARDUINO_ARCH_AVR
   if (!client || !client->isSecure()) return false;
-  if (effectiveSrpcVersion(version) < 29 || !serverIdentityState.capable() ||
+  if (effectiveSrpcVersion(version) < SUPLA_SUPLAN_MIN_PROTO_VERSION ||
+      !serverIdentityState.capable() ||
       !isRegisteredAndReady() || !serverIdentityState.serverSyncComplete() ||
       (request.DeliveryMode != SUPLA_RESOURCE_DELIVERY_SUPLAN_PEER &&
        request.DeliveryMode != SUPLA_RESOURCE_DELIVERY_SERVER_STREAM) ||
@@ -3828,7 +3865,8 @@ bool Supla::Protocol::SuplaSrpc::acceptEnsureResult() {
 
 #ifndef ARDUINO_ARCH_AVR
 bool Supla::Protocol::SuplaSrpc::serverStreamReady() {
-  return srpc && isConnected() && effectiveSrpcVersion(version) >= 29 &&
+  return srpc && isConnected() &&
+      effectiveSrpcVersion(version) >= SUPLA_SUPLAN_MIN_PROTO_VERSION &&
       isRegisteredAndReady() && serverIdentityState.capable() &&
       serverIdentityState.serverSyncComplete() &&
       Supla::Device::hasSupLanServerStack(sdc);

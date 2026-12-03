@@ -451,7 +451,8 @@ void bootstrapIdentity(ServerIdentity *identity, DurableHvacConfig *config) {
 
 class DependencySrpc : public Protocol::SuplaSrpc {
  public:
-  explicit DependencySrpc(SuplaDeviceClass *device) : SuplaSrpc(device, 29) {}
+  explicit DependencySrpc(SuplaDeviceClass *device)
+      : SuplaSrpc(device, SUPLA_SUPLAN_MIN_PROTO_VERSION) {}
   RemoteResourceManager *remoteResources() override { return resources; }
   RemoteResourceManager *resources = nullptr;
   void prepare(void *handle) {
@@ -870,8 +871,10 @@ TEST(ChannelDependency, IndependentServerSequenceDispatchesAccessAndShare) {
         rd->data.sd_ensure_suplan_resource_share_result = &shareResult;
         return SUPLA_RESULT_TRUE;
       });
-  Supla::messageReceived(&handle, 701, 0, &srpc, 29);
-  Supla::messageReceived(&handle, 702, 0, &srpc, 29);
+  Supla::messageReceived(&handle, 701, 0, &srpc,
+                         SUPLA_SUPLAN_MIN_PROTO_VERSION);
+  Supla::messageReceived(&handle, 702, 0, &srpc,
+                         SUPLA_SUPLAN_MIN_PROTO_VERSION);
   EXPECT_EQ(1, results.access);
   EXPECT_EQ(1, results.share);
 }
@@ -2366,7 +2369,8 @@ TEST(ChannelHandle, CancelledEnsureReplyCannotRejectReconfiguredResource) {
           rd->data.sd_ensure_suplan_resource_access_result = &result;
           return SUPLA_RESULT_TRUE;
         });
-    Supla::messageReceived(&transport, senderSequence, 0, &protocol, 29);
+    Supla::messageReceived(&transport, senderSequence, 0, &protocol,
+                           SUPLA_SUPLAN_MIN_PROTO_VERSION);
   };
   reply(901);  // Late rejection for A must be drained, not assigned to B.
   EXPECT_EQ(resources.approvalStatus({kResourceTypeChannel, 1002}),

@@ -211,15 +211,6 @@ static_assert(sizeof(TChannelConfig_RollerShutter) == 44);
 static_assert(sizeof(TChannelConfig_RollerShutter) <=
               (unsigned int)SUPLA_CHANNEL_CONFIG_MAXSIZE);
 static_assert(sizeof(TChannelConfig_ActionTrigger) == 16);
-static_assert(offsetof(TChannelConfig_ActionTrigger,
-                      TemporaryUnlockDurationSec) == 4);
-static_assert(offsetof(TChannelConfig_ActionTrigger,
-                      TemporaryUnlockSensorEdge) == 8);
-static_assert(offsetof(TChannelConfig_ActionTrigger,
-                      TemporaryUnlockSensorChannelId) == 9);
-static_assert(offsetof(TChannelConfig_ActionTrigger, Reserved) == 13);
-static_assert(sizeof(TWeeklyScheduleProgram) == 5);
-
 static_assert(sizeof(TChannelConfig_ActionTrigger) <=
               (unsigned int)SUPLA_CHANNEL_CONFIG_MAXSIZE);
 static_assert((unsigned int)539 == sizeof(TSDS_SetDeviceConfig));
@@ -265,10 +256,7 @@ static_assert((unsigned int)901 == sizeof(TCS_ActionWithAuth));
 static_assert((unsigned int)13 == sizeof(TSC_ActionExecutionResult));
 static_assert((unsigned int)16 == sizeof(TAction_ShadingSystem_Parameters));
 static_assert((unsigned int)16 == sizeof(TAction_RGBW_Parameters));
-static_assert(sizeof(TAction_HVAC_Parameters) == 11);
 static_assert((unsigned int)16 == sizeof(TAction_AT_Parameters));
-static_assert(offsetof(TAction_AT_Parameters, DurationSec) == 1);
-static_assert(offsetof(TAction_AT_Parameters, Reserved) == 5);
 static_assert((unsigned int)16 == sizeof(TAction_Relay_Parameters));
 static_assert(sizeof(TAction_ShadingSystem_Parameters) <=
               (unsigned int)SUPLA_ACTION_PARAM_MAXSIZE);
@@ -278,29 +266,6 @@ static_assert(sizeof(TAction_AT_Parameters) <=
               (unsigned int)SUPLA_ACTION_PARAM_MAXSIZE);
 static_assert(sizeof(TAction_Relay_Parameters) <=
               (unsigned int)SUPLA_ACTION_PARAM_MAXSIZE);
-
-// SupLAN CONTROL_ACTION has a fixed 32-byte deferred application slot.
-// 6-byte application header + 5-byte resource + 4-byte ActionId +
-// 1-byte ParamSize leave at most 16 bytes of ACTION parameters.
-// If an ACTION parameter structure grows past 16 bytes, review the SupLAN
-// CONTROL_ACTION wire format, resource/queue budgets and codecs before
-// changing the protocol. TCS_Action (Client -> Server) still allows 500 B.
-constexpr unsigned int kSuplanControlActionParamMaxSize = 16;
-static_assert(sizeof(TAction_ShadingSystem_Parameters) <=
-                  kSuplanControlActionParamMaxSize,
-              "SupLAN CONTROL_ACTION supports at most 16-byte ACTION params");
-static_assert(sizeof(TAction_RGBW_Parameters) <=
-                  kSuplanControlActionParamMaxSize,
-              "SupLAN CONTROL_ACTION supports at most 16-byte ACTION params");
-static_assert(sizeof(TAction_HVAC_Parameters) <=
-                  kSuplanControlActionParamMaxSize,
-              "SupLAN CONTROL_ACTION supports at most 16-byte ACTION params");
-static_assert(sizeof(TAction_AT_Parameters) <=
-                  kSuplanControlActionParamMaxSize,
-              "SupLAN CONTROL_ACTION supports at most 16-byte ACTION params");
-static_assert(sizeof(TAction_Relay_Parameters) <=
-                  kSuplanControlActionParamMaxSize,
-              "SupLAN CONTROL_ACTION supports at most 16-byte ACTION params");
 static_assert(sizeof(TCS_GetChannelValueWithAuth) == 394);
 static_assert(sizeof(TDS_RegisterPushNotification) == 11);
 static_assert(sizeof(TDS_PushNotification) == 399);

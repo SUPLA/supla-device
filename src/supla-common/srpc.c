@@ -898,6 +898,15 @@ char SRPC_ICACHE_FLASH srpc_getdata(void *_srpc, TsrpcReceivedData *rd,
     rd->call_id = srpc->sdp.call_id;
     rd->rr_id = srpc->sdp.rr_id;
 
+    if ((srpc->sdp.version < SUPLA_SUPLAN_MIN_PROTO_VERSION ||
+         sproto_get_version(srpc->proto) < SUPLA_SUPLAN_MIN_PROTO_VERSION) &&
+        srpc_call_min_version_required(_srpc, rd->call_id) ==
+            SUPLA_SUPLAN_MIN_PROTO_VERSION) {
+      rd->data.dcs_ping = NULL;
+      srpc_server_wipe_peer_key(&srpc->sdp);
+      return lck_unlock_r(srpc->lck, SUPLA_RESULT_DATA_ERROR);
+    }
+
 #ifdef SRPC_WITH_PACKET_LOG_HOOKS
     if (srpc->params.on_packet_received != NULL
 #if defined(__SUPLA_SERVER)
@@ -909,17 +918,6 @@ char SRPC_ICACHE_FLASH srpc_getdata(void *_srpc, TsrpcReceivedData *rd,
                                       srpc->sdp.data,
                                       srpc->sdp.data_size,
                                       srpc->params.user_params);
-    }
-#endif
-
-#if defined(SUPLA_DEVICE) || defined(ARDUINO) || defined(ESP8266) || \
-    defined(ESP32) || defined(__AVR__)
-    // The Server can use a newer packet version for a compatible call.
-    // Gate the call itself against the Device's configured protocol version.
-    if (sproto_get_version(srpc->proto) <
-        srpc_call_min_version_required(_srpc, srpc->sdp.call_id)) {
-      rd->call_id = 0;
-      return lck_unlock_r(srpc->lck, SUPLA_RESULT_FALSE);
     }
 #endif
 
@@ -2093,6 +2091,7 @@ srpc_call_min_version_required(void *_srpc, unsigned _supla_int_t call_id) {
     case SUPLA_DS_CALL_ENSURE_SUPLAN_RESOURCE_SHARE:
     case SUPLA_SD_CALL_ENSURE_SUPLAN_RESOURCE_SHARE_RESULT:
     case SUPLA_SD_CALL_REMOTE_CHANNEL_STATE:
+      return SUPLA_SUPLAN_MIN_PROTO_VERSION;
     case SUPLA_SD_CALL_DEVICE_SYNC_DONE:
       return 29;
   }
@@ -4239,12 +4238,14 @@ srpc_evtool_value_get(TSuplaChannelExtendedValue *ev, unsigned short index,
 
     // offset + header_size < size <= sizeof(ev->value), so the subtraction
     // below cannot underflow and next->size cannot wrap the sum around.
+    // Elements are validated against the declared container size (ev->size),
+    // not only against the physical capacity of ev->value.
     while (offset + header_size < size) {
       TSuplaChannelExtendedValue *next =
           (TSuplaChannelExtendedValue *)&ev->value[offset];
 
       if (next->type == EV_TYPE_NONE || next->size == 0 ||
-          next->size > sizeof(ev->value) - offset - header_size) {
+          next->size > size - offset - header_size) {
         return 0;
       }
 
@@ -4256,6 +4257,10 @@ srpc_evtool_value_get(TSuplaChannelExtendedValue *ev, unsigned short index,
       offset += header_size + next->size;
       n++;
     }
+
+    // Element not found (or the container is empty/truncated). Do not fall
+    // through to the single-value branch below.
+    return 0;
   }
 
   if (index == 0) {

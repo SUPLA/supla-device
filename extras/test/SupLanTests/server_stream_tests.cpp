@@ -38,7 +38,8 @@ class StreamDevice : public SuplaDeviceClass {
 };
 class StreamSrpc : public Protocol::SuplaSrpc {
  public:
-  explicit StreamSrpc(SuplaDeviceClass *device) : SuplaSrpc(device, 29) {
+  explicit StreamSrpc(SuplaDeviceClass *device)
+      : SuplaSrpc(device, SUPLA_SUPLAN_MIN_PROTO_VERSION) {
     setServerPort(2016);  // This fixture injects an established TLS session.
   }
   void connected(void *handle) { srpc = handle; registered = 1; }
@@ -58,7 +59,7 @@ class ServerStream : public testing::Test {
     ON_CALL(*client, isSecure()).WillByDefault(Return(true));
     protocol.setNetworkClient(client);
     protocol.connected(&transport);
-    stack.reset(new Stack(&device, 29));
+    stack.reset(new Stack(&device, SUPLA_SUPLAN_MIN_PROTO_VERSION));
     EXPECT_TRUE(stack->initialize());
     for (auto layer = Protocol::ProtocolLayer::first(); layer;
          layer = layer->next()) {
@@ -97,7 +98,7 @@ class ServerStream : public testing::Test {
     manager()->iterate(time.value);
   }
   void dispatch(int call, void *data, void *connection = nullptr,
-                uint8_t version = 29) {
+                uint8_t version = SUPLA_SUPLAN_MIN_PROTO_VERSION) {
     if (!connection) connection = &transport;
     EXPECT_CALL(wire, srpc_getdata(connection, _, 0))
         .WillOnce([&](void *, TsrpcReceivedData *rd, unsigned int) {
@@ -296,12 +297,12 @@ TEST_F(ServerStream, ManagerDestructionDetachesBackendAndLiveHandles) {
 }
 TEST_F(ServerStream, CapabilityVersionAndIdentityAreMandatory) {
   EXPECT_TRUE(protocol.serverStreamReady());
-  protocol.setVersion(28);
+  protocol.setVersion(SUPLA_SUPLAN_MIN_PROTO_VERSION - 1);
   EXPECT_FALSE(protocol.serverStreamReady());
   ServerRemoteChannel a(1001);
   tick();
   EXPECT_TRUE(requests.empty());
-  protocol.setVersion(29);
+  protocol.setVersion(SUPLA_SUPLAN_MIN_PROTO_VERSION);
   bootstrap();
   manager()->serverReconnected();
   tick();
@@ -325,7 +326,8 @@ TEST_F(ServerStream, DisconnectFencesSnapshotAndReconstructsAfterSync) {
   EXPECT_FALSE(protocol.onRemoteChannelState(&oldState));
   int old = 1;
   EXPECT_CALL(wire, srpc_getdata(&old, _, _)).Times(0);
-  Supla::messageReceived(&old, 19, 0, &protocol, 29);
+  Supla::messageReceived(&old, 19, 0, &protocol,
+                         SUPLA_SUPLAN_MIN_PROTO_VERSION);
   protocol.connected(&transport);
   bootstrap();
   manager()->serverReconnected();
@@ -652,7 +654,7 @@ TEST_F(ServerStream, PersistedIdentityAdmitsAfterProductionSyncOrdering) {
 
   TSD_SuplaRegisterDeviceResult registered = {};
   registered.result_code = SUPLA_RESULTCODE_TRUE;
-  registered.version = 29;
+  registered.version = SUPLA_SUPLAN_MIN_PROTO_VERSION;
   registered.version_min = 1;
   registered.activity_timeout = 30;
   protocol.onRegisterResult(&registered);

@@ -18,7 +18,8 @@
 #include "suplan_poc1_credentials.h"
 
 
-static_assert(SUPLA_PROTO_VERSION == 29, "SupLAN protocol version");
+static_assert(SUPLA_PROTO_VERSION >= SUPLA_SUPLAN_MIN_PROTO_VERSION,
+              "SupLAN protocol version");
 static_assert(SUPLA_DEVICE_FLAG_SUPLAN_SUPPORTED == 0x80000,
               "SupLAN capability flag");
 static_assert(sizeof(TSuplaSuplanPeerContext) == 27, "PeerContext wire size");
@@ -215,10 +216,12 @@ void setup() {
   bool protocolOk = true;
   for (unsigned int i = 0; i < 8; ++i) {
     protocolOk = protocolOk && validationCalls[i] == 1280 + 10 * i &&
-                 srpc_call_min_version_required(nullptr, validationCalls[i]) == 29;
+                 srpc_call_min_version_required(nullptr, validationCalls[i]) ==
+                     SUPLA_SUPLAN_MIN_PROTO_VERSION;
   }
   protocolOk = protocolOk && validationCalls[8] == 1380 &&
-               srpc_call_min_version_required(nullptr, validationCalls[8]) == 29;
+               srpc_call_min_version_required(nullptr, validationCalls[8]) ==
+                   SUPLA_SUPLAN_MIN_PROTO_VERSION;
   Serial.printf("VALIDATION PROTO ok=%d\n", protocolOk);
   Supla::Sha256 hash;
   const uint8_t input[] = {'a', 'b', 'c'};

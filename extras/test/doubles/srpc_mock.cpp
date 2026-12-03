@@ -111,6 +111,12 @@ char srpc_getdata(void *_srpc,
   return SrpcInterface::instance->srpc_getdata(_srpc, rd, rr_id);
 }
 
+unsigned char srpc_call_min_version_required(void *,
+                                             unsigned _supla_int_t call_id) {
+  // The actual parser's version matrix is tested in ServerStreamWireTests.
+  return call_id == SUPLA_SD_CALL_DEVICE_SYNC_DONE ? 29 : 1;
+}
+
 char srpc_iterate_device(void *_srpc) {
   assert(SrpcInterface::instance);
   return SrpcInterface::instance->srpc_iterate(_srpc);

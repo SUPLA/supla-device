@@ -51,7 +51,8 @@ void setup() {
   SuplaDevice.setInitialMode(Supla::InitialMode::StartInCfgMode);
   // The SupLAN capability flag and SERVER identity/sync are also required for
   // Server Stream. SDK initialization and registration retain the TLS guard.
-  deviceStarted = SuplaDevice.enableSupLan() && SuplaDevice.begin(29);
+  deviceStarted = SuplaDevice.enableSupLan() &&
+                  SuplaDevice.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION);
   if (!deviceStarted) {
     Serial.println("SUPLA initialization failed");
   }

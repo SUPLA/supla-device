@@ -1069,8 +1069,8 @@ TEST(Sd4linuxYamlConfigTests, UsesDefaultAndConfiguredSuplaProtocolVersion) {
   config.config = YAML::Load("supla:\n  proto: 22\n");
   EXPECT_EQ(config.getProtoVersion(), 23);
 
-  config.config = YAML::Load("supla:\n  proto: 30\n");
-  EXPECT_EQ(config.getProtoVersion(), 29);
+  config.config = YAML::Load("supla:\n  proto: 255\n");
+  EXPECT_EQ(config.getProtoVersion(), SUPLA_PROTO_VERSION);
 }
 
 TEST(Sd4linuxYamlConfigTests, SupLanIsDisabledWhenSectionIsAbsent) {

@@ -5,12 +5,6 @@
 
 #include <stdint.h>
 
-namespace Supla {
-namespace Device {
-constexpr uint8_t kSupLanMinSrpcVersion = 29;
-}  // namespace Device
-}  // namespace Supla
-
 #ifndef ARDUINO_ARCH_AVR
 #include <new>
 #include <utility>

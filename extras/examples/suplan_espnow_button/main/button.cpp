@@ -768,7 +768,8 @@ class Button : public Lan::ApplicationPort {
   StatusLed led_;
   Lan::MbedTlsCryptoPort crypto_;
   Lan::PeerTable peers_;
-  Lan::Runtime runtime_{&crypto_, &radio_, this, &peers_, {}, 29};
+  Lan::Runtime runtime_{&crypto_, &radio_, this, &peers_, {},
+                        SUPLA_PROTO_VERSION};
   uint32_t pairDeadline_ = 0;
   uint32_t nextPairTx_ = 0;
   uint32_t actionDeadline_ = 0;

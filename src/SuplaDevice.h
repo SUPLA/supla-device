@@ -182,7 +182,8 @@ class SuplaDeviceClass : public Supla::ActionHandler,
 
   bool begin(unsigned char protoVersion = 23);
 
-  // Opt-in before begin(29). True records intent (idempotent); begin confirms
+  // Opt-in before begin(SUPLA_SUPLAN_MIN_PROTO_VERSION). True records intent
+  // (idempotent); begin confirms
   // initialization. Late calls/unsupported platforms return false with a log.
   // A complete manual SERVER stack takes precedence and remains caller-owned.
   bool enableSupLan();

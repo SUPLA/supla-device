@@ -19,7 +19,7 @@ cp config/sleepy.conf.example config/sleepy.conf
 ${EDITOR:-vi} config/supla-device.yaml
 ```
 
-Wpisz **adres serwera urządzeń** dla konta, e-mail konta i zachowaj `proto: 29`.
+Wpisz **adres serwera urządzeń** dla konta, e-mail konta i zachowaj `proto: 30`.
 Wzorzec korzysta z walidacji certyfikatu SUPLA. Umieść Linux i Box w tej samej
 sieci IPv4 z ruchem między klientami, UDP 2016 oraz multicastem
 `239.255.201.6:2016`. Dla maszyny z kilkoma interfejsami można wskazać
@@ -46,9 +46,9 @@ nadzorcy na katalog i osobnego katalogu stanu dla każdego urządzenia.
    albo Ctrl+C w terminalu trybu ciągłego.
 
 Wymagany jest build Boxa, który faktycznie uruchamia obsługę SupLAN przy
-rejestracji protokołem 29, odczytuje główny termometr z innego urządzenia i
+rejestracji protokołem 30, odczytuje główny termometr z innego urządzenia i
 obsługuje authenticated SOURCE_INTEREST_RESET, PEER_AWAKE_HINT oraz
-oczekiwany sen z niezależną ważnością snapshotu. Sam numer protokołu 29
+oczekiwany sen z niezależną ważnością snapshotu. Sam numer protokołu 30
 nie potwierdza tych funkcji. Dla aktualnie wgranego Boxa zapisz wersję firmware
 i, jeśli jest dostępny, commit SDK z manifestu kompilacji. Brak pozycji
 zdalnego kanału w Cloud diagnozuj najpierw po `suplanSupported` obu urządzeń,

@@ -124,11 +124,12 @@ TEST_F(SuplaSrpcSyncDoneTests,
             0U);
 }
 
-TEST_F(SuplaSrpcSyncDoneTests,
-       LegacyRegistrationClearsPreviouslyAdvertisedV29Flags) {
-  constexpr uint32_t v29Flags = SUPLA_DEVICE_FLAG_SUPLAN_SUPPORTED |
-                               SUPLA_DEVICE_FLAG_SYNC_DONE_SUPPORTED;
-  EXPECT_EQ(captureRegistrationFlags(28, true, v29Flags) & v29Flags, 0u);
+TEST_F(SuplaSrpcSyncDoneTests, LegacyRegistrationClearsUnsupportedFlags) {
+  constexpr uint32_t flags = SUPLA_DEVICE_FLAG_SUPLAN_SUPPORTED |
+                             SUPLA_DEVICE_FLAG_SYNC_DONE_SUPPORTED;
+  EXPECT_EQ(captureRegistrationFlags(28, true, flags) & flags, 0u);
+  EXPECT_EQ(captureRegistrationFlags(29, true, flags) & flags,
+            SUPLA_DEVICE_FLAG_SYNC_DONE_SUPPORTED);
 }
 
 TEST_F(SuplaSrpcSyncDoneTests, SleepingV29WaitsForSyncDone) {
@@ -193,21 +194,26 @@ TEST_F(SuplaSrpcSyncDoneTests, SyncDoneIsIgnoredBeforeRegistration) {
 }
 
 TEST_F(SuplaSrpcSyncDoneTests,
-       SyncDoneReceivedThroughMessageClearsInitialGate) {
+       SyncDoneReceivedThroughMessageRequiresLocalVersion29) {
   NiceMock<SrpcMock> srpc;
   SuplaDeviceClass device;
   TestSrpc protocol(&device);
   configureSleepingV29(&protocol);
 
   EXPECT_CALL(srpc, srpc_getdata(_, _, _))
-      .WillOnce([](void *, TsrpcReceivedData *rd, unsigned _supla_int_t) {
+      .Times(2)
+      .WillRepeatedly([](void *, TsrpcReceivedData *rd, unsigned _supla_int_t) {
         memset(rd, 0, sizeof(TsrpcReceivedData));
         rd->call_id = SUPLA_SD_CALL_DEVICE_SYNC_DONE;
         return SUPLA_RESULT_TRUE;
       });
-  EXPECT_CALL(srpc, srpc_rd_free(_));
+  EXPECT_CALL(srpc, srpc_rd_free(_)).Times(2);
 
-  Supla::messageReceived(nullptr, 0, 0, &protocol, 29);
+  protocol.setVersion(28);
+  Supla::messageReceived(nullptr, 0, 0, &protocol, SUPLA_PROTO_VERSION);
+  protocol.setVersion(29);
+  EXPECT_TRUE(protocol.isUpdatePending());
+  Supla::messageReceived(nullptr, 0, 0, &protocol, SUPLA_PROTO_VERSION);
   EXPECT_FALSE(protocol.isUpdatePending());
 #if SUPLA_SRPC_PACKET_LOG_ENABLED && !defined(SUPLA_DISABLE_LOGS)
   EXPECT_STREQ(TestSrpc::callIdToName(SUPLA_SD_CALL_DEVICE_SYNC_DONE),

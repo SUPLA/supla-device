@@ -156,6 +156,7 @@ class SuplaSrpc : public ProtocolLayer {
 
   void setServerPort(int value);
   void setVersion(int value);
+  bool supportsSrpcCall(unsigned _supla_int_t callId) const;
   bool hasWriteFailure() const;
   void markWriteFailure();
   void setSuplaCACert(const char *);

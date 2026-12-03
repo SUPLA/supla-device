@@ -179,7 +179,8 @@ class ServerAssociationTests : public ::testing::Test {
   OpenSslCryptoPort crypto;
   IdleApplication application;
   Runtime runtime{&crypto, &datagrams,           &application,
-                  &peers,  {kNodeIdDevice, 101}, 29};
+                  &peers, {kNodeIdDevice, 101},
+                  SUPLA_SUPLAN_MIN_PROTO_VERSION};
   ServerAssociations associations{&peers, &runtime};
   Supla::Channel *channel = nullptr;
   TSDS_SuplaSetSuplanSourceAssociation source = {};
@@ -713,7 +714,8 @@ TEST_F(ServerAssociationTests,
 
 class AssociationSrpc : public Supla::Protocol::SuplaSrpc {
  public:
-  explicit AssociationSrpc(SuplaDeviceClass *device, int protocol = 29)
+  explicit AssociationSrpc(SuplaDeviceClass *device,
+                           int protocol = SUPLA_SUPLAN_MIN_PROTO_VERSION)
       : SuplaSrpc(device, protocol) {
     setServerPort(2016);  // This fixture injects an established TLS session.
   }
@@ -752,7 +754,8 @@ TEST_F(ServerAssociationTests, SrpcDispatchesProductionSourceAndDestination) {
             return 1;
           });
   Supla::messageReceived(
-      &handle, 1, SUPLA_SD_CALL_SET_SUPLAN_SOURCE_ASSOCIATION, &srpc, 29);
+      &handle, 1, SUPLA_SD_CALL_SET_SUPLAN_SOURCE_ASSOCIATION, &srpc,
+      SUPLA_SUPLAN_MIN_PROTO_VERSION);
   EXPECT_CALL(wire, srpc_getdata(&handle, testing::_, testing::_))
       .WillOnce([this](void *, TsrpcReceivedData *received, unsigned int) {
         received->call_id = SUPLA_SD_CALL_SET_SUPLAN_DESTINATION_ASSOCIATION;
@@ -768,7 +771,8 @@ TEST_F(ServerAssociationTests, SrpcDispatchesProductionSourceAndDestination) {
         return 1;
       });
   Supla::messageReceived(
-      &handle, 1, SUPLA_SD_CALL_SET_SUPLAN_DESTINATION_ASSOCIATION, &srpc, 29);
+      &handle, 1, SUPLA_SD_CALL_SET_SUPLAN_DESTINATION_ASSOCIATION, &srpc,
+      SUPLA_SUPLAN_MIN_PROTO_VERSION);
 }
 TEST_F(ServerAssociationTests, SrpcVersionAndRegistrationGates) {
   SimpleTime time;
@@ -920,7 +924,7 @@ int runProvisionedEndpoint(int socket, bool isSource, bool rebootEndpoint,
                                   &states);
   Runtime runtime(&crypto, &datagrams, &adapter, &peers,
                   {kNodeIdDevice, static_cast<uint32_t>(snapshot.DeviceId)},
-                  29);
+                  SUPLA_SUPLAN_MIN_PROTO_VERSION);
   ServerAssociations associations(&peers, &runtime);
   adapter.attachRuntime(&runtime);
   adapter.attachServerAssociations(&associations);
@@ -1363,7 +1367,8 @@ int runAutomaticEndpoint(int socket, bool source, bool reboot,
   std::unique_ptr<SuplaDeviceClass> device;
   auto boot = [&]() {
     device.reset(new SuplaDeviceClass);
-    return device->enableSupLan() && device->begin(29);
+    return device->enableSupLan() &&
+           device->begin(SUPLA_SUPLAN_MIN_PROTO_VERSION);
   };
   if (!boot()) return 30;
   auto identity = &device->getSrpcLayer()->serverIdentity();
@@ -1579,7 +1584,8 @@ int runBindingEndpoint(int socket, bool source, bool restartDestination) {
   ProcessDatagrams datagrams(socket);
   BindingProcessAdapter adapter(nullptr, &peers);
   Runtime runtime(&crypto, &datagrams, &adapter, &peers,
-                  {kNodeIdDevice, static_cast<uint32_t>(ids.DeviceId)}, 29);
+                  {kNodeIdDevice, static_cast<uint32_t>(ids.DeviceId)},
+                  SUPLA_SUPLAN_MIN_PROTO_VERSION);
   ServerAssociations associations(&peers, &runtime);
   adapter.attachRuntime(&runtime);
   adapter.attachServerAssociations(&associations);

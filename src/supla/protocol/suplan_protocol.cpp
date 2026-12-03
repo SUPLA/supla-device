@@ -33,6 +33,28 @@
 namespace Supla {
 namespace Protocol {
 namespace {
+// SupLAN CONTROL_ACTION has a fixed 32-byte deferred application slot.
+// 6-byte application header + 5-byte resource + 4-byte ActionId +
+// 1-byte ParamSize leave at most 16 bytes of ACTION parameters.
+// If an ACTION parameter structure grows past 16 bytes, review the SupLAN
+// CONTROL_ACTION wire format, resource/queue budgets and codecs before
+// changing the protocol. TCS_Action (Client -> Server) still allows 500 B.
+static_assert(sizeof(TAction_ShadingSystem_Parameters) <=
+                  Supla::SupLan::kControlActionMaxParams,
+              "SupLAN CONTROL_ACTION supports at most 16-byte ACTION params");
+static_assert(sizeof(TAction_RGBW_Parameters) <=
+                  Supla::SupLan::kControlActionMaxParams,
+              "SupLAN CONTROL_ACTION supports at most 16-byte ACTION params");
+static_assert(sizeof(TAction_HVAC_Parameters) <=
+                  Supla::SupLan::kControlActionMaxParams,
+              "SupLAN CONTROL_ACTION supports at most 16-byte ACTION params");
+static_assert(sizeof(TAction_AT_Parameters) <=
+                  Supla::SupLan::kControlActionMaxParams,
+              "SupLAN CONTROL_ACTION supports at most 16-byte ACTION params");
+static_assert(sizeof(TAction_Relay_Parameters) <=
+                  Supla::SupLan::kControlActionMaxParams,
+              "SupLAN CONTROL_ACTION supports at most 16-byte ACTION params");
+
 // Runtime diagnostics must not allocate, including on Arduino where the
 // general flash-format logger uses String/heap. Reuse the existing log sinks.
 #ifndef SUPLA_DEVICE_ESP32

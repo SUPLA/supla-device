@@ -27,8 +27,8 @@
 
 namespace {
 
-// Protocol v29 limits all temporary unlock durations to 18 hours.
-constexpr uint32_t kMaximumTemporaryUnlockDurationS = 64800;
+constexpr uint32_t kMaximumTemporaryUnlockDurationS =
+SUPLA_BUTTON_TEMPORARY_UNLOCK_MAX_DURATION_SEC;
 
 // ActionTrigger state storage historically contains only a uint32_t with
 // active actions. Keep that layout unchanged and use its two highest bits for

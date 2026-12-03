@@ -22,7 +22,8 @@ int main() {
   Supla::LinuxSupLanConfig config;
   config.enabled = true;
   Supla::LinuxSupLanRuntime runtime(config);
-  if (!runtime.initialize()) return 1;
+  if (runtime.initialize(SUPLA_SUPLAN_MIN_PROTO_VERSION - 1)) return 1;
+  if (!runtime.initialize(SUPLA_SUPLAN_MIN_PROTO_VERSION)) return 1;
   Writer writer;
   const char *mutations[] = {
       "local-valve-open", "local-channel-function", "sleep-hint", "wake-hint",

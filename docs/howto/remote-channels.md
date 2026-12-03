@@ -75,8 +75,8 @@ Supla::ServerRemoteChannel thermometer(12345);
 
 Keep the handle alive, for example as a global object. Do not construct a new
 handle on every loop iteration. Both modes require `enableSupLan()` before
-`begin(29)` (or a supported newer protocol), TLS registration, SERVER identity
-and synchronization, and the appropriate access grant. The SDK handles ENSURE,
+`begin(SUPLA_SUPLAN_MIN_PROTO_VERSION)`, TLS registration, SERVER identity and
+synchronization, and the appropriate access grant. The SDK handles ENSURE,
 READ refresh, subscriptions and recovery; applications do not implement them.
 
 `configure(newId, permissions)` retargets an existing handle and returns whether
@@ -93,7 +93,8 @@ read pattern for either declaration above is:
 bool deviceStarted = false;
 
 void setup() {
-  deviceStarted = SuplaDevice.enableSupLan() && SuplaDevice.begin(29);
+  deviceStarted = SuplaDevice.enableSupLan() &&
+                  SuplaDevice.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION);
 }
 
 void loop() {

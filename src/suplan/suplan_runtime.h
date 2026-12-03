@@ -261,7 +261,7 @@ class Runtime {
   uint32_t nowMs() const { return datagrams_->nowMs(); }
   bool initialized() const {
     return crypto_ && datagrams_ && application_ && peers_ &&
-           suplaProtoVersion_ == 29;
+           suplaProtoVersion_ >= kMinimumSuplaProtoVersion;
   }
   bool readNeedsRefresh(uint8_t peerIndex, const ResourceId &resource) const;
   RecoveryStatus recoveryStatus(uint8_t peerIndex) const;

@@ -142,7 +142,8 @@ class TopologyParent : public Supla::Element {
 
 class StartupSrpc : public Supla::Protocol::SuplaSrpc {
  public:
-  explicit StartupSrpc(SuplaDeviceClass *device) : SuplaSrpc(device, 29) {}
+  explicit StartupSrpc(SuplaDeviceClass *device)
+      : SuplaSrpc(device, SUPLA_SUPLAN_MIN_PROTO_VERSION) {}
   bool onLoadConfig() override {
     ++configCalls;
     return SuplaSrpc::onLoadConfig();
@@ -169,7 +170,7 @@ TEST_F(SupLanLifecycleTests, BeginReconstructsTopologyBeforeIdentityAndConfig) {
   testing::NiceMock<TimerMock> timer;
   StartupSrpc protocol(&device);
   TopologyParent parent(&protocol.serverIdentity());
-  device.begin(29);
+  device.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION);
   ASSERT_NE(parent.first, nullptr);
   EXPECT_EQ(parent.calls, 1);
   EXPECT_EQ(parent.first->topologyCalls, 1);

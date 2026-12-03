@@ -34,12 +34,13 @@ after local admission. No optimistic remote cache update is performed.
    described below. Approval must be followed by normal M2 peer/Expected/key
    provisioning. Both Devices need LAN multicast discovery and UDP connectivity.
 
-`enableSupLan()` before `begin(29)` creates the SDK-owned stack. `iterate()`
-services it. No extra loop, static peers or keys are needed. Access changes are
-logged; initialization does not authorize arbitrary ChannelIds. Deleting a
-handle or reflashing does not revoke a Cloud grant. Persisted provisioning can
-operate without Server/WAN after restart; a newly requested relation still
-needs approval/provisioning. These sketches are not product E2E evidence.
+`enableSupLan()` before `begin(SUPLA_SUPLAN_MIN_PROTO_VERSION)`
+creates the SDK-owned stack. `iterate()` services it. No extra loop, static
+peers or keys are needed. Access changes are logged; initialization does not
+authorize arbitrary ChannelIds. Deleting a handle or reflashing does not revoke
+a Cloud grant. Persisted provisioning can operate without Server/WAN after
+restart; a newly requested relation still needs approval/provisioning. These
+sketches are not product E2E evidence.
 
 ## Compile checks
 

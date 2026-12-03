@@ -61,7 +61,8 @@ void setup() {
 
   SuplaDevice.setName("SupLAN RemoteTemperatureLocalRelay");
   SuplaDevice.setInitialMode(Supla::InitialMode::StartInCfgMode);
-  deviceStarted = SuplaDevice.enableSupLan() && SuplaDevice.begin(29);
+  deviceStarted = SuplaDevice.enableSupLan() &&
+                  SuplaDevice.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION);
   if (!deviceStarted) Serial.println("Device/SupLAN initialization failed");
 }
 

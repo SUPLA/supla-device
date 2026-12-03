@@ -73,9 +73,10 @@ bool requestSupLan(SuplaDeviceClass *device, SupLanFactory factory) {
 bool startSupLan(SuplaDeviceClass *device, uint8_t version) {
   auto entry = find(device);
   if (!entry) return true;  // Explicit opt-in only.
-  if (version < kSupLanMinSrpcVersion || version > SUPLA_PROTO_VERSION) {
+  if (version < SUPLA_SUPLAN_MIN_PROTO_VERSION ||
+      version > SUPLA_PROTO_VERSION) {
     SUPLA_LOG_ERROR("SupLAN: begin requires protocol version %u..%u",
-                    static_cast<unsigned>(kSupLanMinSrpcVersion),
+                    static_cast<unsigned>(SUPLA_SUPLAN_MIN_PROTO_VERSION),
                     static_cast<unsigned>(SUPLA_PROTO_VERSION));
     return false;
   }

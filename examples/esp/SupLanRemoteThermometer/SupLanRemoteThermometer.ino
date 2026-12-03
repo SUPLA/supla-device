@@ -50,7 +50,8 @@ void setup() {
 
   SuplaDevice.setName("SupLAN Remote Thermometer");
   SuplaDevice.setInitialMode(Supla::InitialMode::StartInCfgMode);
-  deviceStarted = SuplaDevice.enableSupLan() && SuplaDevice.begin(29);
+  deviceStarted = SuplaDevice.enableSupLan() &&
+                  SuplaDevice.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION);
   if (!deviceStarted) {
     Serial.println("SupLAN Device initialization failed");
   }

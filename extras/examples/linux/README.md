@@ -152,6 +152,8 @@ You can specify your own config file:
 Enable SupLAN using normal SERVER provisioning:
 
 ```yaml
+supla:
+  proto: 30
 suplan:
   enabled: true
   unicast_port: 2016
@@ -345,8 +347,8 @@ Mandatory.
 
 Defines the SUPLA protocol version used by sd4linux.
 Parameter is optional. Default value is `27`.
-Effective values are in the range `23`–`29`.
-Values below `23` are raised to `23`, and values above `29` are capped at `29`
+Effective values are in the range `23`–`30`.
+Values below `23` are raised to `23`, and values above `30` are capped at `30`
 by the implementation.
 
 Example:

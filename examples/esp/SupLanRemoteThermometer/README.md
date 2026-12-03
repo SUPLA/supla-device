@@ -36,8 +36,9 @@ are never printed as zero temperature. Persisted identity/associations use the
 same LittleFS configuration backend as the normal SDK; there are no static peer
 fixtures or hard-coded cryptographic keys.
 
-`SuplaDevice.enableSupLan()` declares opt-in before `begin(29)`, which creates
-the production SERVER stack and platform UDP/crypto internally. A successful
+`SuplaDevice.enableSupLan()` declares opt-in.
+`begin(SUPLA_SUPLAN_MIN_PROTO_VERSION)` creates the production SERVER stack
+and platform UDP/crypto internally. A successful
 enable call records intent; `begin()` confirms initialization. The SDK drives
 it through `SuplaDevice.iterate()`; no extra runtime loop or adapter is needed.
 Initialization can happen without an IP/WAN connection; UDP starts/retries

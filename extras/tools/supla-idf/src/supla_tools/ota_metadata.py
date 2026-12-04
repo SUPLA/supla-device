@@ -1,0 +1,101 @@
+"""Build-time inputs for SUPLA update metadata."""
+
+from datetime import date
+import json
+from pathlib import Path
+import re
+import shlex
+from typing import Mapping
+
+from .command import CommandRunner
+from .versioning import VersionError
+
+
+_NORMAL_VERSION = re.compile(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?")
+_VERSION_CALL = re.compile(r"(?:\.|->)\s*setSwVersion\s*\(")
+_VERSION_STRINGS = re.compile(r'(?:\s*"[0-9.]*")+\s*\)')
+
+
+def is_normal_ota_version(version: str) -> bool:
+    return _NORMAL_VERSION.fullmatch(version) is not None
+
+
+def _preprocessor_command(command: list[str]) -> list[str]:
+    args = iter(command)
+    result = []
+    for arg in args:
+        if arg in {"-o", "-MF", "-MT", "-MQ"}:
+            next(args)
+        elif arg not in {"-c", "-MD", "-MMD", "-MP"}:
+            result.append(arg)
+    return [*result, "-E", "-P"]
+
+
+def verify_ota_version(
+    build_dir: Path, project: Path, version: str, environment: Mapping[str, str],
+) -> None:
+    """Confirm that producer code sets the normal version in this build's active configuration."""
+    try:
+        commands = json.loads((build_dir / "compile_commands.json").read_text(encoding="utf-8"))
+        if not isinstance(commands, list):
+            raise ValueError("expected an array")
+        versions = set()
+        for item in commands:
+            directory = Path(item["directory"])
+            source = (directory / item["file"]).resolve()
+            if not source.is_relative_to(project) or source.is_relative_to(build_dir):
+                continue
+            if source.suffix not in {".c", ".cc", ".cpp", ".cxx", ".C"}:
+                continue
+            command = item.get("arguments") or shlex.split(item["command"])
+            result = CommandRunner().run(_preprocessor_command(command), cwd=directory, env=environment)
+            if result.returncode:
+                raise VersionError(f"unable to preprocess {source.relative_to(project)} for OTA version validation")
+            for match in _VERSION_CALL.finditer(result.stdout):
+                strings = _VERSION_STRINGS.match(result.stdout, match.end())
+                if strings is None:
+                    raise VersionError(
+                        f"{source.relative_to(project)} does not set a normal, literal OTA version"
+                    )
+                versions.add("".join(re.findall(r'"([^"]*)"', strings.group())))
+    except VersionError:
+        raise
+    except (OSError, ValueError, TypeError, KeyError, StopIteration) as error:
+        raise VersionError("cannot read ESP-IDF compile commands for OTA version validation") from error
+    if versions != {version}:
+        found = ", ".join(sorted(versions)) if versions else "no explicit version"
+        raise VersionError(f"expected firmware OTA version {version}, found {found}")
+
+
+def release_description(board: Path, version: str, build_version: str) -> tuple[str | None, str | None]:
+    changelog = board / "CHANGELOG.md"
+    heading = f"{version} {build_version}"
+    if not changelog.resolve().is_relative_to(board.resolve()):
+        raise VersionError(f"changelog escapes the board directory: {changelog}")
+    try:
+        contents = changelog.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        contents = ""
+    except (OSError, UnicodeDecodeError) as error:
+        raise VersionError(f"cannot read {changelog}: {error}") from error
+    entries = []
+    for section in re.split(r"(?m)^##[ \t]+", contents)[1:]:
+        title, _, body = section.partition("\n")
+        title = title.strip()
+        if title == heading or title.startswith(f"{heading} ("):
+            entries.append((title, body.strip()))
+    if len(entries) > 1:
+        raise VersionError(f"{changelog} contains multiple entries for '## {heading}'")
+    if entries:
+        title, body = entries[0]
+        if title != heading:
+            match = re.fullmatch(r"\(([0-9]{4}-[0-9]{2}-[0-9]{2})\)", title[len(heading):].strip())
+            try:
+                if match is None:
+                    raise ValueError()
+                date.fromisoformat(match[1])
+            except ValueError:
+                return None, f"invalid changelog date in '## {title}' in {changelog}; expected a valid YYYY-MM-DD date"
+        if body:
+            return body, None
+    return None, f"missing changelog entry '## {heading}' in {changelog}"

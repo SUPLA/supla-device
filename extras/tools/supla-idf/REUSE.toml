@@ -1,0 +1,20 @@
+version = 1
+
+[[annotations]]
+path = [
+    ".gitignore",
+    "README.md",
+    "pyproject.toml",
+    "bin/**",
+    "ci/**",
+    "cmake/**",
+    "docs/**",
+    "examples/**",
+    "schemas/**",
+    "sdkconfig/**",
+    "src/**",
+    "tests/**",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "AC SOFTWARE SP. Z O.O."
+SPDX-License-Identifier = "GPL-2.0-or-later"

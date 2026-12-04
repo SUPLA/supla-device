@@ -1,0 +1,2 @@
+# Apply after board defaults on targets with hardware MPI.
+CONFIG_MBEDTLS_HARDWARE_MPI=y

@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta:__legacy__"
+
+[project]
+name = "supla-idf-tools"
+version = "0.1.0.dev0"
+description = "Shared SUPLA ESP-IDF build and release tooling"
+requires-python = ">=3.10"
+license = "GPL-2.0-or-later"
+license-files = ["LICENSES/GPL-2.0-or-later.txt"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[tool.supla-tools]
+version = "0.1.0-dev"

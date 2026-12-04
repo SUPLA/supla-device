@@ -1,0 +1,17 @@
+SPDXVersion: SPDX-2.2
+DataLicense: CC0-1.0
+SPDXID: SPDXRef-DOCUMENT
+DocumentName: abc
+DocumentNamespace: https://example.invalid/spdx/abc
+Creator: Tool: fixture
+Created: 2026-01-01T00:00:00Z
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-abc
+
+PackageName: abc
+SPDXID: SPDXRef-Package-abc
+PackageVersion: 1
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: NOASSERTION
+PackageCopyrightText: NOASSERTION

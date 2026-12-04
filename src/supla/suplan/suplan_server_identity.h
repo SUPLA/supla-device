@@ -34,6 +34,7 @@ class ServerIdentity {
   bool loadForLegacy(Config *config);
   bool retryLegacyCleanup();
   bool capable() const;
+  bool storageUnsupported() const { return storageEnumerationUnsupported; }
   static const ServerIdentity *current() { return active; }
   bool rotateRoot();
   static bool configuredServerChanged(Config *config);
@@ -92,6 +93,7 @@ class ServerIdentity {
   bool persist(const char *key, const uint8_t *data, int size);
 
   bool legacyCleanupPending = false;
+  bool storageEnumerationUnsupported : 1;
   Config *config = nullptr;
   uint8_t *registrationNumbers = nullptr;
   uint8_t root[32] = {};

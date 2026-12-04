@@ -59,7 +59,8 @@ SupLanPeerStore::~SupLanPeerStore() {
   if (data_) Crypto::secureClear(data_, capacity_);
   delete[] data_;
 }
-bool SupLanPeerStore::cleanupLegacy(Config *cfg, bool *pending) {
+bool SupLanPeerStore::cleanupLegacy(Config *cfg, bool *pending,
+                                    bool *unsupported) {
   if (!cfg) return false;
   // Delete outside enumeration callbacks (LittleFS may be mounted by iterator).
   bool removed = false;
@@ -75,6 +76,8 @@ bool SupLanPeerStore::cleanupLegacy(Config *cfg, bool *pending) {
           return false;
         },
         key);
+    if (result == ConfigIterationResult::UNSUPPORTED && unsupported)
+      *unsupported = true;
     if (result != ConfigIterationResult::COMPLETED &&
         !(result == ConfigIterationResult::STOPPED && key[0]))
       return false;

@@ -130,6 +130,7 @@ Supla::Device::ServerIdentity::ServerIdentity() {
   identitiesAccepted = contextInvalidated = false;
   migrationPending = fullMigration = false;
   legacyCleanupPending = false;
+  storageEnumerationUnsupported = false;
   topologyReady = true;
 }
 
@@ -204,7 +205,7 @@ bool Supla::Device::ServerIdentity::capable() const {
 #if defined(ESP32) || defined(SUPLA_DEVICE_ESP32) || defined(ESP_PLATFORM) || \
     defined(ARDUINO_ARCH_ESP8266) || defined(ESP8266) || \
     defined(SUPLA_LINUX) || defined(SUPLA_TEST)
-  return config != nullptr;
+  return config != nullptr && !storageUnsupported();
 #else
   return false;
 #endif
@@ -232,11 +233,16 @@ void Supla::Device::ServerIdentity::load(Config *cfg) {
   rootDurable = identityDurable = false;
   transition = syncComplete = false;
   migrationPending = fullMigration = false;
+  storageEnumerationUnsupported = false;
   if (!config) {
     return;
   }
-  legacyCleanupPending = !SupLanPeerStore::cleanupLegacy(
-      config, &legacyCleanupPending);
+  bool unsupported = false;
+  const bool cleaned = SupLanPeerStore::cleanupLegacy(
+      config, &legacyCleanupPending, &unsupported);
+  storageEnumerationUnsupported = unsupported;
+  legacyCleanupPending = !cleaned && !unsupported;
+  if (unsupported) return;
   if (legacyCleanupPending) return;
   migrationPending = config->getBlobSize(kMigrationKey) >= 0;
   // Unknown/damaged fences remain fenced; never infer that migration finished.
@@ -317,7 +323,7 @@ void Supla::Device::ServerIdentity::load(Config *cfg) {
 
 bool Supla::Device::ServerIdentity::loadForLegacy(Config *cfg) {
   load(cfg);
-  if (!cfg) return true;
+  if (!cfg || storageUnsupported()) return true;
 
   const bool hasIdentity = identityValid || cfg->getBlobSize(kIdentityKey) >= 0;
   const bool hasFence = migrationPending ||
@@ -330,14 +336,20 @@ bool Supla::Device::ServerIdentity::loadForLegacy(Config *cfg) {
       bool identity;
       bool fence;
     } missing{!hasIdentity, !hasFence};
-    lookupFailed = cfg->forEachKey(
+    const auto result = cfg->forEachKey(
         "sl-",
         [](const char *key, ConfigValueType, void *context) {
           const auto &missing = *static_cast<const MissingKeys *>(context);
           return !(missing.identity && !strcmp(key, kIdentityKey)) &&
                  !(missing.fence && !strcmp(key, kMigrationKey));
         },
-        &missing) != ConfigIterationResult::COMPLETED;
+        &missing);
+    if (result == ConfigIterationResult::UNSUPPORTED) {
+      load(nullptr);
+      storageEnumerationUnsupported = true;
+      return true;
+    }
+    lookupFailed = result != ConfigIterationResult::COMPLETED;
   }
   if (legacyCleanupPending || lookupFailed ||
       (hasIdentity && !identityValid)) {
@@ -533,7 +545,7 @@ bool Supla::Device::ServerIdentity::persist(const char *key,
 
 bool Supla::Device::ServerIdentity::ensureRoot() {
   const ChangeScope change(&changes);
-  if (legacyCleanupPending) return false;
+  if (legacyCleanupPending || storageUnsupported()) return false;
   if (rootValid && rootDurable) {
     return true;
   }
@@ -777,15 +789,29 @@ bool Supla::Device::ServerIdentity::configuredServerChanged(Config *cfg) {
   if (!cfg) return false;
   if (cfg->getBlobSize(kIdentityKey) < 0 &&
       cfg->getBlobSize(kMigrationKey) < 0) return true;
-  if (active) {
-    if (active->config != cfg) return false;
-    return active->beginMigration(true);
-  }
   // User provisioning can happen before normal boot identity restoration.
   ServerIdentity temporary;
-  temporary.topologyReady = false;
-  temporary.load(cfg);
-  return temporary.beginMigration(true);
+  auto identity = active;
+  if (identity && identity->config != cfg) return false;
+  if (!identity) {
+    temporary.topologyReady = false;
+    temporary.load(cfg);
+    identity = &temporary;
+  }
+  if (identity->storageUnsupported() || identity->beginMigration(true))
+    return true;
+
+  SUPLA_LOG_WARNING("SupLAN: server changed without migrating old scope");
+  // The new address takes priority. Discard the old map when possible, so a
+  // restart cannot reuse it for the new server even if IDs collide.
+  if (!cfg->eraseKey(kIdentityKey)) return false;
+  identity->identityValid = identity->identityDurable = false;
+  for (auto channel = Supla::Channel::Begin(); channel;
+       channel = channel->next()) {
+    channel->serverChannelId = 0;
+  }
+  const bool fenceRemoved = cfg->eraseKey(kMigrationKey);
+  return cfg->commit() && fenceRemoved;
 }
 
 bool Supla::Device::ServerIdentity::configuredService(
@@ -802,7 +828,7 @@ bool Supla::Device::ServerIdentity::configuredService(
                                         sizeof(previous));
   if (hadService) {
     if (!strcmp(previous, server)) return true;
-    if (!configuredServerChanged(cfg)) return false;
+    if (!configuredServerChanged(cfg)) return true;
   }
   // First upgrade from firmware without sl-service has no trustworthy prior
   // application/YAML service. suplaserver may be an autodiscovered endpoint,
@@ -813,7 +839,8 @@ bool Supla::Device::ServerIdentity::configuredService(
   if (cfg->setString("sl-service", server) && cfg->commit()) return true;
   if (hadService) cfg->setString("sl-service", previous);
   else cfg->eraseKey("sl-service");
-  return false;
+  SUPLA_LOG_WARNING("SupLAN: could not persist the configured server name");
+  return true;
 }
 
 bool Supla::Device::ServerIdentity::beginMigration(bool full,

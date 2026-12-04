@@ -62,6 +62,13 @@ class MigrationConfig : public KeyValue {
   bool setBlob(const char *key, const char *value, size_t size) override {
     return !failWrite && KeyValue::setBlob(key, value, size);
   }
+  bool setString(const char *key, const char *value) override {
+    if (!KeyValue::setString(key, value)) return false;
+    if (!persistServerImmediately || strcmp(key, "suplaserver")) return true;
+    if (!commit()) return false;
+    serverWriteSnapshot = disk;
+    return true;
+  }
   bool getBlob(const char *key, char *value, size_t size) override {
     if (!strcmp(key, "sl-identity") && ++identityReads == failIdentityRead) {
       return false;
@@ -93,7 +100,9 @@ class MigrationConfig : public KeyValue {
   bool failFenceSize = false;
   bool failWrite = false;
   bool failErase = false;
+  bool persistServerImmediately = false;
   std::vector<uint8_t> disk;
+  std::vector<uint8_t> serverWriteSnapshot;
 };
 class ServerMigrationTests : public testing::Test {
  protected:
@@ -413,15 +422,51 @@ TEST_F(ServerMigrationTests, CommitFailureAtEveryPhaseReplaysAfterReboot) {
     EXPECT_TRUE(identity.serverSyncComplete());
   }
 }
-TEST_F(ServerMigrationTests, FailedFenceDoesNotChangeConfiguredServer) {
+TEST_F(ServerMigrationTests, ImmediateServerWriteAlreadyHasMigrationFence) {
+  ASSERT_TRUE(config.setSuplaServerFromDiscovery("old.example"));
+  install();
+  config.persistServerImmediately = true;
+  ASSERT_TRUE(config.setSuplaServer("new.example"));
+  ASSERT_FALSE(config.serverWriteSnapshot.empty());
+
+  identity.load(nullptr);
+  config.disk = config.serverWriteSnapshot;
+  config.reboot();
+  char server[SUPLA_SERVER_NAME_MAXSIZE] = {};
+  ASSERT_TRUE(config.getSuplaServer(server));
+  EXPECT_STREQ(server, "new.example");
+  identity.load(&config);
+  EXPECT_TRUE(identity.fullScopeFenced());
+  ASSERT_EQ(accept(initial), SUPLA_SUPLAN_RESULT_OK);
+  sanitized();
+}
+TEST_F(ServerMigrationTests, FailedFenceKeepsNewServerAndDiscardsOldMap) {
   ASSERT_TRUE(config.setSuplaServerFromDiscovery("old.example"));
   install();
   config.failWrite = true;
-  EXPECT_FALSE(config.setSuplaServer("new.example"));
+  EXPECT_TRUE(config.setSuplaServer("new.example"));
+  EXPECT_TRUE(identity.scopeFenced());
+  ASSERT_TRUE(config.commit());
+  config.failWrite = false;
+  identity.load(nullptr);
+  config.reboot();
   char server[SUPLA_SERVER_NAME_MAXSIZE] = {};
   ASSERT_TRUE(config.getSuplaServer(server));
-  EXPECT_STREQ(server, "old.example");
-  EXPECT_TRUE(identity.scopeFenced());
+  EXPECT_STREQ(server, "new.example");
+  EXPECT_LT(config.getBlobSize("sl-identity"), 0);
+  ASSERT_TRUE(identity.loadForLegacy(&config));
+  EXPECT_FALSE(identity.scopeFenced());
+}
+TEST_F(ServerMigrationTests, FailedServiceMigrationDoesNotRejectNewServer) {
+  install();
+  ASSERT_TRUE(ServerIdentity::configuredService(&config, "old.example"));
+  config.failCommit = config.commits + 1;
+  EXPECT_TRUE(ServerIdentity::configuredService(&config, "new.example"));
+  EXPECT_TRUE(identity.fullScopeFenced());
+  char service[SUPLA_SERVER_NAME_MAXSIZE] = {};
+  EXPECT_TRUE(config.getString("sl-service", service, sizeof(service)));
+  EXPECT_STREQ(service, "new.example");
+  EXPECT_LT(config.getBlobSize("sl-identity"), 0);
 }
 TEST_F(ServerMigrationTests, RemovedAndReusedLocalNumberIsNotRebound) {
   install();

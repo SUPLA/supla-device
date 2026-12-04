@@ -44,7 +44,8 @@ class SupLanPeerStore {
   bool hasServerState() const;
   static bool valid(const uint8_t *data, size_t size);
   // Temporary compatibility cleanup for unreleased test-device records only.
-  static bool cleanupLegacy(Config *config, bool *pending = nullptr);
+  static bool cleanupLegacy(Config *config, bool *pending = nullptr,
+                            bool *unsupported = nullptr);
 
  private:
   Config *config_;

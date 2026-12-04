@@ -373,10 +373,10 @@ bool Config::setSuplaServer(const char* server) {
 #ifndef ARDUINO_ARCH_AVR
   char previous[SUPLA_SERVER_NAME_MAXSIZE] = {};
   const bool hadServer = getString("suplaserver", previous, sizeof(previous));
-  if (((hadServer && strcmp(previous, server)) ||
-       (!hadServer && getBlobSize("sl-identity") >= 0)) &&
-      !Supla::Device::ServerIdentity::configuredServerChanged(this))
-    return false;
+  // Some backends persist setString immediately. Secure the old SupLAN scope
+  // first, then accept the new address even if migration fails.
+  if (!hadServer || strcmp(previous, server))
+    Supla::Device::ServerIdentity::configuredServerChanged(this);
 #endif
   return setSuplaServerFromDiscovery(server);
 }

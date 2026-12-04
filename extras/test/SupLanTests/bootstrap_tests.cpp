@@ -7,6 +7,7 @@
 #include <supla/device/factory_test.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include <network_client_mock.h>
 #include <simple_time.h>
 #include <output_mock.h>
 #include <supla/channels/channel.h>
@@ -53,6 +54,11 @@ Supla::Protocol::SupLan *protocolFor(SuplaDeviceClass *device) {
 class BootConfig : public Supla::KeyValue {
  public:
   bool init() override { return true; }
+  Supla::ConfigIterationResult forEachKey(const char *filter,
+      Supla::ConfigKeyCallback callback, void *ctx) override {
+    return enumerateKeys ? KeyValue::forEachKey(filter, callback, ctx)
+                         : Config::forEachKey(filter, callback, ctx);
+  }
   bool commit() override {
     ++commitAttempts;
     if (failCommit) return false;
@@ -103,6 +109,7 @@ class BootConfig : public Supla::KeyValue {
   int transientEraseFailures = 0;
   bool failErase = false;
   bool failCommit = false;
+  bool enumerateKeys = true;
   bool fixedCredentials = false;
   std::vector<uint8_t> disk;
 };
@@ -157,6 +164,25 @@ TEST_F(SupLanBootstrap, DisabledVersionsDoNotConstructOrAdvertise) {
   }
   EXPECT_EQ(creates, 0);
 }
+TEST_F(SupLanBootstrap, UnsupportedConfigKeepsPlainSrpcAvailable) {
+  config.enumerateKeys = false;
+  ASSERT_TRUE(config.setSuplaServerPort(2015));
+  for (uint8_t version : {SUPLA_SUPLAN_MIN_PROTO_VERSION - 1,
+                          SUPLA_SUPLAN_MIN_PROTO_VERSION}) {
+    SuplaDeviceClass device;
+    if (version == SUPLA_SUPLAN_MIN_PROTO_VERSION) {
+      ASSERT_TRUE(device.enableSupLan());
+    }
+    ASSERT_TRUE(device.begin(version));
+    auto srpc = device.getSrpcLayer();
+    EXPECT_FALSE(srpc->serverIdentity().scopeFenced());
+    EXPECT_FALSE(srpc->serverIdentity().capable());
+    auto client = new testing::NiceMock<NetworkClientMock>();
+    srpc->setNetworkClient(client);
+    EXPECT_CALL(*client, connectImp(testing::StrEq("supla.example"), 2015));
+    EXPECT_FALSE(srpc->iterate(0));
+  }
+}
 TEST_F(SupLanBootstrap, OlderBeginMigratesBeforeLoadingHvacConfig) {
   Supla::Sensor::VirtualThermometer thermometer;
   OutputSimulator output;
@@ -190,28 +216,31 @@ TEST_F(SupLanBootstrap, OlderBeginMigratesBeforeLoadingHvacConfig) {
 
   {
     config.failCommit = true;
-    SuplaDeviceClass blocked;
-    blocked.enableLastStateLog();
-    ASSERT_TRUE(blocked.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION - 1));
-    auto *srpc = blocked.getSrpcLayer();
+    SuplaDeviceClass fallback;
+    fallback.enableLastStateLog();
+    ASSERT_TRUE(fallback.begin(SUPLA_SUPLAN_MIN_PROTO_VERSION - 1));
+    auto *srpc = fallback.getSrpcLayer();
     ASSERT_TRUE(srpc->serverIdentity().scopeFenced());
     ASSERT_FALSE(network.ready);
-    blocked.iterate();
-    ASSERT_TRUE(blocked.prepareLastStateLog());
+    fallback.iterate();
+    ASSERT_TRUE(fallback.prepareLastStateLog());
     bool migrationLogged = false;
-    while (const char *entry = blocked.getLastStateLog()) {
+    while (const char *entry = fallback.getLastStateLog()) {
       migrationLogged |= strstr(entry, "SupLAN migration failed") != nullptr;
     }
     EXPECT_TRUE(migrationLogged);
+    auto client = new testing::NiceMock<NetworkClientMock>();
+    srpc->setNetworkClient(client);
+    EXPECT_CALL(*client,
+                connectImp(testing::StrEq("supla.example"), testing::_));
     EXPECT_FALSE(srpc->iterate(0));
-    EXPECT_EQ(blocked.getCurrentStatus(), STATUS_UNKNOWN_ERROR);
 
     ASSERT_TRUE(config.setSuplaCommProtocolEnabled(false));
     ASSERT_TRUE(srpc->onLoadConfig());
     ASSERT_FALSE(srpc->isEnabled());
-    blocked.status(STATUS_INITIALIZED, nullptr);
+    fallback.status(STATUS_INITIALIZED, nullptr);
     EXPECT_FALSE(srpc->iterate(0));
-    EXPECT_EQ(blocked.getCurrentStatus(), STATUS_INITIALIZED);
+    EXPECT_EQ(fallback.getCurrentStatus(), STATUS_INITIALIZED);
   }
   config.failCommit = false;
   config.reboot();

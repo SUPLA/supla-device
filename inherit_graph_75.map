@@ -1,3 +1,9 @@
 <map id="Graphical Class Hierarchy" name="Graphical Class Hierarchy">
-<area shape="rect" id="Node000000" href="$classSupla_1_1HtmlTag.html" title="RAII helper for emitting a single HTML tag." alt="" coords="5,5,116,31"/>
+<area shape="rect" id="Node000000" href="$classSupla_1_1Device_1_1RemoteChannelBackend.html" title=" " alt="" coords="5,71,204,111"/>
+<area shape="rect" id="Node000001" href="$classSupla_1_1Device_1_1RemoteResourceManager.html" title=" " alt="" coords="252,5,458,46"/>
+<area shape="poly" id="edge246_Node000000_Node000001" title=" " alt="" coords="199,64,273,44,275,49,201,69"/>
+<area shape="rect" id="Node000003" href="$classSupla_1_1Device_1_1ServerStreamBackend.html" title=" " alt="" coords="262,71,448,111"/>
+<area shape="poly" id="edge247_Node000000_Node000003" title=" " alt="" coords="219,88,261,88,261,94,219,94"/>
+<area shape="rect" id="Node000002" href="$classSupla_1_1Device_1_1RemoteChannelManager.html" title=" " alt="" coords="5,5,204,46"/>
+<area shape="poly" id="edge248_Node000002_Node000001" title=" " alt="" coords="219,23,251,23,251,28,219,28"/>
 </map>

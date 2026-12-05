@@ -1,0 +1,9 @@
+<map id="Supla::Sensor::ContainerStoredConfigV2" name="Supla::Sensor::ContainerStoredConfigV2">
+<area shape="rect" id="Node000001" title=" " alt="" coords="26,286,189,327"/>
+<area shape="rect" id="Node000002" href="$structSupla_1_1Sensor_1_1ContainerConfiguration.html" title=" " alt="" coords="26,183,189,223"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="110,239,110,286,105,286,105,239"/>
+<area shape="rect" id="Node000003" href="$structSupla_1_1Sensor_1_1SensorData.html" title=" " alt="" coords="20,94,195,120"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="110,135,110,182,105,182,105,135"/>
+<area shape="rect" id="Node000004" href="$structSupla_1_1StoredChannelReference.html" title=" " alt="" coords="5,5,210,31"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="110,47,110,94,105,94,105,47"/>
+</map>

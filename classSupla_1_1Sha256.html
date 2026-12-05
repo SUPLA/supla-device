@@ -90,6 +90,7 @@ $(function(){ initResizable(false); });
 <div class="header">
   <div class="summary">
 <a href="#pub-methods">Public Member Functions</a> &#124;
+<a href="#pub-static-methods">Static Public Member Functions</a> &#124;
 <a href="#pro-attribs">Protected Attributes</a> &#124;
 <a href="classSupla_1_1Sha256-members.html">List of all members</a>  </div>
   <div class="headertitle"><div class="title">Supla::Sha256 Class Reference</div></div>
@@ -98,12 +99,21 @@ $(function(){ initResizable(false); });
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
-<tr class="memitem:afcf6f378b2a16f713b56379ac506b5fb" id="r_afcf6f378b2a16f713b56379ac506b5fb"><td class="memItemLeft" align="right" valign="top"><a id="afcf6f378b2a16f713b56379ac506b5fb" name="afcf6f378b2a16f713b56379ac506b5fb"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>update</b> (const uint8_t *data, const int size)</td></tr>
-<tr class="separator:afcf6f378b2a16f713b56379ac506b5fb"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:af54b9fea5edcb7c0bc66ab21bab506ee" id="r_af54b9fea5edcb7c0bc66ab21bab506ee"><td class="memItemLeft" align="right" valign="top"><a id="af54b9fea5edcb7c0bc66ab21bab506ee" name="af54b9fea5edcb7c0bc66ab21bab506ee"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>digest</b> (uint8_t *output, int length=32)</td></tr>
-<tr class="separator:af54b9fea5edcb7c0bc66ab21bab506ee"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab45d076a29fbce620d1a136c6ac1009a" id="r_ab45d076a29fbce620d1a136c6ac1009a"><td class="memItemLeft" align="right" valign="top"><a id="ab45d076a29fbce620d1a136c6ac1009a" name="ab45d076a29fbce620d1a136c6ac1009a"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>isValid</b> () const</td></tr>
+<tr class="separator:ab45d076a29fbce620d1a136c6ac1009a"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac9abb63b1f1532bbc6a30710f524399c" id="r_ac9abb63b1f1532bbc6a30710f524399c"><td class="memItemLeft" align="right" valign="top"><a id="ac9abb63b1f1532bbc6a30710f524399c" name="ac9abb63b1f1532bbc6a30710f524399c"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>update</b> (const uint8_t *data, const int size)</td></tr>
+<tr class="separator:ac9abb63b1f1532bbc6a30710f524399c"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab49b0149e991286512659a7e3167c4c1" id="r_ab49b0149e991286512659a7e3167c4c1"><td class="memItemLeft" align="right" valign="top"><a id="ab49b0149e991286512659a7e3167c4c1" name="ab49b0149e991286512659a7e3167c4c1"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>digest</b> (uint8_t *output, int length=32)</td></tr>
+<tr class="separator:ab49b0149e991286512659a7e3167c4c1"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
+Static Public Member Functions</h2></td></tr>
+<tr class="memitem:ab9dc9cbb37e89403c470950fc1364569" id="r_ab9dc9cbb37e89403c470950fc1364569"><td class="memItemLeft" align="right" valign="top"><a id="ab9dc9cbb37e89403c470950fc1364569" name="ab9dc9cbb37e89403c470950fc1364569"></a>
+static bool&#160;</td><td class="memItemRight" valign="bottom"><b>calculate</b> (const uint8_t *data, size_t size, uint8_t output[32])</td></tr>
+<tr class="separator:ab9dc9cbb37e89403c470950fc1364569"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pro-attribs" name="pro-attribs"></a>
 Protected Attributes</h2></td></tr>

@@ -1,0 +1,11 @@
+<map id="Supla::Device::RemoteResourceManager" name="Supla::Device::RemoteResourceManager">
+<area shape="rect" id="Node000001" title=" " alt="" coords="349,100,555,141"/>
+<area shape="rect" id="Node000002" href="$classSupla_1_1Device_1_1RemoteChannelManager.html" title=" " alt="" coords="16,5,214,46"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="206,48,378,97,376,102,204,53"/>
+<area shape="rect" id="Node000003" href="$classSupla_1_1Device_1_1RemoteChannelBackend.html" title=" " alt="" coords="16,71,214,111"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="230,98,348,109,348,114,230,104"/>
+<area shape="rect" id="Node000004" href="$classSupla_1_1Device_1_1ServerAssociations.html" title=" " alt="" coords="5,136,225,161"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="240,135,348,126,349,132,241,141"/>
+<area shape="rect" id="Node000005" href="$classSupla_1_1Device_1_1ResourceBindingManager.html" title=" " alt="" coords="13,185,217,226"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="224,179,324,154,379,139,381,144,325,159,225,184"/>
+</map>

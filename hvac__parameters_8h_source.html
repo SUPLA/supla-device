@@ -122,22 +122,23 @@ $(function(){ initResizable(false); });
 <div class="line"><a id="l00028" name="l00028"></a><span class="lineno">   28</span>  <a class="code hl_struct" href="structTHVACValue.html">THVACValue</a> *hvacValue = <span class="keyword">nullptr</span>;</div>
 <div class="line"><a id="l00029" name="l00029"></a><span class="lineno">   29</span>  <a class="code hl_struct" href="structTSD__ChannelConfig.html">TSD_ChannelConfig</a> *config = <span class="keyword">nullptr</span>;</div>
 <div class="line"><a id="l00030" name="l00030"></a><span class="lineno">   30</span>  <a class="code hl_struct" href="structTChannelConfig__HVAC.html">TChannelConfig_HVAC</a> *hvacConfig = <span class="keyword">nullptr</span>;</div>
-<div class="line"><a id="l00031" name="l00031"></a><span class="lineno">   31</span>};</div>
+<div class="line"><a id="l00031" name="l00031"></a><span class="lineno">   31</span>  uint8_t referenceChanges = 0;</div>
+<div class="line"><a id="l00032" name="l00032"></a><span class="lineno">   32</span>};</div>
 </div>
-<div class="line"><a id="l00032" name="l00032"></a><span class="lineno">   32</span> </div>
-<div class="line"><a id="l00033" name="l00033"></a><span class="lineno">   33</span>};  <span class="comment">// namespace Html</span></div>
-<div class="line"><a id="l00034" name="l00034"></a><span class="lineno">   34</span>};  <span class="comment">// namespace Supla</span></div>
-<div class="line"><a id="l00035" name="l00035"></a><span class="lineno">   35</span> </div>
+<div class="line"><a id="l00033" name="l00033"></a><span class="lineno">   33</span> </div>
+<div class="line"><a id="l00034" name="l00034"></a><span class="lineno">   34</span>};  <span class="comment">// namespace Html</span></div>
+<div class="line"><a id="l00035" name="l00035"></a><span class="lineno">   35</span>};  <span class="comment">// namespace Supla</span></div>
 <div class="line"><a id="l00036" name="l00036"></a><span class="lineno">   36</span> </div>
-<div class="line"><a id="l00037" name="l00037"></a><span class="lineno">   37</span><span class="preprocessor">#endif  </span><span class="comment">// SRC_SUPLA_NETWORK_HTML_HVAC_PARAMETERS_H_</span></div>
-<div class="ttc" id="aclassSupla_1_1Control_1_1HvacBase_html"><div class="ttname"><a href="classSupla_1_1Control_1_1HvacBase.html">Supla::Control::HvacBase</a></div><div class="ttdef"><b>Definition</b> hvac_base.h:33</div></div>
+<div class="line"><a id="l00037" name="l00037"></a><span class="lineno">   37</span> </div>
+<div class="line"><a id="l00038" name="l00038"></a><span class="lineno">   38</span><span class="preprocessor">#endif  </span><span class="comment">// SRC_SUPLA_NETWORK_HTML_HVAC_PARAMETERS_H_</span></div>
+<div class="ttc" id="aclassSupla_1_1Control_1_1HvacBase_html"><div class="ttname"><a href="classSupla_1_1Control_1_1HvacBase.html">Supla::Control::HvacBase</a></div><div class="ttdef"><b>Definition</b> hvac_base.h:34</div></div>
 <div class="ttc" id="aclassSupla_1_1HtmlElement_html"><div class="ttname"><a href="classSupla_1_1HtmlElement.html">Supla::HtmlElement</a></div><div class="ttdef"><b>Definition</b> html_element.h:22</div></div>
 <div class="ttc" id="aclassSupla_1_1Html_1_1HvacParameters_html"><div class="ttname"><a href="classSupla_1_1Html_1_1HvacParameters.html">Supla::Html::HvacParameters</a></div><div class="ttdef"><b>Definition</b> hvac_parameters.h:14</div></div>
 <div class="ttc" id="aclassSupla_1_1WebSender_html"><div class="ttname"><a href="classSupla_1_1WebSender.html">Supla::WebSender</a></div><div class="ttdef"><b>Definition</b> web_sender.h:177</div></div>
-<div class="ttc" id="astructTChannelConfig__HVAC_html"><div class="ttname"><a href="structTChannelConfig__HVAC.html">TChannelConfig_HVAC</a></div><div class="ttdef"><b>Definition</b> proto.h:3619</div></div>
-<div class="ttc" id="astructTHVACValue_html"><div class="ttname"><a href="structTHVACValue.html">THVACValue</a></div><div class="ttdef"><b>Definition</b> proto.h:951</div></div>
-<div class="ttc" id="astructTSD__ChannelConfig_html"><div class="ttname"><a href="structTSD__ChannelConfig.html">TSD_ChannelConfig</a></div><div class="ttdef"><b>Definition</b> proto.h:3217</div></div>
-<div class="ttc" id="astructTSD__SuplaChannelNewValue_html"><div class="ttname"><a href="structTSD__SuplaChannelNewValue.html">TSD_SuplaChannelNewValue</a></div><div class="ttdef"><b>Definition</b> proto.h:1263</div></div>
+<div class="ttc" id="astructTChannelConfig__HVAC_html"><div class="ttname"><a href="structTChannelConfig__HVAC.html">TChannelConfig_HVAC</a></div><div class="ttdef"><b>Definition</b> proto.h:3809</div></div>
+<div class="ttc" id="astructTHVACValue_html"><div class="ttname"><a href="structTHVACValue.html">THVACValue</a></div><div class="ttdef"><b>Definition</b> proto.h:1135</div></div>
+<div class="ttc" id="astructTSD__ChannelConfig_html"><div class="ttname"><a href="structTSD__ChannelConfig.html">TSD_ChannelConfig</a></div><div class="ttdef"><b>Definition</b> proto.h:3407</div></div>
+<div class="ttc" id="astructTSD__SuplaChannelNewValue_html"><div class="ttname"><a href="structTSD__SuplaChannelNewValue.html">TSD_SuplaChannelNewValue</a></div><div class="ttdef"><b>Definition</b> proto.h:1453</div></div>
 </div><!-- fragment --></div><!-- contents -->
 <!-- start footer part -->
 <hr class="footer"/><address class="footer"><small>

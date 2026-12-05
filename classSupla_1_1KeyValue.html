@@ -124,6 +124,8 @@ Collaboration diagram for Supla::KeyValue:</div>
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
+<tr class="memitem:a5429ff2d3fdb3411be49a49db6c62ac6" id="r_a5429ff2d3fdb3411be49a49db6c62ac6"><td class="memItemLeft" align="right" valign="top">ConfigIterationResult&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5429ff2d3fdb3411be49a49db6c62ac6">forEachKey</a> (const char *filter, ConfigKeyCallback callback, void *context) override</td></tr>
+<tr class="separator:a5429ff2d3fdb3411be49a49db6c62ac6"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ab468a2713b8d629ad66e6233a4d6fc09" id="r_ab468a2713b8d629ad66e6233a4d6fc09"><td class="memItemLeft" align="right" valign="top"><a id="ab468a2713b8d629ad66e6233a4d6fc09" name="ab468a2713b8d629ad66e6233a4d6fc09"></a>
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>initFromMemory</b> (uint8_t *input, size_t inputSize)</td></tr>
 <tr class="separator:ab468a2713b8d629ad66e6233a4d6fc09"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -137,6 +139,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>removeAllMemory</b> (
 <tr class="separator:a9bb2761acb7b5d67984339697d87cc86"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a1c3e335906477475217f625a3d11e337" id="r_a1c3e335906477475217f625a3d11e337"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1c3e335906477475217f625a3d11e337">removeAll</a> () override</td></tr>
 <tr class="separator:a1c3e335906477475217f625a3d11e337"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a9fcf5293730bb04f635eca9dc09ae5e9" id="r_a9fcf5293730bb04f635eca9dc09ae5e9"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9fcf5293730bb04f635eca9dc09ae5e9">removeAllChecked</a> () override</td></tr>
+<tr class="separator:a9fcf5293730bb04f635eca9dc09ae5e9"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a66c02d34995a54aaf4cae4990d544c33" id="r_a66c02d34995a54aaf4cae4990d544c33"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a66c02d34995a54aaf4cae4990d544c33">setString</a> (const char *key, const char *value) override</td></tr>
 <tr class="separator:a66c02d34995a54aaf4cae4990d544c33"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a0014a5a918e533c0ccd2dea83cccb7a2" id="r_a0014a5a918e533c0ccd2dea83cccb7a2"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0014a5a918e533c0ccd2dea83cccb7a2">getString</a> (const char *key, char *value, size_t maxSize) override</td></tr>
@@ -187,9 +191,9 @@ virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>isDeviceDataP
 <tr class="memitem:a92fafc1c06f0cb526cd0122494ad5bbb inherit pub_methods_classSupla_1_1Config" id="r_a92fafc1c06f0cb526cd0122494ad5bbb"><td class="memItemLeft" align="right" valign="top">
 virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>initDefaultDeviceConfig</b> ()</td></tr>
 <tr class="separator:a92fafc1c06f0cb526cd0122494ad5bbb inherit pub_methods_classSupla_1_1Config"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:af52193311eb3457361be3f65e2288914 inherit pub_methods_classSupla_1_1Config" id="r_af52193311eb3457361be3f65e2288914"><td class="memItemLeft" align="right" valign="top">
-virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>commit</b> ()</td></tr>
-<tr class="separator:af52193311eb3457361be3f65e2288914 inherit pub_methods_classSupla_1_1Config"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:acc143fa5cd0cceb99f91c1fcfaf0cc42 inherit pub_methods_classSupla_1_1Config" id="r_acc143fa5cd0cceb99f91c1fcfaf0cc42"><td class="memItemLeft" align="right" valign="top">
+virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>commit</b> ()</td></tr>
+<tr class="separator:acc143fa5cd0cceb99f91c1fcfaf0cc42 inherit pub_methods_classSupla_1_1Config"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a71dfe3ce956512533d2f3be2d4c85c47 inherit pub_methods_classSupla_1_1Config" id="r_a71dfe3ce956512533d2f3be2d4c85c47"><td class="memItemLeft" align="right" valign="top">
 virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>commitWithResult</b> ()</td></tr>
 <tr class="separator:a71dfe3ce956512533d2f3be2d4c85c47 inherit pub_methods_classSupla_1_1Config"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -274,6 +278,9 @@ virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>setSuplaCommP
 <tr class="memitem:a5313db483d7d8e4bce50e27cd8d29e65 inherit pub_methods_classSupla_1_1Config" id="r_a5313db483d7d8e4bce50e27cd8d29e65"><td class="memItemLeft" align="right" valign="top">
 virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>setSuplaServer</b> (const char *server)</td></tr>
 <tr class="separator:a5313db483d7d8e4bce50e27cd8d29e65 inherit pub_methods_classSupla_1_1Config"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab75263ad420ee4e782ebc45d19c7eabb inherit pub_methods_classSupla_1_1Config" id="r_ab75263ad420ee4e782ebc45d19c7eabb"><td class="memItemLeft" align="right" valign="top">
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>setSuplaServerFromDiscovery</b> (const char *server)</td></tr>
+<tr class="separator:ab75263ad420ee4e782ebc45d19c7eabb inherit pub_methods_classSupla_1_1Config"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a815dc422ecb58f6591ebf24c61604678 inherit pub_methods_classSupla_1_1Config" id="r_a815dc422ecb58f6591ebf24c61604678"><td class="memItemLeft" align="right" valign="top">
 virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>setSuplaServerPort</b> (int32_t port)</td></tr>
 <tr class="separator:a815dc422ecb58f6591ebf24c61604678 inherit pub_methods_classSupla_1_1Config"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -506,6 +513,42 @@ static void&#160;</td><td class="memItemRight" valign="bottom"><b>generateSaltPa
 </div><div class="memdoc">
 
 <p>Implements <a class="el" href="classSupla_1_1Config.html">Supla::Config</a>.</p>
+
+</div>
+</div>
+<a id="a5429ff2d3fdb3411be49a49db6c62ac6" name="a5429ff2d3fdb3411be49a49db6c62ac6"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5429ff2d3fdb3411be49a49db6c62ac6">&#9670;&#160;</a></span>forEachKey()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">Supla::ConfigIterationResult Supla::KeyValue::forEachKey </td>
+          <td>(</td>
+          <td class="paramtype">const char *</td>          <td class="paramname"><span class="paramname"><em>filter</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">ConfigKeyCallback</td>          <td class="paramname"><span class="paramname"><em>callback</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">void *</td>          <td class="paramname"><span class="paramname"><em>context</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">override</span><span class="mlabel">virtual</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Reimplemented from <a class="el" href="classSupla_1_1Config.html">Supla::Config</a>.</p>
 
 </div>
 </div>
@@ -810,6 +853,33 @@ static void&#160;</td><td class="memItemRight" valign="bottom"><b>generateSaltPa
 </div><div class="memdoc">
 
 <p>Implements <a class="el" href="classSupla_1_1Config.html">Supla::Config</a>.</p>
+
+</div>
+</div>
+<a id="a9fcf5293730bb04f635eca9dc09ae5e9" name="a9fcf5293730bb04f635eca9dc09ae5e9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a9fcf5293730bb04f635eca9dc09ae5e9">&#9670;&#160;</a></span>removeAllChecked()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool Supla::KeyValue::removeAllChecked </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">override</span><span class="mlabel">virtual</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Reimplemented from <a class="el" href="classSupla_1_1Config.html">Supla::Config</a>.</p>
 
 </div>
 </div>

@@ -119,6 +119,9 @@ virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>init</b> ()=0
 <tr class="memitem:a583850790882e05e02653e8bcecfbf94" id="r_a583850790882e05e02653e8bcecfbf94"><td class="memItemLeft" align="right" valign="top"><a id="a583850790882e05e02653e8bcecfbf94" name="a583850790882e05e02653e8bcecfbf94"></a>
 virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>removeAll</b> ()=0</td></tr>
 <tr class="separator:a583850790882e05e02653e8bcecfbf94"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a53776014944662c0b841529767e1f721" id="r_a53776014944662c0b841529767e1f721"><td class="memItemLeft" align="right" valign="top"><a id="a53776014944662c0b841529767e1f721" name="a53776014944662c0b841529767e1f721"></a>
+virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>removeAllChecked</b> ()</td></tr>
+<tr class="separator:a53776014944662c0b841529767e1f721"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:add1ac7b63f474279035f7d871b97a55f" id="r_add1ac7b63f474279035f7d871b97a55f"><td class="memItemLeft" align="right" valign="top"><a id="add1ac7b63f474279035f7d871b97a55f" name="add1ac7b63f474279035f7d871b97a55f"></a>
 virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>isMinimalConfigReady</b> (bool showLogs=true)</td></tr>
 <tr class="separator:add1ac7b63f474279035f7d871b97a55f"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -137,6 +140,9 @@ virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>isDeviceDataP
 <tr class="memitem:a92fafc1c06f0cb526cd0122494ad5bbb" id="r_a92fafc1c06f0cb526cd0122494ad5bbb"><td class="memItemLeft" align="right" valign="top"><a id="a92fafc1c06f0cb526cd0122494ad5bbb" name="a92fafc1c06f0cb526cd0122494ad5bbb"></a>
 virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>initDefaultDeviceConfig</b> ()</td></tr>
 <tr class="separator:a92fafc1c06f0cb526cd0122494ad5bbb"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a4b718b9a8ee9621ab92df3e59e72c98b" id="r_a4b718b9a8ee9621ab92df3e59e72c98b"><td class="memItemLeft" align="right" valign="top"><a id="a4b718b9a8ee9621ab92df3e59e72c98b" name="a4b718b9a8ee9621ab92df3e59e72c98b"></a>
+virtual ConfigIterationResult&#160;</td><td class="memItemRight" valign="bottom"><b>forEachKey</b> (const char *filter, ConfigKeyCallback callback, void *)</td></tr>
+<tr class="separator:a4b718b9a8ee9621ab92df3e59e72c98b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aaf3273b0e0b8222e9f6546a45ee1ff04" id="r_aaf3273b0e0b8222e9f6546a45ee1ff04"><td class="memItemLeft" align="right" valign="top"><a id="aaf3273b0e0b8222e9f6546a45ee1ff04" name="aaf3273b0e0b8222e9f6546a45ee1ff04"></a>
 virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>setString</b> (const char *key, const char *value)=0</td></tr>
 <tr class="separator:aaf3273b0e0b8222e9f6546a45ee1ff04"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -182,9 +188,9 @@ virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>setUInt32</b>
 <tr class="memitem:ad705729e151bb06711c19ec5467a1611" id="r_ad705729e151bb06711c19ec5467a1611"><td class="memItemLeft" align="right" valign="top"><a id="ad705729e151bb06711c19ec5467a1611" name="ad705729e151bb06711c19ec5467a1611"></a>
 virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>eraseKey</b> (const char *key)=0</td></tr>
 <tr class="separator:ad705729e151bb06711c19ec5467a1611"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:af52193311eb3457361be3f65e2288914" id="r_af52193311eb3457361be3f65e2288914"><td class="memItemLeft" align="right" valign="top"><a id="af52193311eb3457361be3f65e2288914" name="af52193311eb3457361be3f65e2288914"></a>
-virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>commit</b> ()</td></tr>
-<tr class="separator:af52193311eb3457361be3f65e2288914"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:acc143fa5cd0cceb99f91c1fcfaf0cc42" id="r_acc143fa5cd0cceb99f91c1fcfaf0cc42"><td class="memItemLeft" align="right" valign="top"><a id="acc143fa5cd0cceb99f91c1fcfaf0cc42" name="acc143fa5cd0cceb99f91c1fcfaf0cc42"></a>
+virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>commit</b> ()</td></tr>
+<tr class="separator:acc143fa5cd0cceb99f91c1fcfaf0cc42"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a71dfe3ce956512533d2f3be2d4c85c47" id="r_a71dfe3ce956512533d2f3be2d4c85c47"><td class="memItemLeft" align="right" valign="top"><a id="a71dfe3ce956512533d2f3be2d4c85c47" name="a71dfe3ce956512533d2f3be2d4c85c47"></a>
 virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>commitWithResult</b> ()</td></tr>
 <tr class="separator:a71dfe3ce956512533d2f3be2d4c85c47"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -272,6 +278,9 @@ virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>setSuplaCommP
 <tr class="memitem:a5313db483d7d8e4bce50e27cd8d29e65" id="r_a5313db483d7d8e4bce50e27cd8d29e65"><td class="memItemLeft" align="right" valign="top"><a id="a5313db483d7d8e4bce50e27cd8d29e65" name="a5313db483d7d8e4bce50e27cd8d29e65"></a>
 virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>setSuplaServer</b> (const char *server)</td></tr>
 <tr class="separator:a5313db483d7d8e4bce50e27cd8d29e65"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab75263ad420ee4e782ebc45d19c7eabb" id="r_ab75263ad420ee4e782ebc45d19c7eabb"><td class="memItemLeft" align="right" valign="top"><a id="ab75263ad420ee4e782ebc45d19c7eabb" name="ab75263ad420ee4e782ebc45d19c7eabb"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>setSuplaServerFromDiscovery</b> (const char *server)</td></tr>
+<tr class="separator:ab75263ad420ee4e782ebc45d19c7eabb"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a815dc422ecb58f6591ebf24c61604678" id="r_a815dc422ecb58f6591ebf24c61604678"><td class="memItemLeft" align="right" valign="top"><a id="a815dc422ecb58f6591ebf24c61604678" name="a815dc422ecb58f6591ebf24c61604678"></a>
 virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>setSuplaServerPort</b> (int32_t port)</td></tr>
 <tr class="separator:a815dc422ecb58f6591ebf24c61604678"><td class="memSeparator" colspan="2">&#160;</td></tr>

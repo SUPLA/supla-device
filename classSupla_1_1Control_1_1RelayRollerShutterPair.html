@@ -236,7 +236,7 @@ const <a class="el" href="classSupla_1_1Control_1_1RollerShutter.html">RollerShu
 <tr class="memdesc:a26876a71d9ebc157dbf32d3eec63bc27"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns timeout in milliseconds for CALCFG requests that become pending.  <br /></td></tr>
 <tr class="separator:a26876a71d9ebc157dbf32d3eec63bc27"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a2bab233bb415925f55a4f1c7aba6a01a" id="r_a2bab233bb415925f55a4f1c7aba6a01a"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2bab233bb415925f55a4f1c7aba6a01a">onLoadConfig</a> (<a class="el" href="classSuplaDeviceClass.html">SuplaDeviceClass</a> *sdc) override</td></tr>
-<tr class="memdesc:a2bab233bb415925f55a4f1c7aba6a01a"><td class="mdescLeft">&#160;</td><td class="mdescRight">First method called on element in SuplaDevice.begin().  <br /></td></tr>
+<tr class="memdesc:a2bab233bb415925f55a4f1c7aba6a01a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Called after topology reconstruction and SERVER identity restoration.  <br /></td></tr>
 <tr class="separator:a2bab233bb415925f55a4f1c7aba6a01a"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ae34b7fc4d8ab185ff1abbaead0dba436" id="r_ae34b7fc4d8ab185ff1abbaead0dba436"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae34b7fc4d8ab185ff1abbaead0dba436">purgeConfig</a> () override</td></tr>
 <tr class="memdesc:ae34b7fc4d8ab185ff1abbaead0dba436"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes all configration data related to the element from Storage::Config.  <br /></td></tr>
@@ -309,12 +309,30 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>triggerSetChannelConf
 <tr class="memitem:a72d4e39b65a4e0e005f424c383f7c798 inherit pub_methods_classSupla_1_1Element" id="r_a72d4e39b65a4e0e005f424c383f7c798"><td class="memItemLeft" align="right" valign="top">
 &#160;</td><td class="memItemRight" valign="bottom"><b>Element</b> (ElementMode mode=ElementMode::Registered)</td></tr>
 <tr class="separator:a72d4e39b65a4e0e005f424c383f7c798 inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac0c1d3a36ce367b914f3d01fabe0c9b5 inherit pub_methods_classSupla_1_1Element" id="r_ac0c1d3a36ce367b914f3d01fabe0c9b5"><td class="memItemLeft" align="right" valign="top">
+virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>onServerIdentityTransition</b> ()</td></tr>
+<tr class="separator:ac0c1d3a36ce367b914f3d01fabe0c9b5 inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a37c7752247dad9309a4e95f7568941ab inherit pub_methods_classSupla_1_1Element" id="r_a37c7752247dad9309a4e95f7568941ab"><td class="memItemLeft" align="right" valign="top">
+virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>onServerScopeMigration</b> ()</td></tr>
+<tr class="separator:a37c7752247dad9309a4e95f7568941ab inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a2e9487ef9049ca749c5e04774a504074 inherit pub_methods_classSupla_1_1Element" id="r_a2e9487ef9049ca749c5e04774a504074"><td class="memItemLeft" align="right" valign="top">
+virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>reconcileChannelDependencies</b> ()</td></tr>
+<tr class="separator:a2e9487ef9049ca749c5e04774a504074 inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:afd4d83d8998b2db6c8ff6fa3dabdede6 inherit pub_methods_classSupla_1_1Element" id="r_afd4d83d8998b2db6c8ff6fa3dabdede6"><td class="memItemLeft" align="right" valign="top">
+virtual <a class="el" href="classSupla_1_1Control_1_1HvacBase.html">Control::HvacBase</a> *&#160;</td><td class="memItemRight" valign="bottom"><b>getHvacBase</b> ()</td></tr>
+<tr class="separator:afd4d83d8998b2db6c8ff6fa3dabdede6 inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a7e0a611b1cfb96f7eb5f6ffbb8870c34 inherit pub_methods_classSupla_1_1Element" id="r_a7e0a611b1cfb96f7eb5f6ffbb8870c34"><td class="memItemLeft" align="right" valign="top">
 virtual <a class="el" href="classSupla_1_1Control_1_1ActionTrigger.html">Control::ActionTrigger</a> *&#160;</td><td class="memItemRight" valign="bottom"><b>getActionTrigger</b> ()</td></tr>
 <tr class="separator:a7e0a611b1cfb96f7eb5f6ffbb8870c34 inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a6acfc96fc7d10879bd41b109a4695bf3 inherit pub_methods_classSupla_1_1Element" id="r_a6acfc96fc7d10879bd41b109a4695bf3"><td class="memItemLeft" align="right" valign="top">
+virtual <a class="el" href="classSupla_1_1Sensor_1_1GeneralPurposeChannelBase.html">Sensor::GeneralPurposeChannelBase</a> *&#160;</td><td class="memItemRight" valign="bottom"><b>getGeneralPurposeChannel</b> ()</td></tr>
+<tr class="separator:a6acfc96fc7d10879bd41b109a4695bf3 inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ab9d7ce67058db644bbdf3e6e8dac91c4 inherit pub_methods_classSupla_1_1Element" id="r_ab9d7ce67058db644bbdf3e6e8dac91c4"><td class="memItemLeft" align="right" valign="top"><a class="el" href="classSupla_1_1Element.html">Element</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classSupla_1_1Element.html#ab9d7ce67058db644bbdf3e6e8dac91c4">next</a> ()</td></tr>
 <tr class="memdesc:ab9d7ce67058db644bbdf3e6e8dac91c4 inherit pub_methods_classSupla_1_1Element"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns next <a class="el" href="classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice.">Element</a> from the list.  <br /></td></tr>
 <tr class="separator:ab9d7ce67058db644bbdf3e6e8dac91c4 inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aedd5c6f80e0efb02738504fc23f14749 inherit pub_methods_classSupla_1_1Element" id="r_aedd5c6f80e0efb02738504fc23f14749"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classSupla_1_1Element.html#aedd5c6f80e0efb02738504fc23f14749">onLoadTopology</a> (<a class="el" href="classSuplaDeviceClass.html">SuplaDeviceClass</a> *sdc)</td></tr>
+<tr class="memdesc:aedd5c6f80e0efb02738504fc23f14749 inherit pub_methods_classSupla_1_1Element"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reconstruct startup Channels and restore their final numbers.  <br /></td></tr>
+<tr class="separator:aedd5c6f80e0efb02738504fc23f14749 inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a773fa918dc4a91f223c7eb78c6a5ad46 inherit pub_methods_classSupla_1_1Element" id="r_a773fa918dc4a91f223c7eb78c6a5ad46"><td class="memItemLeft" align="right" valign="top">virtual bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classSupla_1_1Element.html#a773fa918dc4a91f223c7eb78c6a5ad46">isStateStorageMigrationNeeded</a> () const</td></tr>
 <tr class="memdesc:a773fa918dc4a91f223c7eb78c6a5ad46 inherit pub_methods_classSupla_1_1Element"><td class="mdescLeft">&#160;</td><td class="mdescRight">Method called after <a class="el" href="classSupla_1_1Element.html#ac0f0e9e97bc326ec8e06d75f916e4573" title="Third method called on element in SuplaDevice.begin()">onInit()</a> to check if state storage migration is needed.  <br /></td></tr>
 <tr class="separator:a773fa918dc4a91f223c7eb78c6a5ad46 inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -328,6 +346,12 @@ virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>onSoftReset</
 <tr class="memitem:a0d0b32f244ac6c541dfc0d8a0bda2d0d inherit pub_methods_classSupla_1_1Element" id="r_a0d0b32f244ac6c541dfc0d8a0bda2d0d"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classSupla_1_1Element.html#a0d0b32f244ac6c541dfc0d8a0bda2d0d">onDeviceConfigChange</a> (uint64_t fieldBit)</td></tr>
 <tr class="memdesc:a0d0b32f244ac6c541dfc0d8a0bda2d0d inherit pub_methods_classSupla_1_1Element"><td class="mdescLeft">&#160;</td><td class="mdescRight">Method called when device config is changed.  <br /></td></tr>
 <tr class="separator:a0d0b32f244ac6c541dfc0d8a0bda2d0d inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a66b03118652e2a87cf4927d88545ac0d inherit pub_methods_classSupla_1_1Element" id="r_a66b03118652e2a87cf4927d88545ac0d"><td class="memItemLeft" align="right" valign="top">
+virtual int32_t&#160;</td><td class="memItemRight" valign="bottom"><b>handleRemoteNewValue</b> (<a class="el" href="structTSD__SuplaChannelNewValue.html">TSD_SuplaChannelNewValue</a> *newValue)</td></tr>
+<tr class="separator:a66b03118652e2a87cf4927d88545ac0d inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a58ee9a70e1cfa63ee9741228622444ec inherit pub_methods_classSupla_1_1Element" id="r_a58ee9a70e1cfa63ee9741228622444ec"><td class="memItemLeft" align="right" valign="top">
+virtual uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>handleRemoteAction</b> (uint32_t actionId, const uint8_t *params, size_t length)</td></tr>
+<tr class="separator:a58ee9a70e1cfa63ee9741228622444ec inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ae53a2eb3a88cf0e340764c4353523d0f inherit pub_methods_classSupla_1_1Element" id="r_ae53a2eb3a88cf0e340764c4353523d0f"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classSupla_1_1Element.html#ae53a2eb3a88cf0e340764c4353523d0f">handleGetChannelState</a> (<a class="el" href="structTDSC__ChannelState.html">TDSC_ChannelState</a> *channelState)</td></tr>
 <tr class="memdesc:ae53a2eb3a88cf0e340764c4353523d0f inherit pub_methods_classSupla_1_1Element"><td class="mdescLeft">&#160;</td><td class="mdescRight">Handles "get channel state (i)" request from server.  <br /></td></tr>
 <tr class="separator:ae53a2eb3a88cf0e340764c4353523d0f inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -368,6 +392,9 @@ virtual const <a class="el" href="structTElectricityMeter__ExtendedValue__V3.htm
 <tr class="memdesc:a1f2dea71cf84c6eb0c6bd2f6bfcaf93a inherit pub_methods_classSupla_1_1Element"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets channel's function.  <br /></td></tr>
 <tr class="separator:a1f2dea71cf84c6eb0c6bd2f6bfcaf93a inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="inherit_header pub_methods_classSupla_1_1LocalAction"><td colspan="2" onclick="javascript:dynsection.toggleInherit('pub_methods_classSupla_1_1LocalAction')"><img src="closed.png" alt="-"/>&#160;Public Member Functions inherited from <a class="el" href="classSupla_1_1LocalAction.html">Supla::LocalAction</a></td></tr>
+<tr class="memitem:a3c78dabf693f51972ee8e42d4e24eba2 inherit pub_methods_classSupla_1_1LocalAction" id="r_a3c78dabf693f51972ee8e42d4e24eba2"><td class="memItemLeft" align="right" valign="top">
+void&#160;</td><td class="memItemRight" valign="bottom"><b>baselineActions</b> () const</td></tr>
+<tr class="separator:a3c78dabf693f51972ee8e42d4e24eba2 inherit pub_methods_classSupla_1_1LocalAction"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a3410a6a564af6d8baeb9793ab6a2ee43 inherit pub_methods_classSupla_1_1LocalAction" id="r_a3410a6a564af6d8baeb9793ab6a2ee43"><td class="memItemLeft" align="right" valign="top">
 virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>hasEnabledAction</b> (uint16_t event, uint16_t action) const</td></tr>
 <tr class="separator:a3410a6a564af6d8baeb9793ab6a2ee43 inherit pub_methods_classSupla_1_1LocalAction"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -497,6 +524,9 @@ static void&#160;</td><td class="memItemRight" valign="bottom"><b>ClearInvalidPt
 <tr class="memdesc:a59b914551b75cc301fb47dfc2c9f4115 inherit pub_static_methods_classSupla_1_1Element"><td class="mdescLeft">&#160;</td><td class="mdescRight">Clears "invalid pointer" flag. <br /></td></tr>
 <tr class="separator:a59b914551b75cc301fb47dfc2c9f4115 inherit pub_static_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="inherit_header pub_static_methods_classSupla_1_1LocalAction"><td colspan="2" onclick="javascript:dynsection.toggleInherit('pub_static_methods_classSupla_1_1LocalAction')"><img src="closed.png" alt="-"/>&#160;Static Public Member Functions inherited from <a class="el" href="classSupla_1_1LocalAction.html">Supla::LocalAction</a></td></tr>
+<tr class="memitem:a92a2aab9b5108a7133691a626bba84f3 inherit pub_static_methods_classSupla_1_1LocalAction" id="r_a92a2aab9b5108a7133691a626bba84f3"><td class="memItemLeft" align="right" valign="top">
+static void&#160;</td><td class="memItemRight" valign="bottom"><b>CancelDispatch</b> (const <a class="el" href="classSupla_1_1LocalAction.html">LocalAction</a> *trigger)</td></tr>
+<tr class="separator:a92a2aab9b5108a7133691a626bba84f3 inherit pub_static_methods_classSupla_1_1LocalAction"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ad1978e886b468585f85eeef07f8c2d2c inherit pub_static_methods_classSupla_1_1LocalAction" id="r_ad1978e886b468585f85eeef07f8c2d2c"><td class="memItemLeft" align="right" valign="top">
 static void&#160;</td><td class="memItemRight" valign="bottom"><b>DeleteActionsHandledBy</b> (const <a class="el" href="classSupla_1_1ActionHandler.html">ActionHandler</a> *client)</td></tr>
 <tr class="separator:ad1978e886b468585f85eeef07f8c2d2c inherit pub_static_methods_classSupla_1_1LocalAction"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -506,6 +536,9 @@ static void&#160;</td><td class="memItemRight" valign="bottom"><b>DeleteActionsH
 <tr class="memitem:ab331e3db36f3df39234dc038b874f27f inherit pub_static_methods_classSupla_1_1LocalAction" id="r_ab331e3db36f3df39234dc038b874f27f"><td class="memItemLeft" align="right" valign="top">
 static void&#160;</td><td class="memItemRight" valign="bottom"><b>DeleteActionsTriggeredBy</b> (const <a class="el" href="classSupla_1_1LocalAction.html">LocalAction</a> *action)</td></tr>
 <tr class="separator:ab331e3db36f3df39234dc038b874f27f inherit pub_static_methods_classSupla_1_1LocalAction"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a58383c09c7923a8e96c1fa1bbded54b8 inherit pub_static_methods_classSupla_1_1LocalAction" id="r_a58383c09c7923a8e96c1fa1bbded54b8"><td class="memItemLeft" align="right" valign="top">
+static void&#160;</td><td class="memItemRight" valign="bottom"><b>DeleteActionsBetween</b> (const <a class="el" href="classSupla_1_1LocalAction.html">LocalAction</a> *trigger, const <a class="el" href="classSupla_1_1ActionHandler.html">ActionHandler</a> *client)</td></tr>
+<tr class="separator:a58383c09c7923a8e96c1fa1bbded54b8 inherit pub_static_methods_classSupla_1_1LocalAction"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a3d44f4e55e61768791257bbbdccf8ef2 inherit pub_static_methods_classSupla_1_1LocalAction" id="r_a3d44f4e55e61768791257bbbdccf8ef2"><td class="memItemLeft" align="right" valign="top">
 static void&#160;</td><td class="memItemRight" valign="bottom"><b>DeleteAction</b> (const <a class="el" href="classSupla_1_1LocalAction.html">LocalAction</a> *trigger, const <a class="el" href="classSupla_1_1ActionHandler.html">ActionHandler</a> *client, uint16_t event, uint16_t action)</td></tr>
 <tr class="separator:a3d44f4e55e61768791257bbbdccf8ef2 inherit pub_static_methods_classSupla_1_1LocalAction"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -1253,7 +1286,7 @@ static bool&#160;</td><td class="memItemRight" valign="bottom"><b>invalidatePtr<
 </table>
 </div><div class="memdoc">
 
-<p>First method called on element in SuplaDevice.begin(). </p>
+<p>Called after topology reconstruction and SERVER identity restoration. </p>
 <p>Called only if <a class="el" href="classSupla_1_1Config.html">Config</a> <a class="el" href="classSupla_1_1Storage.html">Storage</a> class is configured. <a class="el" href="classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice.">Element</a> should read its configration in this method.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">

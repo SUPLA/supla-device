@@ -1,99 +1,99 @@
 <map id="Supla::ActionHandler" name="Supla::ActionHandler">
-<area shape="rect" id="Node000001" title=" " alt="" coords="5,799,148,824"/>
-<area shape="rect" id="Node000002" href="$classSupla_1_1Condition.html" title=" " alt="" coords="239,203,353,228"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="79,783,91,706,113,598,147,476,168,414,193,354,214,316,238,280,281,227,285,230,242,283,219,319,198,357,173,416,152,477,119,600,96,707,84,784"/>
-<area shape="rect" id="Node000011" href="$classSupla_1_1Control_1_1ActionTrigger.html" title=" " alt="" coords="204,368,388,394"/>
-<area shape="poly" id="edge10_Node000001_Node000011" title=" " alt="" coords="74,783,77,707,93,605,107,550,129,497,157,447,194,403,209,392,212,396,197,407,161,450,133,499,112,552,98,606,83,708,80,783"/>
-<area shape="rect" id="Node000012" href="$classSupla_1_1Control_1_1Button.html" title=" " alt="" coords="223,417,368,443"/>
-<area shape="poly" id="edge11_Node000001_Node000012" title=" " alt="" coords="76,783,82,716,100,627,115,580,135,534,161,491,194,453,221,437,224,442,197,458,165,494,140,536,120,582,105,628,87,716,81,783"/>
-<area shape="rect" id="Node000014" href="$classSupla_1_1Control_1_1GroupButtonControlRgbw.html" title=" " alt="" coords="206,467,386,508"/>
-<area shape="poly" id="edge13_Node000001_Node000014" title=" " alt="" coords="79,783,89,727,110,656,125,619,144,582,166,548,194,518,209,506,213,510,197,521,171,551,148,585,130,621,115,658,94,728,84,784"/>
-<area shape="rect" id="Node000015" href="$classSupla_1_1Control_1_1HvacBase.html" title=" " alt="" coords="212,532,380,558"/>
-<area shape="poly" id="edge14_Node000001_Node000015" title=" " alt="" coords="81,782,94,736,116,678,149,619,170,592,194,568,214,556,217,561,197,572,174,595,153,621,121,680,99,737,86,784"/>
-<area shape="rect" id="Node000016" href="$classSupla_1_1Control_1_1InternalPinOutput.html" title=" " alt="" coords="221,582,371,622"/>
-<area shape="poly" id="edge15_Node000001_Node000016" title=" " alt="" coords="87,783,127,709,157,668,194,633,219,619,222,623,197,638,161,672,132,712,91,786"/>
-<area shape="rect" id="Node000017" href="$classSupla_1_1Control_1_1LightingPwmBase.html" title=" " alt="" coords="219,647,372,688"/>
-<area shape="poly" id="edge16_Node000001_Node000017" title=" " alt="" coords="96,785,138,740,165,717,194,697,218,686,220,690,197,702,169,722,142,744,100,788"/>
-<area shape="rect" id="Node000025" href="$classSupla_1_1Control_1_1Relay.html" title=" " alt="" coords="226,712,366,738"/>
-<area shape="poly" id="edge22_Node000001_Node000025" title=" " alt="" coords="112,788,151,767,195,748,232,736,234,741,197,753,153,772,114,793"/>
-<area shape="rect" id="Node000031" href="$classSupla_1_1Control_1_1RollerShutterInterface.html" title=" " alt="" coords="205,762,387,802"/>
-<area shape="poly" id="edge27_Node000001_Node000031" title=" " alt="" coords="163,797,204,792,205,797,164,803"/>
-<area shape="rect" id="Node000036" href="$classSupla_1_1Control_1_1ValveBase.html" title="ValveBase class is used to handle SUPLA_CHANNEL_TYPE_VALVE_OPENCLOSE and SUPLA_CHANNEL_TYPE_VALVE_PER..." alt="" coords="211,827,381,852"/>
-<area shape="poly" id="edge29_Node000001_Node000036" title=" " alt="" coords="164,820,210,826,210,831,163,825"/>
-<area shape="rect" id="Node000038" href="$classSupla_1_1Device_1_1FactoryTest.html" title=" " alt="" coords="208,876,384,902"/>
-<area shape="poly" id="edge31_Node000001_Node000038" title=" " alt="" coords="118,829,197,862,232,873,230,878,195,867,116,834"/>
-<area shape="rect" id="Node000039" href="$classSupla_1_1Sensor_1_1Container.html" title=" " alt="" coords="215,925,377,951"/>
-<area shape="poly" id="edge32_Node000001_Node000039" title=" " alt="" coords="101,834,143,874,169,895,197,912,223,922,221,927,194,917,166,899,139,878,97,838"/>
-<area shape="rect" id="Node000040" href="$classSupla_1_1Sensor_1_1ElectricityMeter.html" title=" " alt="" coords="214,975,378,1016"/>
-<area shape="poly" id="edge33_Node000001_Node000040" title=" " alt="" coords="94,836,135,899,164,933,197,961,217,972,214,977,194,966,160,936,131,902,89,839"/>
-<area shape="rect" id="Node000049" href="$classSupla_1_1Sensor_1_1GeneralPurposeMeter.html" title=" " alt="" coords="196,1040,396,1081"/>
-<area shape="poly" id="edge39_Node000001_Node000049" title=" " alt="" coords="88,839,103,880,126,930,157,981,197,1025,216,1038,213,1042,194,1030,153,985,121,933,98,882,83,840"/>
-<area shape="rect" id="Node000050" href="$classSupla_1_1Sensor_1_1VirtualBinary.html" title="Virtual binary sensor with explicit logical state control." alt="" coords="206,1141,386,1167"/>
-<area shape="poly" id="edge40_Node000001_Node000050" title=" " alt="" coords="86,839,99,890,122,956,154,1027,174,1060,198,1091,230,1119,264,1139,262,1143,227,1123,194,1095,170,1063,149,1029,117,958,94,892,81,840"/>
-<area shape="rect" id="Node000052" href="$classSupla_1_1Sensor_1_1VirtualImpulseCounter.html" title=" " alt="" coords="201,1228,391,1269"/>
-<area shape="poly" id="edge42_Node000001_Node000052" title=" " alt="" coords="83,840,93,905,114,993,148,1089,170,1135,198,1178,224,1205,255,1226,252,1230,221,1209,194,1181,166,1138,143,1091,109,994,88,906,78,840"/>
-<area shape="rect" id="Node000056" href="$classSupla_1_1Sensor_1_1Weight.html" title=" " alt="" coords="222,1293,370,1319"/>
-<area shape="poly" id="edge46_Node000001_Node000056" title=" " alt="" coords="84,839,98,938,121,1070,137,1137,155,1197,175,1246,198,1279,223,1295,220,1299,194,1283,171,1249,150,1199,132,1138,116,1071,92,939,79,840"/>
-<area shape="rect" id="Node000058" href="$classSuplaDeviceClass.html" title=" " alt="" coords="232,1343,360,1368"/>
-<area shape="poly" id="edge48_Node000001_Node000058" title=" " alt="" coords="83,839,95,947,118,1095,133,1170,152,1237,173,1293,198,1330,214,1341,233,1349,231,1354,211,1346,194,1333,169,1295,147,1239,128,1171,113,1096,90,948,78,840"/>
-<area shape="rect" id="Node000003" href="$classOnBetweenCond.html" title=" " alt="" coords="496,5,616,31"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="310,188,331,153,362,113,399,73,443,40,469,28,496,21,497,26,470,33,445,44,403,77,366,117,336,156,314,190"/>
-<area shape="rect" id="Node000004" href="$classOnBetweenEqCond.html" title=" " alt="" coords="489,55,623,80"/>
-<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="317,189,370,138,405,111,443,89,488,74,489,79,445,94,408,116,374,142,320,193"/>
-<area shape="rect" id="Node000005" href="$classOnEqualCond.html" title=" " alt="" coords="506,104,606,130"/>
-<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="331,192,383,164,443,138,505,122,506,127,445,143,385,169,333,197"/>
-<area shape="rect" id="Node000006" href="$classOnGreaterCond.html" title=" " alt="" coords="500,153,612,179"/>
-<area shape="poly" id="edge5_Node000002_Node000006" title=" " alt="" coords="367,199,499,174,500,179,368,205"/>
-<area shape="rect" id="Node000007" href="$classOnGreaterEqCond.html" title=" " alt="" coords="493,203,619,228"/>
-<area shape="poly" id="edge6_Node000002_Node000007" title=" " alt="" coords="368,213,493,213,493,218,368,218"/>
-<area shape="rect" id="Node000008" href="$classOnInvalidCond.html" title=" " alt="" coords="503,252,609,278"/>
-<area shape="poly" id="edge7_Node000002_Node000008" title=" " alt="" coords="368,226,503,252,502,257,367,232"/>
-<area shape="rect" id="Node000009" href="$classOnLessCond.html" title=" " alt="" coords="508,301,605,327"/>
-<area shape="poly" id="edge8_Node000002_Node000009" title=" " alt="" coords="333,234,385,262,445,288,508,304,506,309,443,293,383,267,331,239"/>
-<area shape="rect" id="Node000010" href="$classOnLessEqCond.html" title=" " alt="" coords="500,351,612,376"/>
-<area shape="poly" id="edge9_Node000002_Node000010" title=" " alt="" coords="320,238,374,289,408,315,445,337,472,348,500,354,499,360,471,353,443,342,405,320,370,293,317,242"/>
-<area shape="rect" id="Node000013" href="$classSupla_1_1Control_1_1ButtonAggregator.html" title=" " alt="" coords="452,400,660,426"/>
-<area shape="poly" id="edge12_Node000012_Node000013" title=" " alt="" coords="384,422,451,417,452,422,384,427"/>
-<area shape="rect" id="Node000018" href="$classSupla_1_1Control_1_1LightingPwmLeds.html" title=" " alt="" coords="480,450,633,490"/>
-<area shape="poly" id="edge17_Node000017_Node000018" title=" " alt="" coords="384,640,394,632,407,616,413,600,417,567,421,534,428,517,442,500,459,488,478,479,481,484,462,492,446,504,433,520,426,535,422,568,419,602,411,619,398,636,388,645"/>
-<area shape="rect" id="Node000019" href="$classSupla_1_1Control_1_1RGBWBase.html" title=" " alt="" coords="468,515,645,540"/>
-<area shape="poly" id="edge18_Node000017_Node000019" title=" " alt="" coords="385,639,394,632,410,613,417,592,424,571,442,551,466,538,468,543,446,555,429,574,422,594,415,615,398,636,388,643"/>
-<area shape="rect" id="Node000020" href="$classSupla_1_1Control_1_1DimmerBase.html" title=" " alt="" coords="716,465,899,491"/>
-<area shape="poly" id="edge19_Node000019_Node000020" title=" " alt="" coords="640,508,738,489,739,494,641,514"/>
-<area shape="rect" id="Node000022" href="$classSupla_1_1Control_1_1RGBBase.html" title=" " alt="" coords="725,515,890,540"/>
-<area shape="poly" id="edge20_Node000019_Node000022" title=" " alt="" coords="660,525,724,525,724,530,660,530"/>
-<area shape="rect" id="Node000024" href="$classSupla_1_1Control_1_1RGBWLeds.html" title=" " alt="" coords="719,564,896,590"/>
-<area shape="poly" id="edge21_Node000019_Node000024" title=" " alt="" coords="641,541,739,561,738,566,640,547"/>
-<area shape="rect" id="Node000026" href="$classSupla_1_1Control_1_1BistableRelay.html" title=" " alt="" coords="479,564,633,605"/>
-<area shape="poly" id="edge23_Node000025_Node000026" title=" " alt="" coords="378,707,394,697,411,678,418,658,425,636,442,615,477,596,480,601,446,619,429,638,423,659,415,681,398,702,381,712"/>
-<area shape="rect" id="Node000027" href="$classSupla_1_1Control_1_1LightRelay.html" title=" " alt="" coords="472,629,640,655"/>
-<area shape="poly" id="edge24_Node000025_Node000027" title=" " alt="" coords="376,704,395,697,418,680,443,664,473,653,475,658,445,669,421,685,397,702,378,709"/>
-<area shape="rect" id="Node000028" href="$classSupla_1_1Control_1_1ManagedRelay.html" title=" " alt="" coords="460,679,652,704"/>
-<area shape="poly" id="edge25_Node000025_Node000028" title=" " alt="" coords="380,711,459,701,460,706,381,717"/>
-<area shape="rect" id="Node000029" href="$classSupla_1_1Control_1_1VirtualRelay.html" title=" " alt="" coords="468,728,644,754"/>
-<area shape="poly" id="edge26_Node000025_Node000029" title=" " alt="" coords="381,727,468,733,467,738,381,733"/>
-<area shape="rect" id="Node000032" href="$classSupla_1_1Control_1_1RollerShutter.html" title=" " alt="" coords="465,777,647,803"/>
-<area shape="poly" id="edge28_Node000031_Node000032" title=" " alt="" coords="403,783,465,785,464,790,402,788"/>
-<area shape="rect" id="Node000037" href="$classSupla_1_1Control_1_1VirtualValve.html" title="VirtualValve implements Valve as a &quot;device&quot; which simulates a valve in memory." alt="" coords="468,827,645,852"/>
-<area shape="poly" id="edge30_Node000036_Node000037" title=" " alt="" coords="397,837,467,837,467,842,397,842"/>
-<area shape="rect" id="Node000041" href="$classSupla_1_1PV_1_1Fronius.html" title=" " alt="" coords="492,876,620,902"/>
-<area shape="poly" id="edge34_Node000040_Node000041" title=" " alt="" coords="387,966,394,961,409,949,418,936,427,923,443,911,466,900,491,893,493,898,468,905,445,915,431,927,422,939,413,953,398,966,390,970"/>
-<area shape="rect" id="Node000042" href="$classSupla_1_1PV_1_1SolarEdge.html" title=" " alt="" coords="484,925,628,951"/>
-<area shape="poly" id="edge35_Node000040_Node000042" title=" " alt="" coords="392,972,494,949,495,954,393,977"/>
-<area shape="rect" id="Node000043" href="$classSupla_1_1Sensor_1_1OnePhaseElectricityMeter.html" title=" " alt="" coords="444,975,668,1016"/>
-<area shape="poly" id="edge36_Node000040_Node000043" title=" " alt="" coords="393,993,444,993,444,998,393,998"/>
-<area shape="rect" id="Node000047" href="$classSupla_1_1Sensor_1_1ThreePhasePZEMv3.html" title=" " alt="" coords="468,1040,645,1081"/>
-<area shape="poly" id="edge37_Node000040_Node000047" title=" " alt="" coords="393,1017,473,1037,471,1042,392,1022"/>
-<area shape="rect" id="Node000048" href="$classSupla_1_1Sensor_1_1ThreePhasePZEMv3__ADDR.html" title=" " alt="" coords="468,1106,645,1146"/>
-<area shape="poly" id="edge38_Node000040_Node000048" title=" " alt="" coords="389,1021,398,1027,414,1043,422,1060,430,1076,446,1091,468,1103,466,1108,442,1095,426,1079,418,1062,409,1046,394,1031,386,1026"/>
-<area shape="rect" id="Node000051" href="$classSupla_1_1Suplet_1_1VirtualBinarySensor.html" title=" " alt="" coords="468,1171,644,1212"/>
-<area shape="poly" id="edge41_Node000050_Node000051" title=" " alt="" coords="402,1167,468,1176,467,1181,401,1172"/>
-<area shape="rect" id="Node000053" href="$classSupla_1_1Sensor_1_1ImpulseCounter.html" title=" " alt="" coords="457,1236,655,1262"/>
-<area shape="poly" id="edge43_Node000052_Node000053" title=" " alt="" coords="407,1246,456,1246,456,1252,407,1252"/>
-<area shape="rect" id="Node000054" href="$classSupla_1_1Sensor_1_1OcrImpulseCounter.html" title=" " alt="" coords="469,1286,643,1326"/>
-<area shape="poly" id="edge44_Node000052_Node000054" title=" " alt="" coords="406,1270,469,1284,468,1290,405,1276"/>
-<area shape="rect" id="Node000055" href="$classSupla_1_1Sensor_1_1SecondsCounter.html" title=" " alt="" coords="454,1351,658,1376"/>
-<area shape="poly" id="edge45_Node000052_Node000055" title=" " alt="" coords="391,1274,398,1279,413,1294,422,1309,430,1323,445,1336,471,1348,469,1353,443,1340,426,1326,417,1311,409,1297,394,1283,388,1279"/>
-<area shape="rect" id="Node000057" href="$classSupla_1_1Sensor_1_1HX711.html" title=" " alt="" coords="482,1400,630,1426"/>
-<area shape="poly" id="edge47_Node000056_Node000057" title=" " alt="" coords="386,1321,398,1328,414,1343,422,1358,430,1373,445,1387,483,1402,481,1407,443,1391,426,1376,418,1361,409,1346,394,1332,383,1326"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,860,148,886"/>
+<area shape="rect" id="Node000002" href="$classSupla_1_1ChannelHandle.html" title=" " alt="" coords="222,55,370,80"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="79,844,92,750,115,612,149,451,193,288,216,225,242,165,285,79,290,82,247,168,221,227,198,290,154,452,120,613,97,751,84,845"/>
+<area shape="rect" id="Node000005" href="$classSupla_1_1Condition.html" title=" " alt="" coords="239,301,353,327"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="79,844,92,772,114,671,148,557,169,500,193,445,214,409,237,376,280,326,284,329,242,379,218,412,198,447,174,502,153,559,120,673,97,773,84,845"/>
+<area shape="rect" id="Node000014" href="$classSupla_1_1Control_1_1ActionTrigger.html" title=" " alt="" coords="204,459,388,484"/>
+<area shape="poly" id="edge13_Node000001_Node000014" title=" " alt="" coords="75,844,80,774,96,679,111,629,132,579,159,534,194,494,209,483,212,487,197,497,163,537,137,582,116,630,102,680,85,774,80,845"/>
+<area shape="rect" id="Node000015" href="$classSupla_1_1Control_1_1Button.html" title=" " alt="" coords="223,508,368,534"/>
+<area shape="poly" id="edge14_Node000001_Node000015" title=" " alt="" coords="77,844,85,782,103,701,119,659,138,617,163,578,194,544,221,528,224,533,197,548,167,581,143,619,124,661,109,703,90,783,82,845"/>
+<area shape="rect" id="Node000017" href="$classSupla_1_1Control_1_1GroupButtonControlRgbw.html" title=" " alt="" coords="206,558,386,598"/>
+<area shape="poly" id="edge16_Node000001_Node000017" title=" " alt="" coords="80,844,92,794,114,731,147,665,169,635,194,608,210,597,213,601,197,612,173,638,151,668,119,733,97,795,85,845"/>
+<area shape="rect" id="Node000018" href="$classSupla_1_1Control_1_1HvacBase.html" title=" " alt="" coords="212,623,380,648"/>
+<area shape="poly" id="edge17_Node000001_Node000018" title=" " alt="" coords="83,844,97,802,120,752,152,702,172,679,194,659,215,647,218,651,197,663,176,682,156,705,125,755,102,804,88,846"/>
+<area shape="rect" id="Node000019" href="$classSupla_1_1Control_1_1InternalPinOutput.html" title=" " alt="" coords="221,672,371,713"/>
+<area shape="poly" id="edge18_Node000001_Node000019" title=" " alt="" coords="90,845,132,785,161,752,194,724,219,710,222,715,197,728,165,756,136,788,95,848"/>
+<area shape="rect" id="Node000020" href="$classSupla_1_1Control_1_1LightingPwmBase.html" title=" " alt="" coords="219,738,372,778"/>
+<area shape="poly" id="edge19_Node000001_Node000020" title=" " alt="" coords="104,848,145,817,194,788,220,777,222,782,197,793,148,822,107,852"/>
+<area shape="rect" id="Node000028" href="$classSupla_1_1Control_1_1Relay.html" title=" " alt="" coords="226,803,366,828"/>
+<area shape="poly" id="edge22_Node000001_Node000028" title=" " alt="" coords="140,853,195,838,241,826,242,831,196,843,142,858"/>
+<area shape="rect" id="Node000034" href="$classSupla_1_1Control_1_1RollerShutterInterface.html" title=" " alt="" coords="205,852,387,893"/>
+<area shape="poly" id="edge27_Node000001_Node000034" title=" " alt="" coords="163,870,204,870,204,876,163,876"/>
+<area shape="rect" id="Node000039" href="$classSupla_1_1Control_1_1ValveBase.html" title="ValveBase class is used to handle SUPLA_CHANNEL_TYPE_VALVE_OPENCLOSE and SUPLA_CHANNEL_TYPE_VALVE_PER..." alt="" coords="211,917,381,943"/>
+<area shape="poly" id="edge29_Node000001_Node000039" title=" " alt="" coords="142,888,196,902,242,914,241,919,195,907,140,893"/>
+<area shape="rect" id="Node000041" href="$classSupla_1_1Device_1_1FactoryTest.html" title=" " alt="" coords="208,967,384,992"/>
+<area shape="poly" id="edge31_Node000001_Node000041" title=" " alt="" coords="106,893,147,925,197,953,226,964,224,969,195,958,144,929,102,898"/>
+<area shape="rect" id="Node000042" href="$classSupla_1_1Sensor_1_1Container.html" title=" " alt="" coords="215,1016,377,1042"/>
+<area shape="poly" id="edge32_Node000001_Node000042" title=" " alt="" coords="96,897,138,951,166,979,197,1003,220,1013,218,1018,194,1007,162,983,134,955,92,900"/>
+<area shape="rect" id="Node000043" href="$classSupla_1_1Sensor_1_1ElectricityMeter.html" title=" " alt="" coords="214,1066,378,1106"/>
+<area shape="poly" id="edge33_Node000001_Node000043" title=" " alt="" coords="91,899,107,934,130,975,161,1016,197,1052,215,1063,212,1068,194,1056,156,1020,126,978,102,936,86,901"/>
+<area shape="rect" id="Node000052" href="$classSupla_1_1Sensor_1_1GeneralPurposeMeter.html" title=" " alt="" coords="196,1131,396,1172"/>
+<area shape="poly" id="edge39_Node000001_Node000052" title=" " alt="" coords="86,900,99,947,121,1005,154,1065,174,1092,197,1116,215,1128,212,1133,194,1120,170,1096,149,1068,117,1007,94,949,81,902"/>
+<area shape="rect" id="Node000053" href="$classSupla_1_1Sensor_1_1VirtualBinary.html" title="Virtual binary sensor with explicit logical state control." alt="" coords="206,1232,386,1258"/>
+<area shape="poly" id="edge40_Node000001_Node000053" title=" " alt="" coords="85,901,97,957,118,1031,151,1110,173,1147,198,1182,229,1210,263,1229,261,1234,226,1214,194,1185,168,1150,147,1112,113,1032,92,958,80,902"/>
+<area shape="rect" id="Node000055" href="$classSupla_1_1Sensor_1_1VirtualImpulseCounter.html" title=" " alt="" coords="201,1327,391,1368"/>
+<area shape="poly" id="edge42_Node000001_Node000055" title=" " alt="" coords="83,901,92,970,112,1065,146,1170,170,1221,198,1269,227,1300,259,1325,256,1329,223,1304,194,1272,165,1224,141,1172,107,1067,87,971,78,901"/>
+<area shape="rect" id="Node000059" href="$classSupla_1_1Sensor_1_1Weight.html" title=" " alt="" coords="222,1392,370,1418"/>
+<area shape="poly" id="edge46_Node000001_Node000059" title=" " alt="" coords="83,901,96,1006,119,1150,134,1222,153,1288,174,1342,198,1378,223,1394,221,1398,194,1381,169,1344,148,1290,129,1223,114,1151,90,1007,78,901"/>
+<area shape="rect" id="Node000061" href="$classSuplaDeviceClass.html" title=" " alt="" coords="232,1441,360,1467"/>
+<area shape="poly" id="edge48_Node000001_Node000061" title=" " alt="" coords="83,901,93,1016,115,1175,131,1255,150,1328,172,1388,198,1428,213,1440,232,1447,231,1452,211,1445,194,1432,167,1391,145,1330,126,1256,110,1175,88,1016,77,901"/>
+<area shape="rect" id="Node000003" href="$classSupla_1_1RemoteChannel.html" title=" " alt="" coords="480,5,632,31"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="382,49,484,29,485,34,383,54"/>
+<area shape="rect" id="Node000004" href="$classSupla_1_1ServerRemoteChannel.html" title=" " alt="" coords="461,55,651,80"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="386,65,461,65,461,70,386,70"/>
+<area shape="rect" id="Node000006" href="$classOnBetweenCond.html" title=" " alt="" coords="496,104,616,130"/>
+<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="310,286,331,252,362,212,399,172,443,139,469,127,496,120,497,125,470,132,445,143,403,176,366,215,336,255,314,289"/>
+<area shape="rect" id="Node000007" href="$classOnBetweenEqCond.html" title=" " alt="" coords="489,153,623,179"/>
+<area shape="poly" id="edge6_Node000005_Node000007" title=" " alt="" coords="317,288,370,237,405,210,443,188,488,172,489,178,445,193,408,215,374,241,320,292"/>
+<area shape="rect" id="Node000008" href="$classOnEqualCond.html" title=" " alt="" coords="506,203,606,228"/>
+<area shape="poly" id="edge7_Node000005_Node000008" title=" " alt="" coords="331,291,383,263,443,237,505,221,506,226,445,242,385,268,333,296"/>
+<area shape="rect" id="Node000009" href="$classOnGreaterCond.html" title=" " alt="" coords="500,252,612,278"/>
+<area shape="poly" id="edge8_Node000005_Node000009" title=" " alt="" coords="367,298,499,273,500,278,368,303"/>
+<area shape="rect" id="Node000010" href="$classOnGreaterEqCond.html" title=" " alt="" coords="493,301,619,327"/>
+<area shape="poly" id="edge9_Node000005_Node000010" title=" " alt="" coords="368,312,493,312,493,317,368,317"/>
+<area shape="rect" id="Node000011" href="$classOnInvalidCond.html" title=" " alt="" coords="503,351,609,376"/>
+<area shape="poly" id="edge10_Node000005_Node000011" title=" " alt="" coords="368,325,503,351,502,356,367,330"/>
+<area shape="rect" id="Node000012" href="$classOnLessCond.html" title=" " alt="" coords="508,400,605,426"/>
+<area shape="poly" id="edge11_Node000005_Node000012" title=" " alt="" coords="333,333,385,360,445,386,508,403,506,408,443,391,383,365,331,337"/>
+<area shape="rect" id="Node000013" href="$classOnLessEqCond.html" title=" " alt="" coords="500,449,612,475"/>
+<area shape="poly" id="edge12_Node000005_Node000013" title=" " alt="" coords="320,336,374,388,408,414,445,436,472,446,500,453,499,458,471,451,443,441,405,418,370,392,317,340"/>
+<area shape="rect" id="Node000016" href="$classSupla_1_1Control_1_1ButtonAggregator.html" title=" " alt="" coords="452,499,660,524"/>
+<area shape="poly" id="edge15_Node000015_Node000016" title=" " alt="" coords="384,515,452,513,452,518,384,520"/>
+<area shape="rect" id="Node000021" href="$classSupla_1_1Control_1_1LightingPwmLeds.html" title=" " alt="" coords="480,548,633,589"/>
+<area shape="poly" id="edge20_Node000020_Node000021" title=" " alt="" coords="384,731,394,723,406,708,413,693,417,662,422,631,429,615,442,599,459,587,478,578,480,583,462,591,446,603,433,617,427,632,422,663,418,695,411,711,398,727,388,735"/>
+<area shape="rect" id="Node000022" href="$classSupla_1_1Control_1_1RGBWBase.html" title=" " alt="" coords="468,613,645,639"/>
+<area shape="poly" id="edge21_Node000020_Node000022" title=" " alt="" coords="385,729,394,723,410,705,417,687,425,668,442,649,466,637,469,642,446,654,430,670,422,689,414,708,398,727,388,734"/>
+<area shape="rect" id="Node000029" href="$classSupla_1_1Control_1_1BistableRelay.html" title=" " alt="" coords="479,663,633,704"/>
+<area shape="poly" id="edge23_Node000028_Node000029" title=" " alt="" coords="379,797,394,788,410,771,418,752,425,732,442,713,477,695,480,700,446,718,430,735,423,754,415,773,398,792,382,802"/>
+<area shape="rect" id="Node000030" href="$classSupla_1_1Control_1_1LightRelay.html" title=" " alt="" coords="472,728,640,754"/>
+<area shape="poly" id="edge24_Node000028_Node000030" title=" " alt="" coords="373,795,395,788,419,775,443,762,479,752,480,757,445,767,421,780,397,793,375,800"/>
+<area shape="rect" id="Node000031" href="$classSupla_1_1Control_1_1ManagedRelay.html" title=" " alt="" coords="460,777,652,803"/>
+<area shape="poly" id="edge25_Node000028_Node000031" title=" " alt="" coords="381,805,459,797,460,802,381,810"/>
+<area shape="rect" id="Node000032" href="$classSupla_1_1Control_1_1VirtualRelay.html" title=" " alt="" coords="468,827,644,852"/>
+<area shape="poly" id="edge26_Node000028_Node000032" title=" " alt="" coords="381,821,468,829,467,834,381,826"/>
+<area shape="rect" id="Node000035" href="$classSupla_1_1Control_1_1RollerShutter.html" title=" " alt="" coords="465,876,647,902"/>
+<area shape="poly" id="edge28_Node000034_Node000035" title=" " alt="" coords="403,877,465,881,464,886,402,882"/>
+<area shape="rect" id="Node000040" href="$classSupla_1_1Control_1_1VirtualValve.html" title="VirtualValve implements Valve as a &quot;device&quot; which simulates a valve in memory." alt="" coords="468,925,645,951"/>
+<area shape="poly" id="edge30_Node000039_Node000040" title=" " alt="" coords="397,931,467,933,467,938,397,936"/>
+<area shape="rect" id="Node000044" href="$classSupla_1_1PV_1_1Fronius.html" title=" " alt="" coords="492,975,620,1000"/>
+<area shape="poly" id="edge34_Node000043_Node000044" title=" " alt="" coords="386,1057,395,1052,409,1041,418,1031,427,1020,443,1009,491,993,493,998,445,1014,431,1024,422,1034,412,1045,397,1056,388,1061"/>
+<area shape="rect" id="Node000045" href="$classSupla_1_1PV_1_1SolarEdge.html" title=" " alt="" coords="484,1024,628,1050"/>
+<area shape="poly" id="edge35_Node000043_Node000045" title=" " alt="" coords="392,1065,484,1048,485,1053,393,1070"/>
+<area shape="rect" id="Node000046" href="$classSupla_1_1Sensor_1_1OnePhaseElectricityMeter.html" title=" " alt="" coords="444,1074,668,1114"/>
+<area shape="poly" id="edge36_Node000043_Node000046" title=" " alt="" coords="393,1086,444,1088,444,1093,393,1092"/>
+<area shape="rect" id="Node000050" href="$classSupla_1_1Sensor_1_1ThreePhasePZEMv3.html" title=" " alt="" coords="468,1139,645,1180"/>
+<area shape="poly" id="edge37_Node000043_Node000050" title=" " alt="" coords="386,1109,482,1136,481,1141,384,1114"/>
+<area shape="rect" id="Node000051" href="$classSupla_1_1Sensor_1_1ThreePhasePZEMv3__ADDR.html" title=" " alt="" coords="468,1204,645,1245"/>
+<area shape="poly" id="edge38_Node000043_Node000051" title=" " alt="" coords="390,1112,398,1118,414,1136,422,1155,430,1172,446,1189,469,1203,466,1207,442,1194,426,1175,417,1157,410,1139,394,1121,387,1117"/>
+<area shape="rect" id="Node000054" href="$classSupla_1_1Suplet_1_1VirtualBinarySensor.html" title=" " alt="" coords="468,1270,644,1310"/>
+<area shape="poly" id="edge41_Node000053_Node000054" title=" " alt="" coords="389,1258,468,1272,467,1277,388,1264"/>
+<area shape="rect" id="Node000056" href="$classSupla_1_1Sensor_1_1ImpulseCounter.html" title=" " alt="" coords="457,1335,655,1360"/>
+<area shape="poly" id="edge43_Node000055_Node000056" title=" " alt="" coords="407,1345,456,1345,456,1350,407,1350"/>
+<area shape="rect" id="Node000057" href="$classSupla_1_1Sensor_1_1OcrImpulseCounter.html" title=" " alt="" coords="469,1384,643,1425"/>
+<area shape="poly" id="edge44_Node000055_Node000057" title=" " alt="" coords="406,1369,469,1383,468,1388,405,1374"/>
+<area shape="rect" id="Node000058" href="$classSupla_1_1Sensor_1_1SecondsCounter.html" title=" " alt="" coords="454,1449,658,1475"/>
+<area shape="poly" id="edge45_Node000055_Node000058" title=" " alt="" coords="391,1373,398,1377,413,1392,422,1407,430,1421,445,1435,471,1446,469,1451,443,1439,426,1425,417,1410,409,1396,394,1382,388,1378"/>
+<area shape="rect" id="Node000060" href="$classSupla_1_1Sensor_1_1HX711.html" title=" " alt="" coords="482,1499,630,1524"/>
+<area shape="poly" id="edge47_Node000059_Node000060" title=" " alt="" coords="386,1420,398,1427,414,1441,422,1457,430,1472,445,1485,483,1501,481,1506,443,1490,426,1475,418,1460,409,1445,394,1431,383,1425"/>
 </map>

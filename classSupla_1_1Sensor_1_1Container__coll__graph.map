@@ -1,28 +1,30 @@
 <map id="Supla::Sensor::Container" name="Supla::Sensor::Container">
-<area shape="rect" id="Node000001" title=" " alt="" coords="931,185,1094,211"/>
-<area shape="rect" id="Node000002" href="$classSupla_1_1ChannelElement.html" title=" " alt="" coords="688,136,842,162"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="849,163,945,182,944,187,848,168"/>
-<area shape="rect" id="Node000003" href="$classSupla_1_1ElementWithChannelActions.html" title=" " alt="" coords="387,164,567,205"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="582,169,687,156,688,161,583,174"/>
-<area shape="rect" id="Node000004" href="$classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice." alt="" coords="38,208,145,234"/>
-<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="161,212,386,191,386,196,161,217"/>
-<area shape="poly" id="edge4_Node000004_Node000004" title=" " alt="" coords="56,190,68,184,91,181,113,184,126,190,130,199,124,209,119,206,124,199,122,193,112,189,92,187,70,189,59,195"/>
-<area shape="rect" id="Node000005" href="$classSupla_1_1LocalAction.html" title=" " alt="" coords="27,104,156,130"/>
-<area shape="poly" id="edge5_Node000003_Node000005" title=" " alt="" coords="172,128,387,166,386,172,171,133"/>
-<area shape="rect" id="Node000007" href="$classSupla_1_1Channel.html" title=" " alt="" coords="423,79,530,104"/>
-<area shape="poly" id="edge8_Node000007_Node000005" title=" " alt="" coords="171,109,423,92,423,98,172,114"/>
-<area shape="rect" id="Node000006" href="$structSupla_1_1ConfigTypesBitmap.html" title=" " alt="" coords="5,257,178,283"/>
-<area shape="poly" id="edge6_Node000003_Node000006" title=" " alt="" coords="182,283,226,285,272,283,318,274,361,258,369,252,373,245,385,228,424,204,427,208,389,232,378,248,373,256,364,263,319,279,272,288,226,290,182,288"/>
-<area shape="poly" id="edge7_Node000002_Node000007" title=" " alt="" coords="546,102,697,133,696,138,545,108"/>
-<area shape="poly" id="edge9_Node000007_Node000007" title=" " alt="" coords="449,61,459,55,477,52,494,54,504,61,507,70,502,80,498,77,502,70,500,64,492,59,477,57,460,60,452,66"/>
-<area shape="rect" id="Node000008" href="$structTActionTriggerProperties.html" title=" " alt="" coords="9,5,174,31"/>
-<area shape="poly" id="edge10_Node000007_Node000008" title=" " alt="" coords="190,24,275,35,363,52,441,75,440,81,362,57,274,40,189,29"/>
-<area shape="rect" id="Node000009" href="$structTHVACValue.html" title=" " alt="" coords="42,55,141,80"/>
-<area shape="poly" id="edge11_Node000007_Node000009" title=" " alt="" coords="157,69,423,86,422,91,157,74"/>
-<area shape="rect" id="Node000010" href="$classSupla_1_1ActionHandler.html" title=" " alt="" coords="694,185,836,211"/>
-<area shape="poly" id="edge12_Node000001_Node000010" title=" " alt="" coords="852,196,931,196,931,201,852,201"/>
-<area shape="rect" id="Node000011" href="$structSupla_1_1Sensor_1_1ContainerConfig.html" title=" " alt="" coords="684,235,846,276"/>
-<area shape="poly" id="edge13_Node000001_Node000011" title=" " alt="" coords="861,231,953,209,955,214,862,236"/>
-<area shape="rect" id="Node000012" href="$structSupla_1_1Sensor_1_1SensorData.html" title=" " alt="" coords="389,243,564,268"/>
-<area shape="poly" id="edge14_Node000011_Node000012" title=" " alt="" coords="580,253,684,253,684,258,580,258"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="963,249,1126,275"/>
+<area shape="rect" id="Node000002" href="$classSupla_1_1ChannelElement.html" title=" " alt="" coords="720,197,874,223"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="877,224,981,246,979,251,876,229"/>
+<area shape="rect" id="Node000003" href="$classSupla_1_1ElementWithChannelActions.html" title=" " alt="" coords="419,190,599,230"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="615,208,720,208,720,213,615,213"/>
+<area shape="rect" id="Node000004" href="$classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice." alt="" coords="54,289,161,315"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="176,284,417,228,419,233,177,289"/>
+<area shape="poly" id="edge4_Node000004_Node000004" title=" " alt="" coords="69,272,82,265,107,263,131,265,145,271,149,281,142,291,138,287,143,280,141,275,129,270,108,268,84,270,72,277"/>
+<area shape="rect" id="Node000005" href="$classSupla_1_1LocalAction.html" title=" " alt="" coords="43,115,172,140"/>
+<area shape="poly" id="edge5_Node000003_Node000005" title=" " alt="" coords="188,129,288,140,395,161,465,187,464,192,394,166,287,145,187,134"/>
+<area shape="rect" id="Node000007" href="$classSupla_1_1Channel.html" title=" " alt="" coords="455,77,562,103"/>
+<area shape="poly" id="edge8_Node000007_Node000005" title=" " alt="" coords="187,117,455,92,455,98,188,123"/>
+<area shape="rect" id="Node000006" href="$structSupla_1_1ConfigTypesBitmap.html" title=" " alt="" coords="21,185,194,211"/>
+<area shape="poly" id="edge6_Node000003_Node000006" title=" " alt="" coords="209,204,234,206,418,209,418,214,234,211,209,210"/>
+<area shape="poly" id="edge7_Node000002_Node000007" title=" " alt="" coords="557,107,765,194,763,199,555,112"/>
+<area shape="poly" id="edge9_Node000007_Node000007" title=" " alt="" coords="481,60,491,53,509,51,526,53,536,59,539,69,534,78,530,76,534,68,532,62,524,58,509,56,492,58,484,64"/>
+<area shape="rect" id="Node000008" href="$structTActionTriggerProperties.html" title=" " alt="" coords="25,55,190,80"/>
+<area shape="poly" id="edge10_Node000007_Node000008" title=" " alt="" coords="206,70,455,84,454,90,206,76"/>
+<area shape="rect" id="Node000009" href="$structTHVACValue.html" title=" " alt="" coords="58,5,157,31"/>
+<area shape="poly" id="edge11_Node000007_Node000009" title=" " alt="" coords="173,20,278,32,395,52,472,74,471,79,394,57,277,37,172,25"/>
+<area shape="rect" id="Node000010" href="$classSupla_1_1ActionHandler.html" title=" " alt="" coords="726,249,868,275"/>
+<area shape="poly" id="edge12_Node000001_Node000010" title=" " alt="" coords="884,260,963,260,963,265,884,265"/>
+<area shape="rect" id="Node000011" href="$structSupla_1_1Sensor_1_1ContainerConfiguration.html" title=" " alt="" coords="716,303,878,344"/>
+<area shape="poly" id="edge13_Node000001_Node000011" title=" " alt="" coords="893,297,989,273,990,278,894,302"/>
+<area shape="rect" id="Node000012" href="$structSupla_1_1Sensor_1_1SensorData.html" title=" " alt="" coords="421,336,596,362"/>
+<area shape="poly" id="edge14_Node000011_Node000012" title=" " alt="" coords="612,337,715,328,716,333,612,342"/>
+<area shape="rect" id="Node000013" href="$structSupla_1_1StoredChannelReference.html" title=" " alt="" coords="5,339,210,364"/>
+<area shape="poly" id="edge15_Node000012_Node000013" title=" " alt="" coords="225,348,421,347,421,352,225,353"/>
 </map>

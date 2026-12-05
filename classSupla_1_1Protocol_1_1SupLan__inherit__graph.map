@@ -1,0 +1,9 @@
+<map id="Supla::Protocol::SupLan" name="Supla::Protocol::SupLan">
+<area shape="rect" id="Node000001" title=" " alt="" coords="138,168,297,193"/>
+<area shape="rect" id="Node000002" href="$classSupla_1_1Protocol_1_1ProtocolLayer.html" title=" " alt="" coords="34,79,196,120"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="154,127,203,165,200,169,151,131"/>
+<area shape="rect" id="Node000003" href="$classSupla_1_1Device_1_1RemoteAccessPort.html" title=" " alt="" coords="5,5,225,31"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="118,46,118,79,112,79,112,46"/>
+<area shape="rect" id="Node000004" href="$classSupla_1_1SupLan_1_1ApplicationPort.html" title=" " alt="" coords="221,86,420,112"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="294,124,235,169,232,165,291,120"/>
+</map>

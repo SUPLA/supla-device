@@ -1,0 +1,13 @@
+<map id="Supla::Control::HvacStoredConfigV2" name="Supla::Control::HvacStoredConfigV2">
+<area shape="rect" id="Node000001" title=" " alt="" coords="623,79,799,120"/>
+<area shape="rect" id="Node000002" href="$structSupla_1_1Control_1_1HvacScalars.html" title=" " alt="" coords="315,29,498,55"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="494,56,623,80,622,86,493,61"/>
+<area shape="rect" id="Node000003" href="$structHvacParameterFlags.html" title=" " alt="" coords="13,5,157,31"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="173,22,315,33,314,38,172,27"/>
+<area shape="rect" id="Node000004" href="$structTHVACTemperatureCfg.html" title=" " alt="" coords="5,55,165,80"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="180,58,283,51,315,48,315,53,284,56,181,64"/>
+<area shape="rect" id="Node000005" href="$unionSupla_1_1Control_1_1HvacReferenceValue.html" title=" " alt="" coords="308,79,505,120"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="521,97,623,97,623,102,521,102"/>
+<area shape="rect" id="Node000006" href="$structSupla_1_1Control_1_1HvacServerNoneScope.html" title=" " alt="" coords="318,144,494,185"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="509,140,622,116,623,121,510,145"/>
+</map>

@@ -1,0 +1,7 @@
+<map id="Supla::Device::RemoteChannelBackend" name="Supla::Device::RemoteChannelBackend">
+<area shape="rect" id="Node000001" title=" " alt="" coords="119,5,317,46"/>
+<area shape="rect" id="Node000002" href="$classSupla_1_1Device_1_1RemoteResourceManager.html" title=" " alt="" coords="5,94,212,135"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="183,58,135,96,132,91,179,54"/>
+<area shape="rect" id="Node000003" href="$classSupla_1_1Device_1_1ServerStreamBackend.html" title=" " alt="" coords="235,94,422,135"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="256,54,305,91,302,96,253,58"/>
+</map>

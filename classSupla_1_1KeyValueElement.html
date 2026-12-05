@@ -110,6 +110,12 @@ Public Member Functions</h2></td></tr>
 <tr class="memitem:a77da287bba370e7c168ddad8370e3f37" id="r_a77da287bba370e7c168ddad8370e3f37"><td class="memItemLeft" align="right" valign="top"><a id="a77da287bba370e7c168ddad8370e3f37" name="a77da287bba370e7c168ddad8370e3f37"></a>
 &#160;</td><td class="memItemRight" valign="bottom"><b>KeyValueElement</b> (const char *keyName)</td></tr>
 <tr class="separator:a77da287bba370e7c168ddad8370e3f37"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab2136df0788e9ba5a32ad304b3ff52ea" id="r_ab2136df0788e9ba5a32ad304b3ff52ea"><td class="memItemLeft" align="right" valign="top"><a id="ab2136df0788e9ba5a32ad304b3ff52ea" name="ab2136df0788e9ba5a32ad304b3ff52ea"></a>
+const char *&#160;</td><td class="memItemRight" valign="bottom"><b>getKey</b> () const</td></tr>
+<tr class="separator:ab2136df0788e9ba5a32ad304b3ff52ea"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab4d9284979ad58ecf1ff14b30d14ae3d" id="r_ab4d9284979ad58ecf1ff14b30d14ae3d"><td class="memItemLeft" align="right" valign="top"><a id="ab4d9284979ad58ecf1ff14b30d14ae3d" name="ab4d9284979ad58ecf1ff14b30d14ae3d"></a>
+ConfigValueType&#160;</td><td class="memItemRight" valign="bottom"><b>getValueType</b> () const</td></tr>
+<tr class="separator:ab4d9284979ad58ecf1ff14b30d14ae3d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a8dc52acdaaf8eeaf9393ed2a22c3906e" id="r_a8dc52acdaaf8eeaf9393ed2a22c3906e"><td class="memItemLeft" align="right" valign="top"><a id="a8dc52acdaaf8eeaf9393ed2a22c3906e" name="a8dc52acdaaf8eeaf9393ed2a22c3906e"></a>
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>isKeyEqual</b> (const char *keyToCheck)</td></tr>
 <tr class="separator:a8dc52acdaaf8eeaf9393ed2a22c3906e"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -188,29 +194,29 @@ enum DataType&#160;</td><td class="memItemRight" valign="bottom"><b>dataType</b>
 <tr class="memitem:aac3d492547c02a211bedeab35d7ea355" id="r_aac3d492547c02a211bedeab35d7ea355"><td class="memItemLeft" align="right" valign="top"><a id="aac3d492547c02a211bedeab35d7ea355" name="aac3d492547c02a211bedeab35d7ea355"></a>
 unsigned int&#160;</td><td class="memItemRight" valign="bottom"><b>size</b> = 0</td></tr>
 <tr class="separator:aac3d492547c02a211bedeab35d7ea355"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a70456a659ef4554140ac6da744495aa7" id="r_a70456a659ef4554140ac6da744495aa7"><td class="memItemLeft" ><a id="a70456a659ef4554140ac6da744495aa7" name="a70456a659ef4554140ac6da744495aa7"></a>
+<tr class="memitem:ad07733671047d2329f835c75be7e0d80" id="r_ad07733671047d2329f835c75be7e0d80"><td class="memItemLeft" ><a id="ad07733671047d2329f835c75be7e0d80" name="ad07733671047d2329f835c75be7e0d80"></a>
 union {&#160;</td><td class="memItemRight" valign="bottom"></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:aab6d01685e5bc0047680050f490eade4" id="r_aab6d01685e5bc0047680050f490eade4"><td class="memItemLeft" >
+<tr class="memitem:a1f96bc2e4bcab4d36c120c898a270fac" id="r_a1f96bc2e4bcab4d36c120c898a270fac"><td class="memItemLeft" >
 &#160;&#160;&#160;uint8_t *&#160;&#160;&#160;<b>uint8ptr</b> = nullptr&#160;</td><td class="memItemRight" valign="bottom"></td></tr>
-<tr class="separator:aab6d01685e5bc0047680050f490eade4"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:aff95ff17fd3353fcbd1f3d51d76e1c14" id="r_aff95ff17fd3353fcbd1f3d51d76e1c14"><td class="memItemLeft" >
+<tr class="separator:a1f96bc2e4bcab4d36c120c898a270fac"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ae2bf2ced15f91dd9ec4d38d8c35c2b69" id="r_ae2bf2ced15f91dd9ec4d38d8c35c2b69"><td class="memItemLeft" >
 &#160;&#160;&#160;char *&#160;&#160;&#160;<b>charPtr</b>&#160;</td><td class="memItemRight" valign="bottom"></td></tr>
-<tr class="separator:aff95ff17fd3353fcbd1f3d51d76e1c14"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a98582f84062db16e005c141851125a37" id="r_a98582f84062db16e005c141851125a37"><td class="memItemLeft" >
+<tr class="separator:ae2bf2ced15f91dd9ec4d38d8c35c2b69"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a7e334f8501cf7337f52eec264f1899cf" id="r_a7e334f8501cf7337f52eec264f1899cf"><td class="memItemLeft" >
 &#160;&#160;&#160;uint8_t&#160;&#160;&#160;<b>uint8</b>&#160;</td><td class="memItemRight" valign="bottom"></td></tr>
-<tr class="separator:a98582f84062db16e005c141851125a37"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a802bf413bb75c0a6435a3f1667e89b03" id="r_a802bf413bb75c0a6435a3f1667e89b03"><td class="memItemLeft" >
+<tr class="separator:a7e334f8501cf7337f52eec264f1899cf"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aa17ed2b4b5b822b1343ade767caee49e" id="r_aa17ed2b4b5b822b1343ade767caee49e"><td class="memItemLeft" >
 &#160;&#160;&#160;int8_t&#160;&#160;&#160;<b>int8</b>&#160;</td><td class="memItemRight" valign="bottom"></td></tr>
-<tr class="separator:a802bf413bb75c0a6435a3f1667e89b03"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:aaaf1d6677bd88c6ac53f9c90e79fcf25" id="r_aaaf1d6677bd88c6ac53f9c90e79fcf25"><td class="memItemLeft" >
+<tr class="separator:aa17ed2b4b5b822b1343ade767caee49e"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:afb8887b1d5b856b4e35adf3c9b5539b0" id="r_afb8887b1d5b856b4e35adf3c9b5539b0"><td class="memItemLeft" >
 &#160;&#160;&#160;uint32_t&#160;&#160;&#160;<b>uint32</b>&#160;</td><td class="memItemRight" valign="bottom"></td></tr>
-<tr class="separator:aaaf1d6677bd88c6ac53f9c90e79fcf25"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a9fabb0d86c5d83fe1ed8153368911731" id="r_a9fabb0d86c5d83fe1ed8153368911731"><td class="memItemLeft" >
+<tr class="separator:afb8887b1d5b856b4e35adf3c9b5539b0"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a3255882d4d709f22af628b0d0c683d94" id="r_a3255882d4d709f22af628b0d0c683d94"><td class="memItemLeft" >
 &#160;&#160;&#160;int32_t&#160;&#160;&#160;<b>int32</b>&#160;</td><td class="memItemRight" valign="bottom"></td></tr>
-<tr class="separator:a9fabb0d86c5d83fe1ed8153368911731"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a70456a659ef4554140ac6da744495aa7" id="r_a70456a659ef4554140ac6da744495aa7"><td class="memItemLeft" valign="top">}&#160;</td><td class="memItemRight" valign="bottom"><b>data</b>&#160;</td><td class="memItemRight" valign="bottom"></td></tr>
-<tr class="separator:a70456a659ef4554140ac6da744495aa7"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="separator:a3255882d4d709f22af628b0d0c683d94"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ad07733671047d2329f835c75be7e0d80" id="r_ad07733671047d2329f835c75be7e0d80"><td class="memItemLeft" valign="top">}&#160;</td><td class="memItemRight" valign="bottom"><b>data</b>&#160;</td><td class="memItemRight" valign="bottom"></td></tr>
+<tr class="separator:ad07733671047d2329f835c75be7e0d80"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <hr/>The documentation for this class was generated from the following files:<ul>
 <li>src/supla/storage/<a class="el" href="key__value_8h_source.html">key_value.h</a></li>

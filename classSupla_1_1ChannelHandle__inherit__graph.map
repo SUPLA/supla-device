@@ -1,0 +1,13 @@
+<map id="Supla::ChannelHandle" name="Supla::ChannelHandle">
+<area shape="rect" id="Node000001" title=" " alt="" coords="156,79,304,105"/>
+<area shape="rect" id="Node000005" href="$classSupla_1_1RemoteChannel.html" title=" " alt="" coords="56,153,209,178"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="203,116,151,154,147,150,200,112"/>
+<area shape="rect" id="Node000006" href="$classSupla_1_1ServerRemoteChannel.html" title=" " alt="" coords="234,153,424,178"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="261,112,314,150,311,154,257,116"/>
+<area shape="rect" id="Node000002" href="$classSupla_1_1LocalAction.html" title=" " alt="" coords="5,5,135,31"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="112,35,204,76,202,81,110,40"/>
+<area shape="rect" id="Node000003" href="$classSupla_1_1ActionHandler.html" title=" " alt="" coords="159,5,301,31"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="233,46,233,79,227,79,227,46"/>
+<area shape="rect" id="Node000004" href="$classSupla_1_1ChannelStateProvider.html" title=" " alt="" coords="325,5,511,31"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="373,39,263,81,261,76,371,34"/>
+</map>

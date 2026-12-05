@@ -1,7 +1,11 @@
 <map id="Supla::Protocol::ProtocolLayer" name="Supla::Protocol::ProtocolLayer">
-<area shape="rect" id="Node000001" title=" " alt="" coords="85,5,247,46"/>
-<area shape="rect" id="Node000002" href="$classSupla_1_1Protocol_1_1Mqtt.html" title=" " alt="" coords="5,94,146,120"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="134,58,91,95,88,91,131,54"/>
-<area shape="rect" id="Node000003" href="$classSupla_1_1Protocol_1_1SuplaSrpc.html" title=" " alt="" coords="170,94,344,120"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="202,54,245,91,241,95,198,58"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="168,79,330,120"/>
+<area shape="rect" id="Node000003" href="$classSupla_1_1Protocol_1_1Mqtt.html" title=" " alt="" coords="5,168,146,193"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="193,129,103,170,101,165,191,124"/>
+<area shape="rect" id="Node000004" href="$classSupla_1_1Protocol_1_1SupLan.html" title=" " alt="" coords="169,168,328,193"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="252,135,252,167,246,167,246,135"/>
+<area shape="rect" id="Node000005" href="$classSupla_1_1Protocol_1_1SuplaSrpc.html" title=" " alt="" coords="352,168,527,193"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="311,124,411,165,409,170,309,128"/>
+<area shape="rect" id="Node000002" href="$classSupla_1_1Device_1_1RemoteAccessPort.html" title=" " alt="" coords="139,5,358,31"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="252,46,252,79,246,79,246,46"/>
 </map>

@@ -1,0 +1,5 @@
+<map id="Supla::Device::SupLanNetworkTransport" name="Supla::Device::SupLanNetworkTransport">
+<area shape="rect" id="Node000001" title=" " alt="" coords="12,94,213,135"/>
+<area shape="rect" id="Node000002" href="$classSupla_1_1Protocol_1_1SupLanTransportLifecycle.html" title=" " alt="" coords="5,5,220,46"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="115,62,115,94,110,94,110,62"/>
+</map>

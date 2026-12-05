@@ -1,26 +1,28 @@
 <map id="Supla::Control::ValveBase" name="Supla::Control::ValveBase">
-<area shape="rect" id="Node000001" title="ValveBase class is used to handle SUPLA_CHANNEL_TYPE_VALVE_OPENCLOSE and SUPLA_CHANNEL_TYPE_VALVE_PER..." alt="" coords="924,222,1095,248"/>
-<area shape="rect" id="Node000002" href="$classSupla_1_1ChannelElement.html" title=" " alt="" coords="674,173,828,198"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="838,199,939,219,938,224,837,204"/>
-<area shape="rect" id="Node000003" href="$classSupla_1_1ElementWithChannelActions.html" title=" " alt="" coords="387,118,567,159"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="583,154,674,170,673,175,582,159"/>
-<area shape="rect" id="Node000004" href="$classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice." alt="" coords="38,59,145,85"/>
-<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="161,68,257,72,311,78,363,88,401,100,436,115,434,120,400,105,362,93,310,84,257,77,160,73"/>
-<area shape="poly" id="edge4_Node000004_Node000004" title=" " alt="" coords="56,42,68,35,91,33,113,35,126,41,130,51,124,60,119,57,124,50,122,45,112,40,92,38,70,40,59,46"/>
-<area shape="rect" id="Node000005" href="$classSupla_1_1LocalAction.html" title=" " alt="" coords="27,181,156,206"/>
-<area shape="poly" id="edge5_Node000003_Node000005" title=" " alt="" coords="171,180,386,149,387,154,172,185"/>
-<area shape="rect" id="Node000007" href="$classSupla_1_1Channel.html" title=" " alt="" coords="423,237,530,262"/>
-<area shape="poly" id="edge8_Node000007_Node000005" title=" " alt="" coords="172,202,423,239,422,244,171,208"/>
-<area shape="rect" id="Node000006" href="$structSupla_1_1ConfigTypesBitmap.html" title=" " alt="" coords="5,125,178,150"/>
-<area shape="poly" id="edge6_Node000003_Node000006" title=" " alt="" coords="193,135,386,136,386,141,193,141"/>
-<area shape="poly" id="edge7_Node000002_Node000007" title=" " alt="" coords="545,231,692,196,694,202,546,236"/>
-<area shape="poly" id="edge9_Node000007_Node000007" title=" " alt="" coords="451,219,460,213,477,210,493,212,503,219,505,228,501,237,496,235,500,228,498,222,491,217,477,215,462,218,454,224"/>
-<area shape="rect" id="Node000008" href="$structTActionTriggerProperties.html" title=" " alt="" coords="9,237,174,262"/>
-<area shape="poly" id="edge10_Node000007_Node000008" title=" " alt="" coords="189,247,423,247,423,252,189,252"/>
-<area shape="rect" id="Node000009" href="$structTHVACValue.html" title=" " alt="" coords="42,286,141,312"/>
-<area shape="poly" id="edge11_Node000007_Node000009" title=" " alt="" coords="156,291,362,267,422,257,423,262,363,272,157,296"/>
-<area shape="rect" id="Node000010" href="$classSupla_1_1ActionHandler.html" title=" " alt="" coords="680,222,822,248"/>
-<area shape="poly" id="edge12_Node000001_Node000010" title=" " alt="" coords="838,232,924,232,924,238,838,238"/>
-<area shape="rect" id="Node000011" href="$structSupla_1_1Control_1_1ValveConfig.html" title=" " alt="" coords="663,271,839,297"/>
-<area shape="poly" id="edge13_Node000001_Node000011" title=" " alt="" coords="837,265,938,246,939,251,838,270"/>
+<area shape="rect" id="Node000001" title="ValveBase class is used to handle SUPLA_CHANNEL_TYPE_VALVE_OPENCLOSE and SUPLA_CHANNEL_TYPE_VALVE_PER..." alt="" coords="1008,200,1179,226"/>
+<area shape="rect" id="Node000002" href="$classSupla_1_1ChannelElement.html" title=" " alt="" coords="738,151,893,176"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="908,177,1018,197,1017,202,907,182"/>
+<area shape="rect" id="Node000003" href="$classSupla_1_1ElementWithChannelActions.html" title=" " alt="" coords="399,164,579,205"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="594,175,738,166,739,171,595,181"/>
+<area shape="rect" id="Node000004" href="$classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice." alt="" coords="38,208,145,234"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="161,212,398,190,399,196,161,217"/>
+<area shape="poly" id="edge4_Node000004_Node000004" title=" " alt="" coords="56,190,68,184,91,181,113,184,126,190,130,199,124,209,119,206,124,199,122,193,112,189,92,187,70,189,59,195"/>
+<area shape="rect" id="Node000005" href="$classSupla_1_1LocalAction.html" title=" " alt="" coords="27,104,156,130"/>
+<area shape="poly" id="edge5_Node000003_Node000005" title=" " alt="" coords="172,128,399,167,398,172,171,133"/>
+<area shape="rect" id="Node000007" href="$classSupla_1_1Channel.html" title=" " alt="" coords="435,79,542,104"/>
+<area shape="poly" id="edge8_Node000007_Node000005" title=" " alt="" coords="172,109,435,92,435,98,172,114"/>
+<area shape="rect" id="Node000006" href="$structSupla_1_1ConfigTypesBitmap.html" title=" " alt="" coords="5,257,178,283"/>
+<area shape="poly" id="edge6_Node000003_Node000006" title=" " alt="" coords="193,281,277,279,321,272,361,258,373,248,385,235,439,203,441,208,388,239,377,252,364,263,322,277,278,284,193,286"/>
+<area shape="poly" id="edge7_Node000002_Node000007" title=" " alt="" coords="558,104,754,147,753,153,557,109"/>
+<area shape="poly" id="edge9_Node000007_Node000007" title=" " alt="" coords="459,61,469,55,489,52,507,54,518,60,522,70,516,80,512,77,516,69,514,64,505,59,489,57,471,60,462,66"/>
+<area shape="rect" id="Node000008" href="$structTActionTriggerProperties.html" title=" " alt="" coords="9,5,174,31"/>
+<area shape="poly" id="edge10_Node000007_Node000008" title=" " alt="" coords="190,25,274,36,363,52,449,76,448,81,362,57,274,41,189,30"/>
+<area shape="rect" id="Node000009" href="$structTHVACValue.html" title=" " alt="" coords="42,55,141,80"/>
+<area shape="poly" id="edge11_Node000007_Node000009" title=" " alt="" coords="157,69,435,86,435,91,157,74"/>
+<area shape="rect" id="Node000010" href="$classSupla_1_1ActionHandler.html" title=" " alt="" coords="744,200,887,226"/>
+<area shape="poly" id="edge12_Node000001_Node000010" title=" " alt="" coords="902,210,1008,210,1008,216,902,216"/>
+<area shape="rect" id="Node000011" href="$structSupla_1_1Control_1_1ValveConfiguration.html" title=" " alt="" coords="708,249,923,275"/>
+<area shape="poly" id="edge13_Node000001_Node000011" title=" " alt="" coords="911,243,984,231,1021,224,1022,229,985,236,912,249"/>
+<area shape="rect" id="Node000012" href="$structSupla_1_1StoredChannelReference.html" title=" " alt="" coords="387,249,591,275"/>
+<area shape="poly" id="edge14_Node000011_Node000012" title=" " alt="" coords="606,260,708,260,708,265,606,265"/>
 </map>

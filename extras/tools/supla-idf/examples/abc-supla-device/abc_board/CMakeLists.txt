@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.16)
+
+if(NOT SUPLA_TOOLS_PATH)
+    if(DEFINED ENV{SUPLA_TOOLS_PATH})
+        set(SUPLA_TOOLS_PATH "$ENV{SUPLA_TOOLS_PATH}")
+    elseif(DEFINED ENV{SUPLA_DEVICE_PATH})
+        set(SUPLA_TOOLS_PATH "$ENV{SUPLA_DEVICE_PATH}/extras/tools/supla-idf")
+    else()
+        message(FATAL_ERROR "Set SUPLA_TOOLS_PATH to the supla-idf toolkit directory")
+    endif()
+endif()
+include("${SUPLA_TOOLS_PATH}/cmake/native_debug.cmake")
+
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(abc_board)

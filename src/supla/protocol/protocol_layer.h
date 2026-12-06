@@ -14,6 +14,8 @@ class SuplaDeviceClass;
 
 namespace Supla {
 
+class Channel;
+
 namespace Device {
 class RemoteResourceManager;
 class RemoteChannelManager;
@@ -107,6 +109,7 @@ class ProtocolLayer : public Device::RemoteAccessPort {
       _supla_int_t channelFunction, void *channelConfig, int size,
       uint8_t configType = SUPLA_CONFIG_TYPE_DEFAULT);
   virtual void notifyConfigChange(int channelNumber);
+  virtual void notifyChannelFunctionChange(const Supla::Channel &) {}
 
   virtual bool setDeviceConfig(TSDS_SetDeviceConfig *deviceConfig);
   virtual bool setInitialCaption(uint8_t channelNumber, const char *caption);

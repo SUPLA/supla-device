@@ -125,6 +125,7 @@ class Mqtt : public ProtocolLayer {
   bool isUpdatePending() override;
   bool isRegisteredAndReady() override;
   void notifyConfigChange(int channelNumber) override;
+  void notifyChannelFunctionChange(const Supla::Channel &channel) override;
 
   void sendActionTrigger(uint8_t channelNumber, uint32_t actionId) override;
   void sendChannelValueChanged(uint8_t channelNumber, int8_t *value,
@@ -137,18 +138,6 @@ class Mqtt : public ProtocolLayer {
                            const char *payload,
                            Supla::Element *element,
                            Supla::Channel *channel);
-  void processRGBWRequest(const char *topic,
-                          const char *payload,
-                          Supla::Element *element,
-                          int channelNumber);
-  void processRGBRequest(const char *topic,
-                         const char *payload,
-                         Supla::Element *element,
-                         int channelNumber);
-  void processDimmerRequest(const char *topic,
-                            const char *payload,
-                            Supla::Element *element,
-                            int channelNumber);
   void processRollerShutterRequest(const char *topic,
                                    const char *payload,
                                    Supla::Element *element,
@@ -183,8 +172,6 @@ class Mqtt : public ProtocolLayer {
   void publishHADiscoveryHumidity(Supla::Element *);
   void publishHADiscoveryActionTrigger(Supla::Element *);
   void publishHADiscoveryEM(Supla::Element *);
-  void publishHADiscoveryRGB(Supla::Element *);
-  void publishHADiscoveryDimmer(Supla::Element *);
   void publishHADiscoveryBinarySensor(Supla::Element *);
   void publishHADiscoveryRollerShutter(Supla::Element *);
 
@@ -211,12 +198,14 @@ class Mqtt : public ProtocolLayer {
   const char *getBinarySensorChannelName(int channelFunction) const;
 
   bool isPayloadOn(const char *);
+  static bool parsePercentage(const char *payload, int *percentage);
   bool isOpenClosedBinarySensorFunction(int channelFunction) const;
 
   MqttChannelHandler *findChannelHandler(int channelType) const;
 
   friend class HvacMqttHandler;
   friend class ImpulseCounterMqttHandler;
+  friend class LightingMqttHandler;
 
   char server[SUPLA_SERVER_NAME_MAXSIZE] = {};
   int32_t port = -1;

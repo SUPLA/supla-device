@@ -475,7 +475,8 @@ void Supla::Protocol::ArduinoMqtt::handlePublish() {
   }
 
   if (pos > rxLength || topicLen >= MAX_TOPIC_LEN ||
-      rxLength - pos >= MQTT_MAX_PAYLOAD_LEN || rxLength > RX_BUFFER_SIZE) {
+      rxLength - pos >= MQTT_MAX_PAYLOAD_LEN || rxLength > RX_BUFFER_SIZE ||
+      memchr(rxBuffer + pos, '\0', rxLength - pos) != nullptr) {
     SUPLA_LOG_WARNING("MQTT: ignoring invalid or oversized message");
   } else {
     uint32_t payloadLen = rxLength - pos;

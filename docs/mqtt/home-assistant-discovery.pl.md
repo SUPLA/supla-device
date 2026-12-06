@@ -718,9 +718,9 @@ Funkcja kanału: `SUPLA_CHANNELFNC_DIMMER`
 - Typ payloadu: `json`
 - QoS: `0`
 - Retain: `true`
-- Dostępność: Funkcje przekaźników światła.
+- Dostępność: Funkcja DIMMER na kanale ściemniacza typu legacy.
 
-Konfiguracja MQTT Discovery Home Assistanta dla kanału przekaźnika światła.
+Konfiguracja MQTT Discovery Home Assistanta dla ściemniacza.
 
 Przykład:
 
@@ -777,9 +777,9 @@ Funkcja kanału: `SUPLA_CHANNELFNC_RGBLIGHTING`
 - Typ payloadu: `json`
 - QoS: `0`
 - Retain: `true`
-- Dostępność: Funkcje przekaźników światła.
+- Dostępność: Funkcja RGBLIGHTING na kanale RGB typu legacy.
 
-Konfiguracja MQTT Discovery Home Assistanta dla kanału przekaźnika światła.
+Konfiguracja MQTT Discovery Home Assistanta dla światła RGB.
 
 Przykład:
 
@@ -828,7 +828,7 @@ Przykład:
 
 Typ kanału: `SUPLA_CHANNELTYPE_DIMMERANDRGBLED`
 
-Funkcja kanału: `SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING`
+Funkcje kanału: `SUPLA_CHANNELFNC_DIMMER`, `SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING`, `SUPLA_CHANNELFNC_DIMMER_CCT`, `SUPLA_CHANNELFNC_DIMMER_CCT_AND_RGB`, `SUPLA_CHANNELFNC_RGBLIGHTING`
 
 ### Publikowane topiki
 
@@ -838,11 +838,102 @@ Funkcja kanału: `SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING`
 - Typ payloadu: `json`
 - QoS: `0`
 - Retain: `true`
-- Dostępność: Funkcje przekaźników światła.
+- Dostępność: Aktywne funkcje na konfigurowalnych kanałach oświetlenia.
 
-Konfiguracja MQTT Discovery Home Assistanta dla kanału przekaźnika światła.
+Aktywna funkcja kanału określa, czy discovery udostępnia encję Dimmer, CCT czy RGB. Funkcje łączone udostępniają dwie niezależne encje. Dla funkcji NONE lista encji jest pusta. Część biała zachowuje sub-ID 0, a RGB sub-ID 1.
+
+Discovery CCT przelicza skalę SUPLA na kelwiny. Definicje kompilacji SDK `SUPLA_MQTT_CCT_MIN_KELVIN` i `SUPLA_MQTT_CCT_MAX_KELVIN` pozwalają zmienić domyślny zakres 2700–6500 K.
 
 Przykład 1:
+
+```json
+{
+  "avty": [
+    {
+      "t": "prefix/supla/devices/my-device-0405ab/state/connected",
+      "pl_avail": "true",
+      "pl_not_avail": "false"
+    },
+    {
+      "t": "prefix/supla/devices/my-device-0405ab/channels/0/state/available",
+      "pl_avail": "true",
+      "pl_not_avail": "false"
+    }
+  ],
+  "avty_mode": "all",
+  "~": "prefix/supla/devices/my-device-0405ab/channels/0",
+  "dev": {
+    "ids": "my-device-0405ab",
+    "mf": "Unknown",
+    "name": "My Device",
+    "sw": ""
+  },
+  "name": "CCT",
+  "uniq_id": "supla_000000000000_0_0",
+  "qos": 0,
+  "ret": false,
+  "opt": false,
+  "stat_t": "~/state/dimmer/on",
+  "cmd_t": "~/execute_action/dimmer",
+  "pl_on": "TURN_ON",
+  "pl_off": "TURN_OFF",
+  "stat_val_tpl": "{% if value == \"true\" %}TURN_ON{% else %}TURN_OFF{% endif %}",
+  "on_cmd_type": "last",
+  "bri_cmd_t": "~/set/brightness",
+  "bri_scl": 100,
+  "bri_stat_t": "~/state/brightness",
+  "color_temp_kelvin": true,
+  "min_kelvin": 2700,
+  "max_kelvin": 6500,
+  "color_temp_state_topic": "~/state/white_temperature",
+  "color_temp_command_topic": "~/set/white_temperature",
+  "color_temp_value_template": "{{ (2700 + (value | int) * 3800 / 100) | round(0) | int if value != '' else '' }}",
+  "color_temp_command_template": "{{ [0, [100, (((value | int) - 2700) * 100 / 3800) | round(0) | int] | min] | max }}"
+}
+```
+
+Przykład 2:
+
+```json
+{
+  "avty": [
+    {
+      "t": "prefix/supla/devices/my-device-0405ab/state/connected",
+      "pl_avail": "true",
+      "pl_not_avail": "false"
+    },
+    {
+      "t": "prefix/supla/devices/my-device-0405ab/channels/0/state/available",
+      "pl_avail": "true",
+      "pl_not_avail": "false"
+    }
+  ],
+  "avty_mode": "all",
+  "~": "prefix/supla/devices/my-device-0405ab/channels/0",
+  "dev": {
+    "ids": "my-device-0405ab",
+    "mf": "Unknown",
+    "name": "My Device",
+    "sw": ""
+  },
+  "name": "Dimmer",
+  "uniq_id": "supla_000000000000_0_0",
+  "qos": 0,
+  "ret": false,
+  "opt": false,
+  "stat_t": "~/state/dimmer/on",
+  "cmd_t": "~/execute_action/dimmer",
+  "pl_on": "TURN_ON",
+  "pl_off": "TURN_OFF",
+  "stat_val_tpl": "{% if value == \"true\" %}TURN_ON{% else %}TURN_OFF{% endif %}",
+  "on_cmd_type": "last",
+  "bri_cmd_t": "~/set/brightness",
+  "bri_scl": 100,
+  "bri_stat_t": "~/state/brightness"
+}
+```
+
+Przykład 3:
 
 ```json
 {
@@ -883,7 +974,50 @@ Przykład 1:
 }
 ```
 
-Przykład 2:
+Przykład 4:
+
+```json
+{
+  "avty": [
+    {
+      "t": "prefix/supla/devices/my-device-0405ab/state/connected",
+      "pl_avail": "true",
+      "pl_not_avail": "false"
+    },
+    {
+      "t": "prefix/supla/devices/my-device-0405ab/channels/0/state/available",
+      "pl_avail": "true",
+      "pl_not_avail": "false"
+    }
+  ],
+  "avty_mode": "all",
+  "~": "prefix/supla/devices/my-device-0405ab/channels/0",
+  "dev": {
+    "ids": "my-device-0405ab",
+    "mf": "Unknown",
+    "name": "My Device",
+    "sw": ""
+  },
+  "name": "RGB Lighting",
+  "uniq_id": "supla_000000000000_0_1",
+  "qos": 0,
+  "ret": false,
+  "opt": false,
+  "stat_t": "~/state/rgb/on",
+  "cmd_t": "~/execute_action/rgb",
+  "pl_on": "TURN_ON",
+  "pl_off": "TURN_OFF",
+  "stat_val_tpl": "{% if value == \"true\" %}TURN_ON{% else %}TURN_OFF{% endif %}",
+  "on_cmd_type": "last",
+  "bri_cmd_t": "~/set/color_brightness",
+  "bri_scl": 100,
+  "bri_stat_t": "~/state/color_brightness",
+  "rgb_stat_t": "~/state/color",
+  "rgb_cmd_t": "~/set/color"
+}
+```
+
+Przykład 5:
 
 ```json
 {

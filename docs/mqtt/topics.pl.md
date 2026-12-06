@@ -451,7 +451,7 @@ Przykład: `true`
 
 Typ kanału: `SUPLA_CHANNELTYPE_DIMMERANDRGBLED`
 
-Funkcja kanału: `SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING`
+Funkcje kanału: `SUPLA_CHANNELFNC_DIMMER`, `SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING`, `SUPLA_CHANNELFNC_DIMMER_CCT`, `SUPLA_CHANNELFNC_DIMMER_CCT_AND_RGB`, `SUPLA_CHANNELFNC_RGBLIGHTING`
 
 ### Subskrybowane topiki
 
@@ -462,9 +462,9 @@ Funkcja kanału: `SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING`
 - Dozwolone wartości: `turn_on`, `turn_off`, `toggle`
 - QoS: `0`
 - Retain: `false`
-- Dostępność: Połączone kanały ściemniacza i RGB.
+- Dostępność: Aktywna część biała konfigurowalnych kanałów oświetlenia.
 
-Steruje częścią ściemniacza w połączonym kanale ściemniacza i RGB.
+Steruje częścią białą niezależnie od RGB.
 
 Przykład: `turn_on`
 
@@ -475,9 +475,9 @@ Przykład: `turn_on`
 - Dozwolone wartości: `turn_on`, `turn_off`, `toggle`
 - QoS: `0`
 - Retain: `false`
-- Dostępność: Połączone kanały ściemniacza i RGB.
+- Dostępność: Aktywna część RGB konfigurowalnych kanałów oświetlenia.
 
-Steruje częścią RGB w połączonym kanale ściemniacza i RGB.
+Steruje częścią RGB niezależnie od bieli.
 
 Przykład: `turn_off`
 
@@ -520,6 +520,19 @@ Ustawia jasność koloru RGB bez zmiany koloru.
 
 Przykład: `44`
 
+#### Ustaw temperaturę barwową bieli
+
+- Topik: `{prefix}/channels/{channel}/set/white_temperature`
+- Typ payloadu: `integer`
+- Zakres: `0..100`
+- QoS: `0`
+- Retain: `false`
+- Dostępność: Funkcje DIMMER_CCT i DIMMER_CCT_AND_RGB.
+
+Ustawia temperaturę barwową bieli w skali SUPLA. 0 oznacza biel ciepłą, a 100 zimną. Polecenie zachowuje stan włączenia, jasność i wartości RGB.
+
+Przykład: `0`
+
 ### Publikowane topiki
 
 #### Stan jasności
@@ -533,7 +546,7 @@ Przykład: `44`
 
 Bieżąca jasność ściemniacza.
 
-Przykład: `8`
+Przykłady: `30`, `8`
 
 #### Kolor RGB
 
@@ -545,7 +558,7 @@ Przykład: `8`
 
 Bieżący kolor RGB jako rozdzielone przecinkami wartości czerwonej, zielonej i niebieskiej.
 
-Przykład: `5,6,7`
+Przykłady: `5,6,7`, `9,8,7`
 
 #### Jasność koloru
 
@@ -559,7 +572,7 @@ Przykład: `5,6,7`
 
 Bieżąca jasność koloru RGB.
 
-Przykład: `11`
+Przykłady: `11`, `42`
 
 #### Stan włączenia ściemniacza
 
@@ -568,9 +581,9 @@ Przykład: `11`
 - Dozwolone wartości: `true`, `false`
 - QoS: `0`
 - Retain: `true`
-- Dostępność: Połączone kanały ściemniacza i RGB.
+- Dostępność: Aktywna część biała konfigurowalnych kanałów oświetlenia.
 
-Bieżący stan włączenia części ściemniacza.
+Bieżący stan włączenia części białej.
 
 Przykład: `true`
 
@@ -581,11 +594,24 @@ Przykład: `true`
 - Dozwolone wartości: `true`, `false`
 - QoS: `0`
 - Retain: `true`
-- Dostępność: Połączone kanały ściemniacza i RGB.
+- Dostępność: Aktywna część RGB konfigurowalnych kanałów oświetlenia.
 
 Bieżący stan włączenia części RGB.
 
 Przykład: `true`
+
+#### Temperatura barwowa bieli
+
+- Topik: `{prefix}/channels/{channel}/state/white_temperature`
+- Typ payloadu: `integer`
+- Zakres: `0..100`
+- QoS: `0`
+- Retain: `true`
+- Dostępność: Funkcje DIMMER_CCT i DIMMER_CCT_AND_RGB.
+
+Bieżąca temperatura barwowa bieli w skali SUPLA, od ciepłej (0) do zimnej (100).
+
+Przykład: `25`
 
 ## Termometr
 

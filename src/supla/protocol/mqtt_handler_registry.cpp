@@ -18,9 +18,12 @@ bool MqttHandlerRegistry::registerHandler(MqttChannelHandler *handler) {
     return false;
   }
 
+  const int channelType = handler->mqttHandledChannelType();
   for (size_t i = 0; i < handlerCount; i++) {
-    if (handlers[i] == handler || handlers[i]->mqttHandledChannelType() ==
-                                      handler->mqttHandledChannelType()) {
+    const auto registered = handlers[i];
+    if (registered == handler ||
+        registered->mqttHandlesChannelType(channelType) ||
+        handler->mqttHandlesChannelType(registered->mqttHandledChannelType())) {
       return true;
     }
   }
@@ -35,7 +38,7 @@ bool MqttHandlerRegistry::registerHandler(MqttChannelHandler *handler) {
 
 MqttChannelHandler *MqttHandlerRegistry::findHandler(int channelType) const {
   for (size_t i = 0; i < handlerCount; i++) {
-    if (handlers[i]->mqttHandledChannelType() == channelType) {
+    if (handlers[i]->mqttHandlesChannelType(channelType)) {
       return handlers[i];
     }
   }

@@ -14,11 +14,13 @@ production call. Traffic outside such scopes is deliberately ignored.
 | Dimmer | `publishChannelState`, `subscribeChannel` | brightness and on; integer/boolean | brightness and execute action | light | yes |
 | RGB | `publishChannelState`, `subscribeChannel` | color brightness, color, on | color, color brightness, execute action | light | yes |
 | Dimmer + RGB | `publishChannelState`, `subscribeChannel` | dimmer/RGB on, brightness and color | separate execute actions, brightness and color | two light entities | yes |
+| CCT | `publishChannelState`, `subscribeChannel`, `processData` | white on, brightness and white temperature | dimmer action, brightness and white temperature | CCT light with kelvin conversion | yes |
+| RGB + CCT | `publishChannelState`, `subscribeChannel`, `processData` | independent white and RGB state with white temperature | separate actions, brightness, color and white temperature | independent CCT and RGB lights | yes |
 | HVAC | handler-backed `publishChannelState`, `subscribeChannel` | action, mode and generic or heat/cool setpoints, including off state | execute action and setpoints, including active `toggle` | heat, cool and heat-cool thermostat variants | yes (heat, cool, scheduled heat-cool, off; discovery) |
 | Binary sensor | `publishChannelState` | open/closed or ON/OFF depending on function | read-only | broad function matrix | yes (door open/closed and flood ON) |
 | Action trigger | no state publish, HA discovery tests | no regular state topic | no channel subscription | capabilities and trigger variants | no public traffic to capture |
 | Electricity meter | `publishExtendedChannelState` in `mqtt_publish_tests.cpp` | total forward/reverse and balanced energy, phase sequence and angles, all optional per-phase measurements | read-only | discovery parameter matrix | yes (global and full per-phase values) |
-| Cleanup / retained deletion | pair transition and unavailable-channel tests | empty retained state topics | — | empty retained discovery configs | yes (one mixed state/cleanup scenario) |
+| Cleanup / retained deletion | pair transitions, lighting function changes and reconnect, and unavailable channels | empty retained state topics | obsolete lighting subscriptions removed | empty retained discovery configs | yes (one mixed state/cleanup scenario) |
 | Prefix / topic utility | prefix and `MqttTopic` unit tests | construction only | construction only | — | not applicable |
 | Handler registry | registry lifecycle tests | no traffic | no traffic | — | not applicable |
 
@@ -35,6 +37,7 @@ This maintainer-facing table records payloads exercised by existing
 | `set/brightness` | `55`, `77` | `MqttChannelDispatchTests.processDataCoversControlTypes` |
 | `set/color` | `1,2,3`, `9,8,7` | `MqttChannelDispatchTests.processDataCoversControlTypes` |
 | `set/color_brightness` | `44`, `66` | `MqttChannelDispatchTests.processDataCoversControlTypes` |
+| `set/white_temperature` | `0`, `100`, out-of-range and malformed payloads | `MqttChannelDispatchTests.WhiteTemperatureDoesNotChangeOtherValues` |
 | `set/closing_percentage` | `10` | `MqttChannelDispatchTests.processDataCoversControlTypes` |
 | `set/tilt` | `20` | `MqttChannelDispatchTests.processDataCoversControlTypes` |
 | `set/temperature_setpoint` | `19.5` | `MqttChannelDispatchTests.processDataCoversControlTypes` |

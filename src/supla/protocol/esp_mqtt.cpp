@@ -6,6 +6,7 @@
 #ifdef SUPLA_ESP_MQTT_AVAILABLE
 
 #include <errno.h>
+#include <string.h>
 
 #include <SuplaDevice.h>
 #include <sdkconfig.h>
@@ -105,7 +106,9 @@ void mqttEventDataProcess(esp_mqtt_event_handle_t event) {
       event->data_len >= MQTT_MAX_PAYLOAD_LEN ||
       (event->data_len > 0 && event->data == nullptr) ||
       event->current_data_offset != 0 ||
-      event->total_data_len != event->data_len) {
+      event->total_data_len != event->data_len ||
+      (event->data_len > 0 &&
+       memchr(event->data, '\0', event->data_len) != nullptr)) {
     SUPLA_LOG_WARNING(
         "MQTT: ignoring invalid, oversized or fragmented message");
     return;

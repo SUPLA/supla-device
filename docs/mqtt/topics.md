@@ -452,7 +452,7 @@ Example: `true`
 
 Channel type: `SUPLA_CHANNELTYPE_DIMMERANDRGBLED`
 
-Channel function: `SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING`
+Channel functions: `SUPLA_CHANNELFNC_DIMMER`, `SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING`, `SUPLA_CHANNELFNC_DIMMER_CCT`, `SUPLA_CHANNELFNC_DIMMER_CCT_AND_RGB`, `SUPLA_CHANNELFNC_RGBLIGHTING`
 
 ### Subscribed topics
 
@@ -463,9 +463,9 @@ Channel function: `SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING`
 - Allowed values: `turn_on`, `turn_off`, `toggle`
 - QoS: `0`
 - Retain: `false`
-- Availability: Combined dimmer and RGB channels.
+- Availability: Active white component on configurable lighting channels.
 
-Controls the dimmer part of a combined dimmer and RGB channel.
+Controls the white component independently of RGB.
 
 Example: `turn_on`
 
@@ -476,9 +476,9 @@ Example: `turn_on`
 - Allowed values: `turn_on`, `turn_off`, `toggle`
 - QoS: `0`
 - Retain: `false`
-- Availability: Combined dimmer and RGB channels.
+- Availability: Active RGB component on configurable lighting channels.
 
-Controls the RGB part of a combined dimmer and RGB channel.
+Controls the RGB component independently of white.
 
 Example: `turn_off`
 
@@ -521,6 +521,19 @@ Sets RGB color brightness without changing the color.
 
 Example: `44`
 
+#### Set white color temperature
+
+- Topic: `{prefix}/channels/{channel}/set/white_temperature`
+- Payload type: `integer`
+- Range: `0..100`
+- QoS: `0`
+- Retain: `false`
+- Availability: DIMMER_CCT and DIMMER_CCT_AND_RGB functions.
+
+Sets white color temperature on the SUPLA scale. 0 is warm and 100 is cool. The command preserves on/off state, brightness, and RGB values.
+
+Example: `0`
+
 ### Published topics
 
 #### Brightness state
@@ -534,7 +547,7 @@ Example: `44`
 
 Current dimmer brightness.
 
-Example: `8`
+Examples: `30`, `8`
 
 #### RGB color
 
@@ -546,7 +559,7 @@ Example: `8`
 
 Current RGB color as comma-separated red, green, and blue values.
 
-Example: `5,6,7`
+Examples: `5,6,7`, `9,8,7`
 
 #### Color brightness
 
@@ -560,7 +573,7 @@ Example: `5,6,7`
 
 Current RGB color brightness.
 
-Example: `11`
+Examples: `11`, `42`
 
 #### Dimmer on state
 
@@ -569,9 +582,9 @@ Example: `11`
 - Allowed values: `true`, `false`
 - QoS: `0`
 - Retain: `true`
-- Availability: Combined dimmer and RGB channels.
+- Availability: Active white component on configurable lighting channels.
 
-Current on/off state of the dimmer part.
+Current on/off state of the white component.
 
 Example: `true`
 
@@ -582,11 +595,24 @@ Example: `true`
 - Allowed values: `true`, `false`
 - QoS: `0`
 - Retain: `true`
-- Availability: Combined dimmer and RGB channels.
+- Availability: Active RGB component on configurable lighting channels.
 
-Current on/off state of the RGB part.
+Current on/off state of the RGB component.
 
 Example: `true`
+
+#### White color temperature
+
+- Topic: `{prefix}/channels/{channel}/state/white_temperature`
+- Payload type: `integer`
+- Range: `0..100`
+- QoS: `0`
+- Retain: `true`
+- Availability: DIMMER_CCT and DIMMER_CCT_AND_RGB functions.
+
+Current white color temperature on the SUPLA scale, from warm (0) to cool (100).
+
+Example: `25`
 
 ## Thermometer
 

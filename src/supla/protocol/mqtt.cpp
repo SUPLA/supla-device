@@ -28,6 +28,7 @@ namespace Supla {
 namespace Protocol {
 
 void RegisterImpulseCounterMqttIfLinked() __attribute__((weak));
+void RegisterLightingMqttIfLinked() __attribute__((weak));
 
 }  // namespace Protocol
 }  // namespace Supla
@@ -56,7 +57,9 @@ bool isTiltFunction(uint32_t function) {
          function == SUPLA_CHANNELFNC_VERTICAL_BLIND;
 }
 
-bool parsePercentage(const char *payload, int *percentage) {
+}  // namespace
+
+bool Mqtt::parsePercentage(const char *payload, int *percentage) {
   if (payload == nullptr || percentage == nullptr || payload[0] == 0) {
     return false;
   }
@@ -73,7 +76,6 @@ bool parsePercentage(const char *payload, int *percentage) {
   *percentage = result;
   return true;
 }
-}  // namespace
 
 Supla::Protocol::Mqtt::Mqtt(SuplaDeviceClass *sdc)
     : Supla::Protocol::ProtocolLayer(sdc) {
@@ -244,6 +246,9 @@ void Supla::Protocol::Mqtt::onInit() {
 
   if (RegisterImpulseCounterMqttIfLinked) {
     RegisterImpulseCounterMqttIfLinked();
+  }
+  if (RegisterLightingMqttIfLinked) {
+    RegisterLightingMqttIfLinked();
   }
 
   auto cfg = Supla::Storage::ConfigInstance();
@@ -676,55 +681,6 @@ void Supla::Protocol::Mqtt::publishChannelState(int channel) {
       // Data for EM is published by publishExtendedChannelState method
       break;
     }
-    case SUPLA_CHANNELTYPE_DIMMER: {
-      // publish dimmer state
-      publishInt(
-          (topic / "brightness").c_str(), ch->getValueBrightness(), -1, 1);
-      publishBool((topic / "on").c_str(), ch->getValueBrightness() > 0, -1, 1);
-      break;
-    }
-    case SUPLA_CHANNELTYPE_RGBLEDCONTROLLER: {
-      // publish RGB LED state
-      publishInt((topic / "color_brightness").c_str(),
-                 ch->getValueColorBrightness(),
-                 -1,
-                 1);
-      publishBool(
-          (topic / "on").c_str(), ch->getValueColorBrightness() > 0, -1, 1);
-      publishColor((topic / "color").c_str(),
-                   ch->getValueRed(),
-                   ch->getValueGreen(),
-                   ch->getValueBlue(),
-                   -1,
-                   1);
-      break;
-    }
-
-    case SUPLA_CHANNELTYPE_DIMMERANDRGBLED: {
-      // publish dimmer and RGB LED state
-      publishInt(
-          (topic / "brightness").c_str(), ch->getValueBrightness(), -1, 1);
-      publishInt((topic / "color_brightness").c_str(),
-                 ch->getValueColorBrightness(),
-                 -1,
-                 1);
-      publishBool((topic / "rgb" / "on").c_str(),
-                  ch->getValueColorBrightness() > 0,
-                  -1,
-                  1);
-      publishBool((topic / "dimmer" / "on").c_str(),
-                  ch->getValueBrightness() > 0,
-                  -1,
-                  1);
-      publishColor((topic / "color").c_str(),
-                   ch->getValueRed(),
-                   ch->getValueGreen(),
-                   ch->getValueBlue(),
-                   -1,
-                   1);
-      break;
-    }
-
     case SUPLA_CHANNELTYPE_HVAC: {
       auto handler = findChannelHandler(SUPLA_CHANNELTYPE_HVAC);
       if (handler != nullptr) {
@@ -756,6 +712,10 @@ void Supla::Protocol::Mqtt::publishChannelState(int channel) {
     }
 
     default:
+      if (auto handler = findChannelHandler(ch->getChannelType())) {
+        handler->mqttPublishChannelState(this, element);
+        break;
+      }
       SUPLA_LOG_WARNING(
           "Mqtt: publish channel state: channel type %d not supported",
           ch->getChannelType());
@@ -1047,25 +1007,6 @@ void Supla::Protocol::Mqtt::subscribeChannel(int channel) {
       subscribe((topic / "execute_action").c_str());
       break;
     }
-    case SUPLA_CHANNELTYPE_DIMMER: {
-      subscribe((topic / "execute_action").c_str());
-      subscribe((topic / "set" / "brightness").c_str());
-      break;
-    }
-    case SUPLA_CHANNELTYPE_RGBLEDCONTROLLER: {
-      subscribe((topic / "execute_action").c_str());
-      subscribe((topic / "set" / "color_brightness").c_str());
-      subscribe((topic / "set" / "color").c_str());
-      break;
-    }
-    case SUPLA_CHANNELTYPE_DIMMERANDRGBLED: {
-      subscribe((topic / "execute_action" / "rgb").c_str());
-      subscribe((topic / "execute_action" / "dimmer").c_str());
-      subscribe((topic / "set" / "brightness").c_str());
-      subscribe((topic / "set" / "color_brightness").c_str());
-      subscribe((topic / "set" / "color").c_str());
-      break;
-    }
     case SUPLA_CHANNELTYPE_HVAC: {
       auto handler = findChannelHandler(SUPLA_CHANNELTYPE_HVAC);
       if (handler != nullptr) {
@@ -1084,6 +1025,10 @@ void Supla::Protocol::Mqtt::subscribeChannel(int channel) {
     }
 
     default:
+      if (auto handler = findChannelHandler(ch->getChannelType())) {
+        handler->mqttSubscribeChannel(this, element);
+        break;
+      }
       SUPLA_LOG_WARNING("Mqtt: subscribe: channel type %d not supported",
                         ch->getChannelType());
       break;
@@ -1117,25 +1062,6 @@ void Supla::Protocol::Mqtt::unsubscribeChannel(int channel) {
       unsubscribe((topic / "execute_action").c_str());
       break;
     }
-    case SUPLA_CHANNELTYPE_DIMMER: {
-      unsubscribe((topic / "execute_action").c_str());
-      unsubscribe((topic / "set" / "brightness").c_str());
-      break;
-    }
-    case SUPLA_CHANNELTYPE_RGBLEDCONTROLLER: {
-      unsubscribe((topic / "execute_action").c_str());
-      unsubscribe((topic / "set" / "color_brightness").c_str());
-      unsubscribe((topic / "set" / "color").c_str());
-      break;
-    }
-    case SUPLA_CHANNELTYPE_DIMMERANDRGBLED: {
-      unsubscribe((topic / "execute_action" / "rgb").c_str());
-      unsubscribe((topic / "execute_action" / "dimmer").c_str());
-      unsubscribe((topic / "set" / "brightness").c_str());
-      unsubscribe((topic / "set" / "color_brightness").c_str());
-      unsubscribe((topic / "set" / "color").c_str());
-      break;
-    }
     case SUPLA_CHANNELTYPE_HVAC: {
       auto handler = findChannelHandler(SUPLA_CHANNELTYPE_HVAC);
       if (handler != nullptr) {
@@ -1144,6 +1070,9 @@ void Supla::Protocol::Mqtt::unsubscribeChannel(int channel) {
       break;
     }
     default:
+      if (auto handler = findChannelHandler(ch->getChannelType())) {
+        handler->mqttUnsubscribeChannel(this, element);
+      }
       break;
   }
 }
@@ -1224,18 +1153,6 @@ bool Supla::Protocol::Mqtt::processData(const char *topic,
       }
       break;
     }
-    case SUPLA_CHANNELTYPE_DIMMER: {
-      processDimmerRequest(part, payload, element, channel);
-      break;
-    }
-    case SUPLA_CHANNELTYPE_RGBLEDCONTROLLER: {
-      processRGBRequest(part, payload, element, channel);
-      break;
-    }
-    case SUPLA_CHANNELTYPE_DIMMERANDRGBLED: {
-      processRGBWRequest(part, payload, element, channel);
-      break;
-    }
     case SUPLA_CHANNELTYPE_HVAC: {
       auto handler = findChannelHandler(SUPLA_CHANNELTYPE_HVAC);
       if (handler != nullptr) {
@@ -1247,6 +1164,9 @@ bool Supla::Protocol::Mqtt::processData(const char *topic,
 
     // Not supported
     default:
+      if (auto handler = findChannelHandler(ch->getChannelType())) {
+        return handler->mqttProcessData(this, part, payload, element);
+      }
       SUPLA_LOG_WARNING("Mqtt: processData: channel type %d not supported",
                         ch->getChannelType());
       break;
@@ -1330,19 +1250,6 @@ void Supla::Protocol::Mqtt::publishHADiscovery(int channel) {
       publishHADiscoveryEM(element);
       break;
     }
-    case SUPLA_CHANNELTYPE_DIMMER: {
-      publishHADiscoveryDimmer(element);
-      break;
-    }
-    case SUPLA_CHANNELTYPE_RGBLEDCONTROLLER: {
-      publishHADiscoveryRGB(element);
-      break;
-    }
-    case SUPLA_CHANNELTYPE_DIMMERANDRGBLED: {
-      publishHADiscoveryDimmer(element);
-      publishHADiscoveryRGB(element);
-      break;
-    }
     case SUPLA_CHANNELTYPE_HVAC: {
       auto handler = findChannelHandler(SUPLA_CHANNELTYPE_HVAC);
       if (handler != nullptr) {
@@ -1357,6 +1264,10 @@ void Supla::Protocol::Mqtt::publishHADiscovery(int channel) {
 
     // TODO(klew): add more channels here
     default:
+      if (auto handler = findChannelHandler(ch->getChannelType())) {
+        handler->mqttPublishHADiscovery(this, element);
+        break;
+      }
       SUPLA_LOG_WARNING(
           "Mqtt: publishHADiscovery: channel type %d not supported",
           ch->getChannelType());
@@ -1934,20 +1845,6 @@ void Supla::Protocol::Mqtt::clearHADiscoveryForChannel(
       }
       break;
     }
-    case SUPLA_CHANNELTYPE_DIMMER:
-    case SUPLA_CHANNELTYPE_RGBLEDCONTROLLER: {
-      auto topic = getHADiscoveryTopic("light", objectId);
-      publish(topic.c_str(), "", -1, 1, true);
-      break;
-    }
-    case SUPLA_CHANNELTYPE_DIMMERANDRGBLED: {
-      for (int subId = 0; subId < 2; subId++) {
-        generateObjectId(objectId, channel->getChannelNumber(), subId);
-        auto topic = getHADiscoveryTopic("light", objectId);
-        publish(topic.c_str(), "", -1, 1, true);
-      }
-      break;
-    }
     case SUPLA_CHANNELTYPE_HVAC: {
       auto topic = getHADiscoveryTopic("climate", objectId);
       publish(topic.c_str(), "", -1, 1, true);
@@ -1959,6 +1856,9 @@ void Supla::Protocol::Mqtt::clearHADiscoveryForChannel(
       break;
     }
     default:
+      if (auto handler = findChannelHandler(channel->getChannelType())) {
+        handler->mqttClearHADiscovery(this, channel);
+      }
       break;
   }
 }
@@ -2002,6 +1902,9 @@ void Supla::Protocol::Mqtt::clearStateForChannel(Supla::Channel *channel) {
       break;
     }
     default:
+      if (auto handler = findChannelHandler(channel->getChannelType())) {
+        handler->mqttClearChannelState(this, channel);
+      }
       break;
   }
 }
@@ -2848,174 +2751,6 @@ const char *Supla::Protocol::Mqtt::getDeviceClassStr(
   return "";
 }
 
-void Mqtt::publishHADiscoveryRGB(Supla::Element *element) {
-  if (element == nullptr) {
-    return;
-  }
-
-  auto ch = element->getChannel();
-  if (ch == nullptr) {
-    return;
-  }
-
-  char objectId[30] = {};
-  int subId = ch->getChannelType() == SUPLA_CHANNELTYPE_DIMMERANDRGBLED ? 1 : 0;
-  generateObjectId(objectId, element->getChannelNumber(), subId);
-
-  auto topic = getHADiscoveryTopic("light", objectId);
-
-  static const char cfg[] SUPLA_MQTT_PROGMEM =
-      "{"
-      "%s"
-      "\"~\":\"%s/channels/%i\","
-      "\"dev\":{"
-      "\"ids\":\"%s\","
-      "\"mf\":\"%s\","
-      "\"name\":\"%s\","
-      "\"sw\":\"%s\""
-      "},"
-      "\"name\":\"RGB Lighting\","
-      "\"uniq_id\":\"supla_%s\","
-      "\"qos\":0,"
-      "\"ret\":false,"
-      "\"opt\":false,"
-      "\"stat_t\":\"~/state%s/on\","
-      "\"cmd_t\":\"~/execute_action%s\","
-      "\"pl_on\":\"TURN_ON\","
-      "\"pl_off\":\"TURN_OFF\","
-      "\"stat_val_tpl\":\"{%% if value == \\\"true\\\" %%}TURN_ON{%% else "
-      "%%}TURN_OFF{%% endif %%}\","
-      "\"on_cmd_type\":\"last\","
-      "\"bri_cmd_t\":\"~/set/color_brightness\","
-      "\"bri_scl\":100,"
-      "\"bri_stat_t\":\"~/state/color_brightness\","
-      "\"rgb_stat_t\":\"~/state/color\","
-      "\"rgb_cmd_t\":\"~/set/color\""
-      "}";
-
-  size_t bufferSize = 0;
-  char *payload = {};
-
-  for (int i = 0; i < 2; i++) {
-    const int written =
-        SUPLA_MQTT_SNPRINTF(
-            payload,
-            bufferSize,
-            cfg,
-            getHAAvailability(ch),
-            prefix,
-            ch->getChannelNumber(),
-            hostname,
-            getManufacturer(Supla::RegisterDevice::getManufacturerId()),
-            Supla::RegisterDevice::getName(),
-            Supla::RegisterDevice::getSoftVer(),
-            objectId,
-            subId == 1 ? "/rgb" : "",
-            subId == 1 ? "/rgb" : "");
-
-    if (written < 0 ||
-        (i != 0 && static_cast<size_t>(written) >= bufferSize)) {
-      delete[] payload;
-      return;
-    }
-
-    if (i == 0) {
-      bufferSize = static_cast<size_t>(written) + 1;
-      payload = new char[bufferSize];
-      if (payload == nullptr) {
-        return;
-      }
-    }
-  }
-
-  publish(topic.c_str(), payload, -1, 1, true);
-
-  delete[] payload;
-}
-
-void Mqtt::publishHADiscoveryDimmer(Supla::Element *element) {
-  if (element == nullptr) {
-    return;
-  }
-
-  auto ch = element->getChannel();
-  if (ch == nullptr) {
-    return;
-  }
-
-  bool subchannels = ch->getChannelType() == SUPLA_CHANNELTYPE_DIMMERANDRGBLED;
-  char objectId[30] = {};
-  generateObjectId(objectId, element->getChannelNumber(), 0);
-
-  auto topic = getHADiscoveryTopic("light", objectId);
-
-  static const char cfg[] SUPLA_MQTT_PROGMEM =
-      "{"
-      "%s"
-      "\"~\":\"%s/channels/%i\","
-      "\"dev\":{"
-      "\"ids\":\"%s\","
-      "\"mf\":\"%s\","
-      "\"name\":\"%s\","
-      "\"sw\":\"%s\""
-      "},"
-      "\"name\":\"Dimmer\","
-      "\"uniq_id\":\"supla_%s\","
-      "\"qos\":0,"
-      "\"ret\":false,"
-      "\"opt\":false,"
-      "\"stat_t\":\"~/state%s/on\","
-      "\"cmd_t\":\"~/execute_action%s\","
-      "\"pl_on\":\"TURN_ON\","
-      "\"pl_off\":\"TURN_OFF\","
-      "\"stat_val_tpl\":\"{%% if value == \\\"true\\\" %%}TURN_ON{%% else "
-      "%%}TURN_OFF{%% endif %%}\","
-      "\"on_cmd_type\":\"last\","
-      "\"bri_cmd_t\":\"~/set/brightness\","
-      "\"bri_scl\":100,"
-      "\"bri_stat_t\":\"~/state/brightness\""
-      "}";
-
-  size_t bufferSize = 0;
-  char *payload = {};
-
-  for (int i = 0; i < 2; i++) {
-    const int written =
-        SUPLA_MQTT_SNPRINTF(
-            payload,
-            bufferSize,
-            cfg,
-            getHAAvailability(ch),
-            prefix,
-            ch->getChannelNumber(),
-            hostname,
-            getManufacturer(Supla::RegisterDevice::getManufacturerId()),
-            Supla::RegisterDevice::getName(),
-            Supla::RegisterDevice::getSoftVer(),
-            objectId,
-            subchannels ? "/dimmer" : "",
-            subchannels ? "/dimmer" : "");
-
-    if (written < 0 ||
-        (i != 0 && static_cast<size_t>(written) >= bufferSize)) {
-      delete[] payload;
-      return;
-    }
-
-    if (i == 0) {
-      bufferSize = static_cast<size_t>(written) + 1;
-      payload = new char[bufferSize];
-      if (payload == nullptr) {
-        return;
-      }
-    }
-  }
-
-  publish(topic.c_str(), payload, -1, 1, true);
-
-  delete[] payload;
-}
-
 void Mqtt::processRelayRequest(const char *part,
                                const char *payload,
                                Supla::Element *element,
@@ -3106,136 +2841,9 @@ void Mqtt::processRollerShutterRequest(const char *part,
   }
 }
 
-void Mqtt::processRGBWRequest(const char *part,
-                              const char *payload,
-                              Supla::Element *element,
-                              int channelNumber) {
-  TSD_SuplaChannelNewValue newValue = {};
-  newValue.ChannelNumber = channelNumber;
-  element->fillSuplaChannelNewValue(&newValue);
-
-  if (strcmp(part, "set/color_brightness") == 0) {
-    int brightness = stringToInt(payload);
-    if (brightness >= 0 && brightness <= 100) {
-      newValue.value[1] = brightness;
-      newValue.value[6] = RGBW_COMMAND_SET_COLOR_BRIGHTNESS_WITHOUT_TURN_ON;
-      element->handleNewValueFromServer(&newValue);
-    }
-  } else if (strcmp(part, "set/brightness") == 0) {
-    int brightness = stringToInt(payload);
-    if (brightness >= 0 && brightness <= 100) {
-      newValue.value[0] = brightness;
-      newValue.value[6] = RGBW_COMMAND_SET_BRIGHTNESS_WITHOUT_TURN_ON;
-      element->handleNewValueFromServer(&newValue);
-    }
-  } else if (strcmp(part, "execute_action/rgb") == 0) {
-    if (strncmpInsensitive(payload, "turn_on", 8) == 0) {
-      newValue.value[6] = RGBW_COMMAND_TURN_ON_RGB;
-    } else if (strncmpInsensitive(payload, "turn_off", 9) == 0) {
-      newValue.value[6] = RGBW_COMMAND_TURN_OFF_RGB;
-    } else if (strncmpInsensitive(payload, "toggle", 7) == 0) {
-      newValue.value[6] = RGBW_COMMAND_TOGGLE_RGB;
-    } else {
-      SUPLA_LOG_DEBUG("Mqtt: unsupported action %s", payload);
-      return;
-    }
-    element->handleNewValueFromServer(&newValue);
-  } else if (strcmp(part, "execute_action/dimmer") == 0) {
-    if (strncmpInsensitive(payload, "turn_on", 8) == 0) {
-      newValue.value[6] = RGBW_COMMAND_TURN_ON_DIMMER;
-    } else if (strncmpInsensitive(payload, "turn_off", 9) == 0) {
-      newValue.value[6] = RGBW_COMMAND_TURN_OFF_DIMMER;
-    } else if (strncmpInsensitive(payload, "toggle", 7) == 0) {
-      newValue.value[6] = RGBW_COMMAND_TOGGLE_DIMMER;
-    } else {
-      SUPLA_LOG_DEBUG("Mqtt: unsupported action %s", payload);
-      return;
-    }
-    element->handleNewValueFromServer(&newValue);
-  } else if (strcmp(part, "set/color") == 0) {
-    SUPLA_LOG_DEBUG("PAYLOAD %s", payload);
-    uint8_t red = 0;
-    uint8_t green = 0;
-    uint8_t blue = 0;
-    if (stringToColor(payload, &red, &green, &blue)) {
-      newValue.value[2] = blue;
-      newValue.value[3] = green;
-      newValue.value[4] = red;
-      newValue.value[6] = RGBW_COMMAND_SET_RGB_WITHOUT_TURN_ON;
-      element->handleNewValueFromServer(&newValue);
-    }
-  }
-}
-
-void Mqtt::processRGBRequest(const char *part,
-                             const char *payload,
-                             Supla::Element *element,
-                             int channelNumber) {
-  TSD_SuplaChannelNewValue newValue = {};
-  newValue.ChannelNumber = channelNumber;
-  element->fillSuplaChannelNewValue(&newValue);
-
-  if (strcmp(part, "set/color_brightness") == 0) {
-    int brightness = stringToInt(payload);
-    if (brightness >= 0 && brightness <= 100) {
-      newValue.value[1] = brightness;
-      newValue.value[6] = RGBW_COMMAND_SET_COLOR_BRIGHTNESS_WITHOUT_TURN_ON;
-      element->handleNewValueFromServer(&newValue);
-    }
-  } else if (strcmp(part, "execute_action") == 0) {
-    if (strncmpInsensitive(payload, "turn_on", 8) == 0) {
-      newValue.value[6] = RGBW_COMMAND_TURN_ON_RGB;
-    } else if (strncmpInsensitive(payload, "turn_off", 9) == 0) {
-      newValue.value[6] = RGBW_COMMAND_TURN_OFF_RGB;
-    } else if (strncmpInsensitive(payload, "toggle", 7) == 0) {
-      newValue.value[6] = RGBW_COMMAND_TOGGLE_RGB;
-    } else {
-      SUPLA_LOG_DEBUG("Mqtt: unsupported action %s", payload);
-      return;
-    }
-    element->handleNewValueFromServer(&newValue);
-  } else if (strcmp(part, "set/color") == 0) {
-    SUPLA_LOG_DEBUG("PAYLOAD %s", payload);
-    uint8_t red = 0;
-    uint8_t green = 0;
-    uint8_t blue = 0;
-    if (stringToColor(payload, &red, &green, &blue)) {
-      newValue.value[2] = blue;
-      newValue.value[3] = green;
-      newValue.value[4] = red;
-      newValue.value[6] = RGBW_COMMAND_SET_RGB_WITHOUT_TURN_ON;
-      element->handleNewValueFromServer(&newValue);
-    }
-  }
-}
-
-void Mqtt::processDimmerRequest(const char *part,
-                                const char *payload,
-                                Supla::Element *element,
-                                int channelNumber) {
-  TSD_SuplaChannelNewValue newValue = {};
-  newValue.ChannelNumber = channelNumber;
-  element->fillSuplaChannelNewValue(&newValue);
-
-  if (strcmp(part, "set/brightness") == 0) {
-    int brightness = stringToInt(payload);
-    if (brightness >= 0 && brightness <= 100) {
-      newValue.value[0] = brightness;
-      newValue.value[6] = RGBW_COMMAND_SET_BRIGHTNESS_WITHOUT_TURN_ON;
-      element->handleNewValueFromServer(&newValue);
-    }
-  } else if (strcmp(part, "execute_action") == 0) {
-    if (strncmpInsensitive(payload, "turn_on", 8) == 0) {
-      newValue.value[6] = RGBW_COMMAND_TURN_ON_DIMMER;
-    } else if (strncmpInsensitive(payload, "turn_off", 9) == 0) {
-      newValue.value[6] = RGBW_COMMAND_TURN_OFF_DIMMER;
-    } else if (strncmpInsensitive(payload, "toggle", 7) == 0) {
-      newValue.value[6] = RGBW_COMMAND_TOGGLE_DIMMER;
-    } else {
-      SUPLA_LOG_DEBUG("Mqtt: unsupported action %s", payload);
-      return;
-    }
-    element->handleNewValueFromServer(&newValue);
+void Mqtt::notifyChannelFunctionChange(const Supla::Channel &channel) {
+  if (prefix != nullptr && findChannelHandler(channel.getChannelType())) {
+    notifyConfigChange(channel.getChannelNumber());
   }
 }
 
@@ -3249,17 +2857,23 @@ void Mqtt::publishChannelSetup(int channelNumber) {
       static_cast<unsigned int>(channelNumber) >= channelsCount) {
     return;
   }
-  if (Supla::Element::getElementByChannelNumber(channelNumber) == nullptr) {
-    configChangedBit[channelNumber / 8] &= ~(1U << (channelNumber % 8));
-    return;
-  }
-  publishChannelAvailability(channelNumber, true);
-  publishHADiscovery(channelNumber);
   auto element = Supla::Element::getElementByChannelNumber(channelNumber);
   auto channel = element == nullptr
                      ? nullptr
                      : element->getChannelByChannelNumber(channelNumber);
-  if (channel != nullptr && channel->isStateOnlineAndNotAvailable()) {
+  if (channel == nullptr) {
+    configChangedBit[channelNumber / 8] &= ~(1U << (channelNumber % 8));
+    return;
+  }
+  publishChannelAvailability(channelNumber, true);
+  const bool unavailable = channel->isStateOnlineAndNotAvailable();
+  if (!unavailable) {
+    if (auto handler = findChannelHandler(channel->getChannelType())) {
+      handler->mqttReconcileChannel(this, channel);
+    }
+  }
+  publishHADiscovery(channelNumber);
+  if (unavailable) {
     unsubscribeChannel(channelNumber);
   } else {
     subscribeChannel(channelNumber);

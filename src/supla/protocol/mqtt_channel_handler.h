@@ -18,6 +18,9 @@ class MqttChannelHandler {
   virtual ~MqttChannelHandler() = default;
 
   virtual int mqttHandledChannelType() const = 0;
+  virtual bool mqttHandlesChannelType(int channelType) const {
+    return mqttHandledChannelType() == channelType;
+  }
 
   virtual void mqttPublishChannelState(Mqtt *mqtt, Supla::Element *element) = 0;
   virtual void mqttSubscribeChannel(Mqtt *mqtt, Supla::Element *element) = 0;
@@ -29,6 +32,7 @@ class MqttChannelHandler {
   virtual void mqttPublishHADiscovery(Mqtt *mqtt, Supla::Element *element) = 0;
   virtual void mqttClearChannelState(Mqtt *, Supla::Channel *) {}
   virtual void mqttClearHADiscovery(Mqtt *, Supla::Channel *) {}
+  virtual void mqttReconcileChannel(Mqtt *, Supla::Channel *) {}
 };
 
 }  // namespace Protocol

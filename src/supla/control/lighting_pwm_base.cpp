@@ -13,6 +13,7 @@
 #include <supla/control/button.h>
 #include <supla/log_wrapper.h>
 #include <supla/mutex.h>
+#include <supla/protocol/mqtt/lighting_mqtt.h>
 #include <supla/storage/config.h>
 #include <supla/storage/config_tags.h>
 
@@ -23,6 +24,20 @@
 
 #ifdef ARDUINO_ARCH_ESP32
 int esp32PwmChannelCounter = 0;
+#endif
+
+#ifndef ARDUINO_ARCH_AVR
+namespace Supla {
+namespace Protocol {
+
+// Mqtt references this weakly, so it only pulls in the handler when lighting
+// is already linked. All legacy RGBW, RGB and dimmer classes use this base.
+void RegisterLightingMqttIfLinked() {
+  RegisterLightingMqttHandler();
+}
+
+}  // namespace Protocol
+}  // namespace Supla
 #endif
 
 constexpr int SUPLA_MAX_OUTPUT_COUNT = 5;

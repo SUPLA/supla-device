@@ -9,18 +9,27 @@ CI should select exact commits for the producer, toolkit and SUPLA library.
 Use a pinned ESP-IDF checkout with its pinned toolchain or a build container
 pinned by digest. Install a pinned version of Espressif's
 [`esp-idf-sbom`](https://github.com/espressif/esp-idf-sbom) in that environment.
-Build the release candidate with:
+From the producer repository, build the release candidate with:
 
 ```sh
-"$TOOLS_DIR/bin/supla-idf" build abc_board --profile release --pinned-release \
-  --project-dir "$PROJECT_DIR"
+supla-idf build abc_board --profile release --pinned-release -j4
 ```
 
-Pinned builds require a board pin, a clean producer checkout and a clean,
-committed toolkit tree. With a bundled toolkit, the tools revision is the
-containing `supla-device` checkout's HEAD, and only the toolkit directory
+The build captures the producer's full HEAD SHA before looking for a manifest.
+It reads the manifest and its SDK pin, sources, sdkconfig layers, component
+lock, version and changelog from that commit. Staged, unstaged and untracked
+files may be present. The build logs the SHA and reports when it skips local
+changes. It records the SHA in build provenance and release evidence.
+Use `--project-dir` to select a producer checkout from another directory.
+With `--manifest` or `--manifest-dir`, the selected path must belong to the
+producer checkout and exist in the captured commit.
+
+Pinned builds require a committed producer manifest with a board pin and a
+clean, committed toolkit tree. With a bundled toolkit, the tools revision is
+the containing `supla-device` checkout's HEAD, and only the toolkit directory
 is checked for changes and exported for the tools snapshot.
-The producer checkout must track the manifest.
+`--dry-run` plans from disposable snapshots and leaves the build output
+directory untouched.
 
 The containing `supla-device` checkout supplies Git objects by default
 with a bundled toolkit. Use `SUPLA_DEVICE_PATH` or `--supla-device-dir`
@@ -167,6 +176,6 @@ application's dependency graph. Components found only in the separate
 bootloader build are outside that inventory.
 `skipped_packages` lists packages the scanner marked as skipped.
 
-The recorded producer commit identifies the build snapshot. Packaging reads
-producer files such as the CSV and README from the supplied checkout.
-See [package provenance](packaging.md#version-and-provenance).
+Pinned packaging uses the recorded manifest and producer files such as the
+partition CSV and README from the build snapshot. See
+[package provenance](packaging.md#version-and-provenance).

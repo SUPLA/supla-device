@@ -227,6 +227,7 @@ Inspect `package-info.json` for available checkout commits, dirty state,
 ESP-IDF version and dependency lock hash. Legacy outputs without
 `build-plan.json` carry null provenance.
 
-Pinned packaging reads the changelog and manifest-defined shared artifacts
-from the producer snapshot. Board-level files such as partitions and README
-come from the supplied producer checkout.
+Pinned builds that record their manifest path package the changelog, shared
+artifacts and board files such as the partition CSV and README from the
+producer snapshot. Older pinned build plans use the supplied checkout for
+board-level files.

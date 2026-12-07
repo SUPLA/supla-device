@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 import hashlib
 import json
@@ -9,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+from tempfile import TemporaryDirectory
 from typing import IO, Callable, Mapping
 
 from . import __version__
@@ -18,6 +20,7 @@ from .flash_contract import firmware_image_members
 from .manifest import Manifest, ManifestError, load_manifest
 from .ota_metadata import is_normal_ota_version, release_description, verify_ota_version
 from .paths import PathSafetyError, bundled_supla_device, existing_directory, validate_output_directory
+from .project import project_inputs, select_manifest
 from .sbom import SbomError, generate_spdx
 from .sdkconfig import SdkconfigError, resolve_plan
 from .sdkconfig_normalize import GeneratedLayer, normalize_plan, write_generated_layers
@@ -55,6 +58,8 @@ class BuildPlan:
     supla_device_commit: str | None = None
     debug_device_data: tuple[Path, str] | None = None
     certificate_bundle: bool = False
+    pinned_provenance: Mapping[str, Mapping[str, object]] | None = None
+    producer_checkout_dirty: bool = False
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -372,8 +377,7 @@ def plan_build(
     )
 
 
-def _prepare_output(plan: BuildPlan) -> None:
-    output = plan.output_dir
+def _prepare_output(output: Path) -> None:
     if output.exists() and not output.is_dir():
         raise BuildError(f"Output path is not a directory: {output}")
     marker = output / ".supla-tools-owner"
@@ -454,7 +458,17 @@ def _collect_provenance(plan: BuildPlan) -> dict[str, object]:
     if idf_command.is_absolute() and idf_command.name == "idf.py":
         idf_root = idf_command.parent.parent
     dependencies_lock = plan.board_dir / "dependencies.lock"
+    provenance = {
+        "idf": {
+            "expected_version": plan.idf_version_expected,
+            "directory": None if idf_root is None else str(idf_root),
+            "commit": git_checkout_info(idf_root)["commit"],
+        },
+    }
+    if plan.pinned_provenance is not None:
+        return {**plan.pinned_provenance, **provenance}
     return {
+        **provenance,
         "toolkit": {"version": plan.toolkit_version, **git_checkout_info(toolkit)},
         "producer": {
             "directory": str(plan.project_dir),
@@ -468,11 +482,6 @@ def _collect_provenance(plan: BuildPlan) -> dict[str, object]:
             },
         },
         "supla_device": {"directory": str(supla_device), **git_checkout_info(supla_device)},
-        "idf": {
-            "expected_version": plan.idf_version_expected,
-            "directory": None if idf_root is None else str(idf_root),
-            "commit": git_checkout_info(idf_root)["commit"],
-        },
     }
 
 
@@ -489,57 +498,117 @@ def validate_idf_version(plan: BuildPlan, environment: Mapping[str, str]) -> Non
         )
 
 
-def _validate_pinned_release(plan: BuildPlan, provenance: Mapping[str, object]) -> dict[str, str]:
-    if plan.profile == "debug":
-        raise BuildError("--pinned-release requires release or release_logs")
-    if plan.supla_device_commit is None:
-        raise BuildError(f"{plan.product}: set supla_device_commit before preparing a pinned release")
-    commits: dict[str, str] = {}
-    for key in ("producer", "toolkit"):
-        checkout = provenance.get(key)
-        if not isinstance(checkout, dict) or not checkout.get("commit") or checkout.get("dirty") is not False:
-            raise BuildError(f"pinned release requires a clean {key} checkout")
-        commits[key] = checkout["commit"]
-    dependency = Path(plan.environment["SUPLA_DEVICE_PATH"])
+def _validate_sdk_pin(manifest: Manifest, product_name: str, dependency: Path) -> str:
+    pin = manifest.products[product_name].supla_device_commit
+    if pin is None:
+        raise BuildError(f"{product_name}: set supla_device_commit in the producer HEAD manifest")
     command = CommandRunner().run(
-        ["git", "--no-replace-objects", "rev-parse", "--verify", f"{plan.supla_device_commit}^{{commit}}"],
+        ["git", "--no-replace-objects", "rev-parse", "--verify", f"{pin}^{{commit}}"],
         cwd=dependency,
     )
-    if command.returncode or command.stdout.strip() != plan.supla_device_commit:
-        raise BuildError(f"supla-device commit {plan.supla_device_commit} is unavailable in {dependency}")
-    commits["supla_device"] = plan.supla_device_commit
-    if plan.manifest_path is None or not plan.manifest_path.is_relative_to(plan.project_dir):
-        raise BuildError("pinned release requires a manifest tracked in the producer checkout")
-    return commits
+    if command.returncode or command.stdout.strip() != pin:
+        raise BuildError(f"supla-device commit {pin} is unavailable in {dependency}")
+    return pin
 
 
-def _prepare_pinned_sources(
-    plan: BuildPlan, commits: Mapping[str, str], environment: Mapping[str, str],
-) -> tuple[BuildPlan, str]:
-    project = plan.output_dir / "source-checkout"
-    dependency = plan.output_dir / "supla-device-checkout"
-    toolkit = plan.output_dir / "toolkit-checkout"
-    if any(path.name != ".supla-tools-owner" for path in plan.output_dir.iterdir()):
-        raise BuildError("pinned release requires a fresh build output directory")
-    if plan.manifest_path is None:
-        raise BuildError("pinned release requires a tracked manifest")
+def plan_pinned_build(
+    product_name: str,
+    output_dir: Path,
+    *,
+    profile: str,
+    project_dir: Path | None = None,
+    manifest: Path | None = None,
+    manifest_dir: Path | None = None,
+    supla_device_dir: Path | str | None = None,
+    idf_path: Path | str | None = None,
+    toolkit_root: Path | None = None,
+    dry_run: bool = False,
+) -> BuildPlan:
+    """Plan a pinned build using only materialized Git snapshots."""
+    if profile not in ("release", "release_logs"):
+        raise BuildError("--pinned-release requires release or release_logs")
+    if manifest is not None and manifest_dir is not None:
+        raise BuildError("--manifest and --manifest-dir are mutually exclusive")
+    selection = manifest if manifest is not None else manifest_dir
+    if selection is not None:
+        # Keep the repository-relative name even if the worktree entry changed.
+        selection = Path(os.path.abspath(selection.expanduser()))
+    if project_dir is None and manifest is not None and selection is not None:
+        catalog = selection.parent
+        if catalog.name == "vendors" and catalog.parent.name == "catalog":
+            project_dir = catalog.parent.parent
+    if project_dir is None:
+        lookup = CommandRunner().run(
+            ["git", "rev-parse", "--show-toplevel"], cwd=Path.cwd(),
+        )
+        if lookup.returncode != 0:
+            raise BuildError("producer Git checkout could not be inferred; use --project-dir")
+        project_dir = Path(lookup.stdout.strip())
     try:
-        snapshot_git_commit(plan.project_dir, project, commits["producer"])
-        snapshot_git_commit(Path(plan.environment["SUPLA_DEVICE_PATH"]), dependency, commits["supla_device"])
-        snapshot_git_commit(
-            Path(plan.environment["SUPLA_TOOLS_PATH"]), toolkit, commits["toolkit"], allow_subdirectory=True,
-        )
-        manifest = load_manifest(project / plan.manifest_path.relative_to(plan.project_dir))
-        execution_plan = plan_build(
-            manifest, plan.product, project, plan.output_dir, profile=plan.profile,
-            supla_device_dir=dependency, toolkit_root=toolkit, environment=environment,
-        )
-        if execution_plan.supla_device_commit != commits["supla_device"]:
-            raise BuildError("the committed manifest pin differs from the verified supla-device commit")
-        version = read_supla_version(dependency / "src/supla/version.h")
-    except (ManifestError, VersionError, ValueError, OSError) as error:
+        producer = existing_directory(project_dir, label="Producer directory")
+        output = validate_output_directory(output_dir, project_dir=producer)
+    except PathSafetyError as error:
         raise BuildError(str(error)) from error
-    return replace(execution_plan, command=(plan.command[0], *execution_plan.command[1:])), version
+    if selection is not None and not selection.is_relative_to(producer):
+        raise BuildError("pinned release requires a manifest inside the producer Git checkout")
+    producer_info = git_checkout_info(producer)
+    producer_commit = producer_info["commit"]
+    if not isinstance(producer_commit, str):
+        raise BuildError(f"cannot resolve producer HEAD in {producer}")
+
+    toolkit = toolkit_root.resolve() if toolkit_root is not None else Path(__file__).resolve().parents[2]
+    toolkit_info = git_checkout_info(toolkit)
+    toolkit_commit = toolkit_info["commit"]
+    if not isinstance(toolkit_commit, str) or toolkit_info["dirty"] is not False:
+        raise BuildError("pinned release requires a clean toolkit checkout")
+
+    try:
+        if not dry_run:
+            _prepare_output(output)
+            if any(path.name != ".supla-tools-owner" for path in output.iterdir()):
+                raise BuildError("pinned release requires a fresh build output directory")
+        with TemporaryDirectory(prefix="supla-idf-plan-") if dry_run else nullcontext(output) as workspace:
+            root = Path(workspace)
+            source = root / "source-checkout"
+            snapshot_git_commit(producer, source, producer_commit)
+            selected = source / selection.relative_to(producer) if selection is not None else None
+            try:
+                _, paths = project_inputs(
+                    project_dir=source,
+                    manifest=selected if manifest is not None else None,
+                    manifest_dir=selected if manifest_dir is not None else None,
+                )
+                committed_manifest = load_manifest(select_manifest(paths, product_name))
+            except ManifestError as error:
+                raise BuildError(f"producer HEAD {producer_commit}: {error}") from error
+
+            configured_sdk = supla_device_dir or os.environ.get("SUPLA_DEVICE_PATH") or bundled_supla_device(toolkit)
+            if not configured_sdk:
+                raise BuildError("SUPLA_DEVICE_PATH is required; pass --supla-device-dir")
+            dependency = existing_directory(configured_sdk, label="supla-device directory")
+            pin = _validate_sdk_pin(committed_manifest, product_name, dependency)
+            sdk_snapshot = root / "supla-device-checkout"
+            toolkit_snapshot = root / "toolkit-checkout"
+            snapshot_git_commit(dependency, sdk_snapshot, pin)
+            snapshot_git_commit(toolkit, toolkit_snapshot, toolkit_commit, allow_subdirectory=True)
+            plan = plan_build(
+                committed_manifest, product_name, source, output, profile=profile,
+                supla_device_dir=sdk_snapshot, idf_path=idf_path, toolkit_root=toolkit_snapshot,
+                dry_run=dry_run,
+            )
+            lock = plan.board_dir / "dependencies.lock"
+            return replace(plan, pinned_provenance={
+                "producer": {
+                    "directory": str(producer), "commit": producer_commit, "dirty": False,
+                    "dependencies_lock": {"sha256": _file_sha256(lock) if lock.is_file() else None},
+                },
+                "toolkit": {"version": plan.toolkit_version, **toolkit_info},
+                "supla_device": {"directory": str(sdk_snapshot), "commit": pin, "dirty": False},
+            }, producer_checkout_dirty=producer_info["dirty"] is True)
+    except (ValueError, OSError) as error:
+        if isinstance(error, BuildError):
+            raise
+        raise BuildError(str(error)) from error
 
 
 def _verify_built_supla_component(description: Path, dependency: Path) -> None:
@@ -621,16 +690,18 @@ def run_build(
     stderr_sink: IO[str] | None = None,
     build_jobs: int = 6,
     isolate: bool = True,
-    pinned_release: bool = False,
     sbom_tool: str = "esp-idf-sbom",
     before_compile: Callable[[BuildPlan], None] | None = None,
     private_targets_file: Path | None = None,
 ) -> BuildExecution:
     """Execute a plan, writing metadata only for a real invocation."""
 
+    pinned_release = plan.pinned_provenance is not None
     if dry_run:
-        result = (runner or CommandRunner(dry_run=True)).run(plan.command, cwd=plan.board_dir)
-        return BuildExecution(plan=plan, result=result)
+        result = (runner or CommandRunner(dry_run=True)).run(
+            plan.command, cwd=None if pinned_release else plan.board_dir,
+        )
+        return BuildExecution(plan=plan, result=result, provenance=plan.pinned_provenance)
     if not 1 <= build_jobs <= 6:
         raise BuildError("build_jobs must be between 1 and 6")
     if plan.sdkconfig_path == plan.board_dir.resolve() / "sdkconfig" and (isolate or pinned_release):
@@ -639,45 +710,36 @@ def run_build(
     process_environment.update(plan.environment)
     validate_idf_version(plan, process_environment)
     provenance = _collect_provenance(plan)
-    commits = None
     supla_version = None
     sbom_executable = None
     if pinned_release:
-        commits = _validate_pinned_release(plan, provenance)
         sbom_executable = shutil.which(sbom_tool, path=process_environment.get("PATH"))
         if not sbom_executable:
             raise BuildError(f"SBOM generator not found: {sbom_tool}")
         sbom_executable = str(Path(sbom_executable).resolve())
-    _prepare_output(plan)
-    execution_plan = plan
-    if commits is not None:
-        execution_plan, supla_version = _prepare_pinned_sources(plan, commits, process_environment)
+        try:
+            supla_version = read_supla_version(Path(plan.environment["SUPLA_DEVICE_PATH"]) / "src/supla/version.h")
+        except VersionError as error:
+            raise BuildError(str(error)) from error
         if not is_normal_ota_version(supla_version):
             raise BuildError(f"pinned release requires a normal numeric SUPLA version, got {supla_version}")
-        process_environment.update(execution_plan.environment)
-        provenance["supla_device"] = {
-            "directory": execution_plan.environment["SUPLA_DEVICE_PATH"],
-            "commit": commits["supla_device"],
-            "dirty": False,
-        }
-        producer = provenance["producer"]
-        if isinstance(producer, dict):
-            lock = execution_plan.board_dir / "dependencies.lock"
-            producer["dependencies_lock"] = {"sha256": _file_sha256(lock) if lock.is_file() else None}
+    _prepare_output(plan.output_dir)
     if before_compile is not None:
-        before_compile(execution_plan)
-    prepare_build_configuration(execution_plan)
+        before_compile(plan)
+    prepare_build_configuration(plan)
     plan_metadata = plan.output_dir / "build-plan.json"
     plan_metadata_value = plan.to_dict()
     plan_metadata_value["provenance"] = provenance
     plan_metadata_value["pinned_release"] = pinned_release
     _write_json(plan_metadata, plan_metadata_value)
-    source_project = execution_plan.project_dir
-    board_dir = execution_plan.board_dir
-    if commits is not None:
-        plan_metadata_value["execution_supla_device_dir"] = execution_plan.environment["SUPLA_DEVICE_PATH"]
-        plan_metadata_value["execution_command"] = list(execution_plan.command)
+    source_project = plan.project_dir
+    board_dir = plan.board_dir
+    if pinned_release:
+        plan_metadata_value["execution_supla_device_dir"] = plan.environment["SUPLA_DEVICE_PATH"]
+        plan_metadata_value["execution_command"] = list(plan.command)
         plan_metadata_value["supla_device_version"] = supla_version
+        assert plan.manifest_path is not None
+        plan_metadata_value["pinned_manifest"] = plan.manifest_path.relative_to(source_project).as_posix()
     elif isolate:
         snapshot = plan.output_dir / "source-checkout"
         if snapshot.exists():
@@ -685,14 +747,14 @@ def run_build(
         snapshot_sources(plan.project_dir, snapshot, private_file=private_targets_file)
         source_project = snapshot
         board_dir = snapshot / plan.board_dir.relative_to(plan.project_dir)
-    ota_product = execution_plan.manifest.products[plan.product]
+    ota_product = plan.manifest.products[plan.product]
     ota_metadata: dict[str, object] = {
         "identity": None if ota_product.ota is None else ota_product.ota.to_dict(),
     }
     try:
         version_resolution = resolve_package_version(
-            execution_plan.manifest, plan.product, source_project,
-            supla_device_dir=execution_plan.environment["SUPLA_DEVICE_PATH"],
+            plan.manifest, plan.product, source_project,
+            supla_device_dir=plan.environment["SUPLA_DEVICE_PATH"],
         )
     except (VersionError, UnicodeDecodeError) as error:
         version_resolution = None
@@ -714,7 +776,7 @@ def run_build(
     _write_json(plan_metadata, plan_metadata_value)
     process_environment = limited_environment(plan.output_dir, process_environment, build_jobs)
     result = (runner or CommandRunner()).run(
-        execution_plan.command,
+        plan.command,
         cwd=board_dir,
         env=process_environment,
         stream=stream,
@@ -730,8 +792,8 @@ def run_build(
             version = version_resolution.supla_version
             if not is_normal_ota_version(version):
                 raise VersionError(f"expected a normal numeric OTA version, got {version}")
-            verify_ota_version(execution_plan.build_dir, source_project, version, process_environment)
-            ota_metadata["firmware_sha256"] = _file_sha256(execution_plan.build_dir / f"{plan.binary}.bin")
+            verify_ota_version(plan.build_dir, source_project, version, process_environment)
+            ota_metadata["firmware_sha256"] = _file_sha256(plan.build_dir / f"{plan.binary}.bin")
         except (VersionError, OSError) as error:
             warning = f"firmware OTA version could not be validated: {error}"
             ota_metadata["version_warning"] = warning
@@ -750,7 +812,7 @@ def run_build(
     if pinned_release and warnings:
         raise BuildError(warnings[0])
     if result.returncode == 0 and supla_version is not None and sbom_executable is not None:
-        _write_release_evidence(execution_plan, provenance, supla_version, sbom_executable, process_environment)
+        _write_release_evidence(plan, provenance, supla_version, sbom_executable, process_environment)
     return BuildExecution(
         plan=plan,
         result=result,

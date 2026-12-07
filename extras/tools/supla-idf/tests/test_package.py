@@ -432,6 +432,38 @@ class PackageTests(unittest.TestCase):
                     self.assertEqual(archive.read("cve-report.json"), report_file.read_bytes())
                     self.assertEqual(archive.read("cve-assessment.json"), assessment_file.read_bytes())
                     self.assertIn(b"  cve-report.json\n", archive.read("SHA256SUMS"))
+            # A new pinned build carries the manifest path and packages from its snapshot.
+            snapshot_manifest = build / "source-checkout/catalog/vendors/fixture.json"
+            snapshot_manifest.parent.mkdir(parents=True)
+            manifest_data = manifest.to_dict()
+            manifest_data["defaults"] = {"sdkconfig": {"defaults": ["sdkconfig.defaults"]}}
+            snapshot_manifest.write_text(json.dumps(manifest_data))
+            live_manifest = project / "catalog/vendors/fixture.json"
+            live_manifest.parent.mkdir(parents=True)
+            live_manifest.write_text("invalid local manifest")
+            (project / "board/README.md").write_text("Local README")
+            (snapshot_board / "README.md").write_text("Committed README")
+            partition_name = manifest.products["board"].partitions
+            (project / "board" / partition_name).rename(snapshot_board / partition_name)
+            (project / "board" / partition_name).write_text("Local partition table")
+            plan_path = build / "build-plan.json"
+            build_metadata = json.loads(plan_path.read_text())
+            build_metadata["pinned_manifest"] = "catalog/vendors/fixture.json"
+            build_metadata["provenance"]["producer"]["directory"] = str(project)
+            plan_path.write_text(json.dumps(build_metadata))
+            errors = io.StringIO()
+            status = main([
+                "package", "board", "--profile", "release", "--pinned-release",
+                "--build-output-dir", str(build / "build"), "--output-dir", str(root / "from-snapshot"),
+            ], stdout=io.StringIO(), stderr=errors)
+            self.assertEqual(status, 0, errors.getvalue())
+            snapshot_packages = list((root / "from-snapshot").glob("*.zip"))
+            self.assertEqual(len(snapshot_packages), 2)
+            for path in snapshot_packages:
+                self.assertTrue(verify_package(path, pinned_release=True).ok)
+                with zipfile.ZipFile(path) as archive:
+                    self.assertEqual(archive.read("README.md"), b"Committed README")
+                    self.assertEqual(archive.read(partition_name), (snapshot_board / partition_name).read_bytes())
             with zipfile.ZipFile(plan.archive_path) as archive:
                 contents = {name: archive.read(name) for name in archive.namelist()}
             mixed = root / "mixed-build.zip"

@@ -254,6 +254,40 @@ def _read_build_plan(root: Path) -> dict[str, object]:
     return metadata
 
 
+def _pinned_manifest_path(build_root: Path, build_plan: Mapping[str, object]) -> Path | None:
+    relative = build_plan.get("pinned_manifest")
+    if build_plan.get("pinned_release") is not True or relative is None:
+        return None
+    if not isinstance(relative, str):
+        raise PackageError("invalid pinned_manifest in build-plan.json")
+    snapshot = (build_root / "source-checkout").resolve()
+    path = (snapshot / relative).resolve()
+    if Path(relative).is_absolute() or not path.is_relative_to(snapshot) or not path.is_file():
+        raise PackageError(f"cannot find pinned manifest in the producer snapshot: {relative}")
+    return path
+
+
+def pinned_package_inputs(build_output_dir: Path) -> tuple[Path, Path] | None:
+    """Find the original checkout and recorded manifest for a new pinned build."""
+    root = build_output_dir.expanduser().resolve()
+    metadata = _read_build_plan(root)
+    if not metadata and root.name == "build":
+        metadata = _read_build_plan(root.parent)
+        if metadata.get("build_dir") == str(root):
+            root = root.parent
+        else:
+            return None
+    manifest_path = _pinned_manifest_path(root, metadata)
+    if manifest_path is None:
+        return None
+    provenance = metadata.get("provenance")
+    producer = provenance.get("producer") if isinstance(provenance, dict) else None
+    directory = producer.get("directory") if isinstance(producer, dict) else None
+    if not isinstance(directory, str) or not Path(directory).is_absolute():
+        raise PackageError("missing producer directory in build-plan.json")
+    return Path(directory), manifest_path
+
+
 def _package_provenance(metadata: Mapping[str, object]) -> dict[str, object] | None:
     """Read build provenance while omitting checkout-specific absolute paths."""
 
@@ -513,11 +547,6 @@ def plan_package(
 ) -> PackagePlan:
     """Validate build inputs and produce a package plan without writing files."""
 
-    product = manifest.products.get(product_name)
-    if product is None:
-        raise PackageError(f"unknown product: {product_name}")
-    if profile not in product.profiles:
-        raise PackageError(f"product {product_name} does not support profile: {profile}")
     build_root, build_dir, build_plan = _build_inputs(Path(build_output_dir))
     pinned_build = build_plan.get("pinned_release") is True
     if pinned_release and not pinned_build:
@@ -532,13 +561,21 @@ def plan_package(
     except PathSafetyError as error:
         raise PackageError(str(error)) from error
     shared_root = build_root / "source-checkout" if pinned_build else project
+    pinned_manifest = _pinned_manifest_path(build_root, build_plan)
     shared_manifest = manifest
-    if pinned_build and manifest.source is not None:
+    if pinned_manifest is not None:
+        manifest = shared_manifest = load_manifest(pinned_manifest)
+    elif pinned_build and manifest.source is not None:
         try:
             relative_manifest = manifest.source.relative_to(project)
             shared_manifest = load_manifest(shared_root / relative_manifest)
         except ValueError as error:
             raise PackageError(f"cannot load pinned manifest for package artifacts: {error}") from error
+    product = manifest.products.get(product_name)
+    if product is None:
+        raise PackageError(f"unknown product: {product_name}")
+    if profile not in product.profiles:
+        raise PackageError(f"product {product_name} does not support profile: {profile}")
     package_product = shared_manifest.products.get(product_name)
     if package_product is None:
         raise PackageError(f"product {product_name} is missing from the pinned manifest")
@@ -572,7 +609,7 @@ def plan_package(
         raise PackageError(
             f"package version contains unsupported characters: {package_version!r}"
         )
-    board = project / product.directory
+    board = (shared_root if pinned_manifest is not None else project) / product.directory
     if not board.is_dir():
         raise PackageError(f"board directory does not exist: {board}")
     sdkconfig_path = build_dir / "sdkconfig"

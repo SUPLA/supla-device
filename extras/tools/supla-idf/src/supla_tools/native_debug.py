@@ -11,7 +11,7 @@ from .development import plan_local_debug
 def main(build_dir: Path) -> int:
     try:
         plan = plan_local_debug(build_dir)
-        _prepare_output(plan)
+        _prepare_output(plan.output_dir)
         prepare_build_configuration(plan)
     except (OSError, ValueError) as error:
         print(f"supla-idf: {error}", file=sys.stderr)

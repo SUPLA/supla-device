@@ -12,7 +12,7 @@ from typing import Sequence, TextIO
 from uuid import uuid4
 
 from . import __version__
-from .build import BuildError, BuildExecution, BuildPlan, plan_build, run_build
+from .build import BuildError, BuildExecution, BuildPlan, plan_build, plan_pinned_build, run_build
 from .cve_assess import assess_cves
 from .development import debug, monitor, provision_device_data
 from .sbom import DEFAULT_CVE_TIMEOUT, SbomError, check_cves
@@ -58,6 +58,7 @@ from .package import (
     PackageExecution,
     VerifyReport,
     check_archive_paths,
+    pinned_package_inputs,
     firmware_output,
     load_ota_publication,
     package_archive_paths,
@@ -509,13 +510,15 @@ def build_parser() -> argparse.ArgumentParser:
     build_parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Print the build plan without creating files or starting idf.py.",
+        help="Print the build plan without building or writing to the output directory. "
+             "Pinned plans use temporary source snapshots.",
     )
     pinned_build = build_parser.add_argument_group("pinned releases")
     pinned_build.add_argument(
         "--pinned-release", action="store_true",
-        help="Build from pinned sources and create the SBOM and release evidence. "
-             "Requires a clean producer checkout, a clean committed toolkit and a release profile. "
+        help="Build from the producer's committed HEAD, ignoring local changes, and create the SBOM "
+             "and release evidence. Requires a clean committed toolkit, a manifest SDK pin "
+             "and a release profile. "
              "Run package separately after CVE review.",
     )
     pinned_build.add_argument(
@@ -1794,8 +1797,13 @@ def main(
 
     device_audit = args.command == "sdkconfig" and args.sdkconfig_command == "audit-devices"
     artifact_compare = args.command == "compare" and str(args.left) != "sdkconfig"
+    pinned_build = args.command == "build" and args.pinned_release
     try:
-        if hasattr(args, "manifest") and not device_audit and not artifact_compare:
+        package_inputs = pinned_package_inputs(args.build_output_dir) if args.command == "package" else None
+        if package_inputs is not None:
+            producer_dir, args.manifest = package_inputs
+            args.project_dir = args.project_dir or producer_dir
+        elif hasattr(args, "manifest") and not device_audit and not artifact_compare and not pinned_build:
             product = str(args.right) if args.command == "compare" else getattr(args, "product", None)
             project, paths = project_inputs(
                 project_dir=args.project_dir, manifest=args.manifest, manifest_dir=args.manifest_dir,
@@ -1809,7 +1817,7 @@ def main(
                     raise ManifestError("project directory could not be inferred; use --project-dir")
         if args.command == "validate" and args.validate_command == "certificates" and args.project_dir is None:
             args.project_dir = Path.cwd()
-    except (ManifestError, OSError) as error:
+    except (ManifestError, PackageError, OSError) as error:
         if output_format == "json":
             _write_json({"ok": False, "errors": [str(error)]}, output)
         else:
@@ -1895,27 +1903,39 @@ def main(
                 ota_publication = load_ota_publication(
                     beta=args.ota_beta, security=args.ota_security, targets_path=args.ota_targets,
                 )
-                manifest = load_manifest(args.manifest)
-                plan = plan_build(
-                    manifest,
-                    args.product,
-                    args.project_dir,
-                    args.output_dir or Path(tempfile.gettempdir()) / f"supla-idf-{uuid4().hex}",
-                    profile=args.profile,
-                    supla_device_dir=args.supla_device_dir,
-                    idf_path=args.idf_path,
-                    dry_run=args.dry_run,
-                )
+                workspace = args.output_dir or Path(tempfile.gettempdir()) / f"supla-idf-{uuid4().hex}"
+                if pinned_build:
+                    plan = plan_pinned_build(
+                        args.product, workspace, profile=args.profile, project_dir=args.project_dir,
+                        manifest=args.manifest, manifest_dir=args.manifest_dir,
+                        supla_device_dir=args.supla_device_dir, idf_path=args.idf_path,
+                        dry_run=args.dry_run,
+                    )
+                    assert plan.pinned_provenance is not None
+                    producer = plan.pinned_provenance["producer"]
+                    producer_dir = Path(str(producer["directory"]))
+                    log = output if output_format == "text" else errors
+                    log.write(f"Producer HEAD: {producer['commit']}\n")
+                    if plan.producer_checkout_dirty:
+                        log.write("Producer checkout has local changes. Using only committed HEAD files.\n")
+                    log.flush()
+                else:
+                    plan = plan_build(
+                        load_manifest(args.manifest), args.product, args.project_dir, workspace,
+                        profile=args.profile, supla_device_dir=args.supla_device_dir,
+                        idf_path=args.idf_path, dry_run=args.dry_run,
+                    )
+                    producer_dir = plan.project_dir
 
                 def check_package_destination(source: BuildPlan) -> None:
                     version = args.version
                     if version in {None, "auto"}:
                         version = resolve_package_version(
-                            manifest, source.product, source.project_dir,
+                            source.manifest, source.product, source.project_dir,
                             supla_device_dir=source.environment["SUPLA_DEVICE_PATH"],
                         ).package_version
                     check_archive_paths(package_archive_paths(
-                        firmware_output(plan.project_dir), source.binary, version, source.profile,
+                        firmware_output(producer_dir), source.binary, version, source.profile,
                     ))
 
                 if args.package:
@@ -1929,7 +1949,6 @@ def main(
                     stream=output_format == "text" and not args.dry_run,
                     stdout_sink=output,
                     stderr_sink=errors,
-                    pinned_release=args.pinned_release,
                     sbom_tool=args.sbom_tool,
                     build_jobs=args.build_jobs,
                     before_compile=check_package_destination if args.pinned_release else None,
@@ -1937,7 +1956,7 @@ def main(
                 )
                 if args.package and not args.dry_run and execution.result.returncode == 0:
                     package_plan = plan_package(
-                        manifest, plan.product, plan.project_dir, plan.output_dir,
+                        plan.manifest, plan.product, plan.project_dir, plan.output_dir,
                         None, args.version, profile=plan.profile,
                         supla_device_dir=plan.environment["SUPLA_DEVICE_PATH"],
                         ota_publication=ota_publication,

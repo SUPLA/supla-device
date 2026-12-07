@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from supla_tools.build import BuildError, plan_build, run_build
+from supla_tools.build import BuildError, plan_build, plan_pinned_build, run_build
 from supla_tools.cli import main
 from supla_tools.development import _verify_device_data, plan_local_debug
 from supla_tools.manifest import Manifest
@@ -480,30 +480,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_pinned_release_checks_board_sha_before_building():
-    from dataclasses import replace
-    from unittest.mock import patch
-
-    with tempfile.TemporaryDirectory() as temporary:
-        root = Path(temporary)
-        project = root / "project"
-        project.mkdir()
-        _project(project)
-        manifest = _manifest()
-        manifest = replace(manifest, products={
-            "board": replace(manifest.products["board"], supla_device_commit="a" * 40),
-        })
-        plan = plan_build(manifest, "board", project, root / "out",
-                          profile="release", supla_device_dir=project, dry_run=True)
-        provenance = {name: {"commit": "b" * 40, "dirty": False}
-                      for name in ("producer", "toolkit", "supla_device")}
-        with patch("supla_tools.build.validate_idf_version"), patch(
-            "supla_tools.build._collect_provenance", return_value=provenance,
-        ), unittest.TestCase().assertRaisesRegex(BuildError, "commit " + "a" * 40 + " is unavailable"):
-            run_build(plan, pinned_release=True)
-        assert not plan.output_dir.exists()
-
-
 def test_release_evidence_uses_the_built_image_and_lock():
     from supla_tools.build import _write_release_evidence
 
@@ -583,9 +559,8 @@ def test_release_evidence_uses_the_built_image_and_lock():
 
 
 @pytest.mark.parametrize("embedded_toolkit", [False, True])
-def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool):
-    import shutil
-    import subprocess
+def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkeypatch):
+    from functools import partial
 
     def commit(directory: Path) -> str:
         def git(*args: str) -> str:
@@ -639,9 +614,20 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool):
         data["products"]["board"]["ota"] = {
             "manufacturer_id": 121, "product_id": 456, "product_name": "ABC Switch",
         }
-        manifest_path = project / "manifest.json"
+        manifest_path = project / "catalog/vendors/fixture.json"
+        manifest_path.parent.mkdir(parents=True)
         manifest_path.write_text(json.dumps(data))
-        commit(project)
+        (project / "board/CHANGELOG.md").write_text("## 0.0.1 v3\n\nCommitted release notes.\n")
+        producer_sha = commit(project)
+        data["products"]["board"]["supla_device_commit"] = current_sha
+        manifest_path.write_text(json.dumps(data))
+        subprocess.run(["git", "-C", str(project), "add", str(manifest_path)], check=True)
+        (project / "board/dependencies.lock").write_text("local lock\n")
+        (project / "board/version.txt").write_text("fixture_sw_v4\n")
+        (project / "board/CHANGELOG.md").write_text("Uncommitted release notes.\n")
+        (project / "board/sdkconfig.defaults").unlink()
+        (project / "board/untracked.c").touch()
+        (manifest_path.parent / "untracked.json").write_text("invalid local manifest")
         (project / ".git/info/attributes").write_text(
             "board/dependencies.lock export-ignore\nboard/revision.txt export-subst\n"
         )
@@ -657,6 +643,8 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool):
             "out = Path(sys.argv[sys.argv.index('-B') + 1])\n"
             "assert Path.cwd() == out.parent / 'source-checkout/board'\n"
             "assert not Path('managed_components').exists()\n"
+            "assert not Path('untracked.c').exists()\n"
+            "assert Path('sdkconfig.defaults').is_file()\n"
             "assert (out.parent / 'component-state/dependencies.lock').read_text() == 'pinned lock\\n'\n"
             "assert Path('revision.txt').read_text() == '$Format:%H$\\n'\n"
             "component = Path(os.environ['SUPLA_DEVICE_PATH']) / 'extras/esp-idf/supla-device'\n"
@@ -683,37 +671,85 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool):
         sbom.write_text(f'#!/bin/sh\ncat "{SPDX_FIXTURE}" > "$3"\n')
         sbom.chmod(0o755)
         output = root / "out"
-        manifest = Manifest.from_dict(data, source=manifest_path)
-        plan = plan_build(manifest, "board", project, output, profile="release",
-                          supla_device_dir=None if embedded_toolkit else dependency,
-                          idf_path=idf.parent.parent, toolkit_root=toolkit, environment={})
-        result = run_build(plan, pinned_release=True, sbom_tool=str(sbom))
-        assert result.result.returncode == 0, result.result.stderr
+        monkeypatch.setattr("supla_tools.cli.plan_pinned_build", partial(plan_pinned_build, toolkit_root=toolkit))
+        monkeypatch.chdir(project / "board")
+        monkeypatch.delenv("SUPLA_DEVICE_PATH", raising=False)
+        command = [
+            "build", "board", "--profile", "release", "--pinned-release", "-j4",
+            "--output-dir", str(output), "--idf-path", str(idf.parent.parent), "--sbom-tool", str(sbom),
+        ]
+        if not embedded_toolkit:
+            command += ["--supla-device-dir", str(dependency)]
+        dry_log = io.StringIO()
+        assert main([*command, "--dry-run", "--json"], stdout=dry_log, stderr=io.StringIO()) == 0
+        assert json.loads(dry_log.getvalue())["plan"]["supla_device_commit"] == sha
+        assert not output.exists()
+        stdout, stderr = io.StringIO(), io.StringIO()
+        assert main(command, stdout=stdout, stderr=stderr) == 0, stdout.getvalue() + stderr.getvalue()
+        assert f"Producer HEAD: {producer_sha}" in stdout.getvalue()
+        assert "Using only committed HEAD files." in stdout.getvalue()
         evidence = json.loads((output / "release-evidence.json").read_text())
         assert evidence["supla_device_commit"] == sha
         assert evidence["supla_device_version"] == "0.0.1"
         assert evidence["provenance"]["supla_device"] == {"commit": sha, "dirty": False}
         assert evidence["provenance"]["toolkit"] == {
-            "version": manifest.toolkit_version, "commit": toolkit_sha, "dirty": False,
+            "version": _manifest().toolkit_version, "commit": toolkit_sha, "dirty": False,
         }
         assert sorted(path.name for path in (output / "toolkit-checkout").iterdir()) == ["cmake", "sdkconfig"]
         assert subprocess.check_output(["git", "-C", str(dependency), "rev-parse", "HEAD"], text=True).strip() == current_sha
         assert version_header.read_text() == '#define SUPLA_SHORT_VERSION "0.0.3"\n'
         lock_hash = hashlib.sha256(b"pinned lock\n").hexdigest()
-        assert evidence["provenance"]["producer"]["dependencies_lock"]["sha256"] == lock_hash
+        assert evidence["provenance"]["producer"] == {
+            "commit": producer_sha, "dirty": False, "dependencies_lock": {"sha256": lock_hash},
+        }
         assert evidence["dependencies_lock_sha256"] == lock_hash
-        assert json.loads((output / "build-plan.json").read_text())["ota_metadata"]["validated_version"] == "0.0.1"
+        metadata = json.loads((output / "build-plan.json").read_text())
+        assert metadata["supla_device_commit"] == sha
+        assert metadata["build_jobs"] == 4
+        assert metadata["ota_metadata"]["validated_version"] == "0.0.1"
+        assert metadata["ota_metadata"]["version_resolution"]["board_version_number"] == 3
+        assert metadata["ota_metadata"]["description"] == "Committed release notes."
+        assert (project / "board/dependencies.lock").read_text() == "local lock\n"
+
+        options = dict(project_dir=project, profile="release", supla_device_dir=dependency,
+                       idf_path=idf.parent.parent, toolkit_root=toolkit)
 
         source_file.write_text('void app_main() { SuplaDevice.setSwVersion("0.0.1-poc1"); }\n')
+        data["products"]["board"]["supla_device_commit"] = sha
+        manifest_path.write_text(json.dumps(data))
+        (manifest_path.parent / "untracked.json").unlink()
+        subprocess.run(
+            ["git", "-C", str(project), "restore", "board/sdkconfig.defaults", "board/dependencies.lock"],
+            check=True,
+        )
+        (project / "board/untracked.c").unlink()
         commit(project)
-        rejected = plan_build(manifest, "board", project, root / "rejected", profile="release",
-                              supla_device_dir=dependency, idf_path=idf.parent.parent, toolkit_root=toolkit)
-        with unittest.TestCase().assertRaisesRegex(BuildError, "does not set a normal, literal OTA version"):
-            run_build(rejected, pinned_release=True, sbom_tool=str(sbom))
+        rejected = plan_pinned_build("board", root / "rejected", **options)
+        with pytest.raises(BuildError, match="does not set a normal, literal OTA version"):
+            run_build(rejected, sbom_tool=str(sbom))
         assert not (rejected.output_dir / "release-evidence.json").exists()
 
+        data["products"]["board"]["supla_device_commit"] = "a" * 40
+        manifest_path.write_text(json.dumps(data))
+        commit(project)
+        with pytest.raises(BuildError, match=f"commit {'a' * 40} is unavailable"):
+            plan_pinned_build("board", root / "unavailable-sdk", **options)
+
+        del data["products"]["board"]["supla_device_commit"]
+        manifest_path.write_text(json.dumps(data))
+        commit(project)
+        with pytest.raises(BuildError, match="set supla_device_commit in the producer HEAD manifest"):
+            plan_pinned_build("board", root / "missing-pin", **options)
+
+        subprocess.run(["git", "-C", str(project), "rm", str(manifest_path)], check=True, capture_output=True)
+        no_manifest_sha = commit(project)
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest_path.write_text(json.dumps(data))
+        errors = io.StringIO()
+        command[command.index("--output-dir") + 1] = str(root / "missing-manifest")
+        assert main(command, stdout=io.StringIO(), stderr=errors) == 2
+        assert f"producer HEAD {no_manifest_sha}: no manifests found" in errors.getvalue()
+
         (toolkit / "local-change.txt").touch()
-        dirty_toolkit = plan_build(manifest, "board", project, root / "dirty-toolkit", profile="release",
-                                   supla_device_dir=dependency, idf_path=idf.parent.parent, toolkit_root=toolkit)
         with pytest.raises(BuildError, match="requires a clean toolkit checkout"):
-            run_build(dirty_toolkit, pinned_release=True, sbom_tool=str(sbom))
+            plan_pinned_build("board", root / "dirty-toolkit", **options)

@@ -119,25 +119,70 @@ Collaboration diagram for Supla::Protocol::HvacMqttHandler:</div>
 Public Member Functions</h2></td></tr>
 <tr class="memitem:af23ad3329bd0753b19c2091e78bb8fb2" id="r_af23ad3329bd0753b19c2091e78bb8fb2"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af23ad3329bd0753b19c2091e78bb8fb2">mqttHandledChannelType</a> () const override</td></tr>
 <tr class="separator:af23ad3329bd0753b19c2091e78bb8fb2"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a960c72c974fce2484ecad6e0a9ec8e26" id="r_a960c72c974fce2484ecad6e0a9ec8e26"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a960c72c974fce2484ecad6e0a9ec8e26">mqttPublishChannelState</a> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *mqtt, <a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *element) override</td></tr>
-<tr class="separator:a960c72c974fce2484ecad6e0a9ec8e26"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a389ea4715badc9fa174fe21672c33b42" id="r_a389ea4715badc9fa174fe21672c33b42"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a389ea4715badc9fa174fe21672c33b42">mqttSubscribeChannel</a> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *mqtt, <a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *element) override</td></tr>
-<tr class="separator:a389ea4715badc9fa174fe21672c33b42"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a24d3537e3a912c2a05bd1c2186e7f2ea" id="r_a24d3537e3a912c2a05bd1c2186e7f2ea"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a24d3537e3a912c2a05bd1c2186e7f2ea">mqttUnsubscribeChannel</a> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *mqtt, <a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *element) override</td></tr>
-<tr class="separator:a24d3537e3a912c2a05bd1c2186e7f2ea"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:aa1e51bd9400ac308d1077c4a89bd024f" id="r_aa1e51bd9400ac308d1077c4a89bd024f"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa1e51bd9400ac308d1077c4a89bd024f">mqttProcessData</a> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *mqtt, const char *topic_part, const char *payload, <a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *element) override</td></tr>
-<tr class="separator:aa1e51bd9400ac308d1077c4a89bd024f"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a743db9189cb48e2f0eec9816df6212c4" id="r_a743db9189cb48e2f0eec9816df6212c4"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a743db9189cb48e2f0eec9816df6212c4">mqttPublishHADiscovery</a> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *mqtt, <a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *element) override</td></tr>
-<tr class="separator:a743db9189cb48e2f0eec9816df6212c4"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a3061cd6d1b06781366c0107d6da7f0c4" id="r_a3061cd6d1b06781366c0107d6da7f0c4"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3061cd6d1b06781366c0107d6da7f0c4">mqttPublishChannelState</a> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *mqtt, <a class="el" href="classSupla_1_1Element.html">Element</a> *, <a class="el" href="classSupla_1_1Channel.html">Channel</a> *ch) override</td></tr>
+<tr class="separator:a3061cd6d1b06781366c0107d6da7f0c4"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a5c168be61a74582f854008faa25b84ff" id="r_a5c168be61a74582f854008faa25b84ff"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5c168be61a74582f854008faa25b84ff">mqttSubscribeChannel</a> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *mqtt, <a class="el" href="classSupla_1_1Channel.html">Channel</a> *ch) override</td></tr>
+<tr class="separator:a5c168be61a74582f854008faa25b84ff"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a1402b9084fe595ee46a7e887467cda17" id="r_a1402b9084fe595ee46a7e887467cda17"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1402b9084fe595ee46a7e887467cda17">mqttUnsubscribeChannel</a> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *mqtt, <a class="el" href="classSupla_1_1Channel.html">Channel</a> *ch) override</td></tr>
+<tr class="separator:a1402b9084fe595ee46a7e887467cda17"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a526df3416ce6ee7182466ad9e0f7aff4" id="r_a526df3416ce6ee7182466ad9e0f7aff4"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a526df3416ce6ee7182466ad9e0f7aff4">mqttProcessData</a> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *, const char *topic_part, const char *payload, <a class="el" href="classSupla_1_1Element.html">Element</a> *element, <a class="el" href="classSupla_1_1Channel.html">Channel</a> *ch) override</td></tr>
+<tr class="separator:a526df3416ce6ee7182466ad9e0f7aff4"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a344575a79acdc7d543ca60157fbc4dcd" id="r_a344575a79acdc7d543ca60157fbc4dcd"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a344575a79acdc7d543ca60157fbc4dcd">mqttPublishHADiscovery</a> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *mqtt, <a class="el" href="classSupla_1_1Element.html">Element</a> *element, <a class="el" href="classSupla_1_1Channel.html">Channel</a> *ch) override</td></tr>
+<tr class="separator:a344575a79acdc7d543ca60157fbc4dcd"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a203358b78c9ced81d7c8d23839747d25" id="r_a203358b78c9ced81d7c8d23839747d25"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a203358b78c9ced81d7c8d23839747d25">mqttClearHADiscovery</a> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *mqtt, <a class="el" href="classSupla_1_1Channel.html">Channel</a> *ch) override</td></tr>
+<tr class="separator:a203358b78c9ced81d7c8d23839747d25"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="inherit_header pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler"><td colspan="2" onclick="javascript:dynsection.toggleInherit('pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler')"><img src="closed.png" alt="-"/>&#160;Public Member Functions inherited from <a class="el" href="classSupla_1_1Protocol_1_1MqttChannelHandler.html">Supla::Protocol::MqttChannelHandler</a></td></tr>
+<tr class="memitem:a4d07c5a120dc80d23a14ef59882e3962 inherit pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler" id="r_a4d07c5a120dc80d23a14ef59882e3962"><td class="memItemLeft" align="right" valign="top">
+virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>mqttHandlesChannelType</b> (int channelType) const</td></tr>
+<tr class="separator:a4d07c5a120dc80d23a14ef59882e3962 inherit pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac22c0cc265178234bdb6f162de02161b inherit pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler" id="r_ac22c0cc265178234bdb6f162de02161b"><td class="memItemLeft" align="right" valign="top">
+virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttPublishExtendedChannelState</b> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *, <a class="el" href="classSupla_1_1Channel.html">Channel</a> *)</td></tr>
+<tr class="separator:ac22c0cc265178234bdb6f162de02161b inherit pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a13ade4c34eba1f2180ab40428d38b787 inherit pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler" id="r_a13ade4c34eba1f2180ab40428d38b787"><td class="memItemLeft" align="right" valign="top">
+virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttSendActionTrigger</b> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *, uint8_t, uint32_t)</td></tr>
+<tr class="separator:a13ade4c34eba1f2180ab40428d38b787 inherit pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aeabe30117119cdefb5cddcb112020e5b inherit pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler" id="r_aeabe30117119cdefb5cddcb112020e5b"><td class="memItemLeft" align="right" valign="top">
+virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>mqttRefreshOnFunctionChange</b> () const</td></tr>
+<tr class="separator:aeabe30117119cdefb5cddcb112020e5b inherit pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ac72757645b4aaa7dc0e3f220d861222c inherit pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler" id="r_ac72757645b4aaa7dc0e3f220d861222c"><td class="memItemLeft" align="right" valign="top">
 virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttClearChannelState</b> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *, <a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> *)</td></tr>
 <tr class="separator:ac72757645b4aaa7dc0e3f220d861222c inherit pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:aa994e2fe3797c21c014829dabcafe613 inherit pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler" id="r_aa994e2fe3797c21c014829dabcafe613"><td class="memItemLeft" align="right" valign="top">
-virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttClearHADiscovery</b> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *, <a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> *)</td></tr>
-<tr class="separator:aa994e2fe3797c21c014829dabcafe613 inherit pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aa60c3f1f63905cba01088b844adfbeb9 inherit pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler" id="r_aa60c3f1f63905cba01088b844adfbeb9"><td class="memItemLeft" align="right" valign="top">
+virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttReconcileChannel</b> (<a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *, <a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> *)</td></tr>
+<tr class="separator:aa60c3f1f63905cba01088b844adfbeb9 inherit pub_methods_classSupla_1_1Protocol_1_1MqttChannelHandler"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <h2 class="groupheader">Member Function Documentation</h2>
+<a id="a203358b78c9ced81d7c8d23839747d25" name="a203358b78c9ced81d7c8d23839747d25"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a203358b78c9ced81d7c8d23839747d25">&#9670;&#160;</a></span>mqttClearHADiscovery()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void Supla::Protocol::HvacMqttHandler::mqttClearHADiscovery </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *</td>          <td class="paramname"><span class="paramname"><em>mqtt</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="classSupla_1_1Channel.html">Channel</a> *</td>          <td class="paramname"><span class="paramname"><em>ch</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">inline</span><span class="mlabel">override</span><span class="mlabel">virtual</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Reimplemented from <a class="el" href="classSupla_1_1Protocol_1_1MqttChannelHandler.html">Supla::Protocol::MqttChannelHandler</a>.</p>
+
+</div>
+</div>
 <a id="af23ad3329bd0753b19c2091e78bb8fb2" name="af23ad3329bd0753b19c2091e78bb8fb2"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#af23ad3329bd0753b19c2091e78bb8fb2">&#9670;&#160;</a></span>mqttHandledChannelType()</h2>
 
@@ -165,8 +210,8 @@ virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttClearHADi
 
 </div>
 </div>
-<a id="aa1e51bd9400ac308d1077c4a89bd024f" name="aa1e51bd9400ac308d1077c4a89bd024f"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#aa1e51bd9400ac308d1077c4a89bd024f">&#9670;&#160;</a></span>mqttProcessData()</h2>
+<a id="a526df3416ce6ee7182466ad9e0f7aff4" name="a526df3416ce6ee7182466ad9e0f7aff4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a526df3416ce6ee7182466ad9e0f7aff4">&#9670;&#160;</a></span>mqttProcessData()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -177,7 +222,7 @@ virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttClearHADi
         <tr>
           <td class="memname">bool Supla::Protocol::HvacMqttHandler::mqttProcessData </td>
           <td>(</td>
-          <td class="paramtype"><a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *</td>          <td class="paramname"><span class="paramname"><em>mqtt</em></span>, </td>
+          <td class="paramtype"><a class="el" href="classSupla_1_1Protocol_1_1Mqtt.html">Mqtt</a> *</td>          <td class="paramname"><span class="paramname"><em></em></span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
@@ -192,7 +237,12 @@ virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttClearHADi
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype"><a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *</td>          <td class="paramname"><span class="paramname"><em>element</em></span>&#160;)</td>
+          <td class="paramtype"><a class="el" href="classSupla_1_1Element.html">Element</a> *</td>          <td class="paramname"><span class="paramname"><em>element</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="classSupla_1_1Channel.html">Channel</a> *</td>          <td class="paramname"><span class="paramname"><em>ch</em></span>&#160;)</td>
         </tr>
       </table>
   </td>
@@ -202,12 +252,12 @@ virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttClearHADi
 </table>
 </div><div class="memdoc">
 
-<p>Implements <a class="el" href="classSupla_1_1Protocol_1_1MqttChannelHandler.html">Supla::Protocol::MqttChannelHandler</a>.</p>
+<p>Reimplemented from <a class="el" href="classSupla_1_1Protocol_1_1MqttChannelHandler.html">Supla::Protocol::MqttChannelHandler</a>.</p>
 
 </div>
 </div>
-<a id="a960c72c974fce2484ecad6e0a9ec8e26" name="a960c72c974fce2484ecad6e0a9ec8e26"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a960c72c974fce2484ecad6e0a9ec8e26">&#9670;&#160;</a></span>mqttPublishChannelState()</h2>
+<a id="a3061cd6d1b06781366c0107d6da7f0c4" name="a3061cd6d1b06781366c0107d6da7f0c4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3061cd6d1b06781366c0107d6da7f0c4">&#9670;&#160;</a></span>mqttPublishChannelState()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -223,7 +273,12 @@ virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttClearHADi
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype"><a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *</td>          <td class="paramname"><span class="paramname"><em>element</em></span>&#160;)</td>
+          <td class="paramtype"><a class="el" href="classSupla_1_1Element.html">Element</a> *</td>          <td class="paramname"><span class="paramname"><em></em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="classSupla_1_1Channel.html">Channel</a> *</td>          <td class="paramname"><span class="paramname"><em>ch</em></span>&#160;)</td>
         </tr>
       </table>
   </td>
@@ -233,12 +288,12 @@ virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttClearHADi
 </table>
 </div><div class="memdoc">
 
-<p>Implements <a class="el" href="classSupla_1_1Protocol_1_1MqttChannelHandler.html">Supla::Protocol::MqttChannelHandler</a>.</p>
+<p>Reimplemented from <a class="el" href="classSupla_1_1Protocol_1_1MqttChannelHandler.html">Supla::Protocol::MqttChannelHandler</a>.</p>
 
 </div>
 </div>
-<a id="a743db9189cb48e2f0eec9816df6212c4" name="a743db9189cb48e2f0eec9816df6212c4"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a743db9189cb48e2f0eec9816df6212c4">&#9670;&#160;</a></span>mqttPublishHADiscovery()</h2>
+<a id="a344575a79acdc7d543ca60157fbc4dcd" name="a344575a79acdc7d543ca60157fbc4dcd"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a344575a79acdc7d543ca60157fbc4dcd">&#9670;&#160;</a></span>mqttPublishHADiscovery()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -254,7 +309,12 @@ virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttClearHADi
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype"><a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *</td>          <td class="paramname"><span class="paramname"><em>element</em></span>&#160;)</td>
+          <td class="paramtype"><a class="el" href="classSupla_1_1Element.html">Element</a> *</td>          <td class="paramname"><span class="paramname"><em>element</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="classSupla_1_1Channel.html">Channel</a> *</td>          <td class="paramname"><span class="paramname"><em>ch</em></span>&#160;)</td>
         </tr>
       </table>
   </td>
@@ -268,8 +328,8 @@ virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttClearHADi
 
 </div>
 </div>
-<a id="a389ea4715badc9fa174fe21672c33b42" name="a389ea4715badc9fa174fe21672c33b42"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a389ea4715badc9fa174fe21672c33b42">&#9670;&#160;</a></span>mqttSubscribeChannel()</h2>
+<a id="a5c168be61a74582f854008faa25b84ff" name="a5c168be61a74582f854008faa25b84ff"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5c168be61a74582f854008faa25b84ff">&#9670;&#160;</a></span>mqttSubscribeChannel()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -285,7 +345,7 @@ virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttClearHADi
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype"><a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *</td>          <td class="paramname"><span class="paramname"><em>element</em></span>&#160;)</td>
+          <td class="paramtype"><a class="el" href="classSupla_1_1Channel.html">Channel</a> *</td>          <td class="paramname"><span class="paramname"><em>ch</em></span>&#160;)</td>
         </tr>
       </table>
   </td>
@@ -295,12 +355,12 @@ virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttClearHADi
 </table>
 </div><div class="memdoc">
 
-<p>Implements <a class="el" href="classSupla_1_1Protocol_1_1MqttChannelHandler.html">Supla::Protocol::MqttChannelHandler</a>.</p>
+<p>Reimplemented from <a class="el" href="classSupla_1_1Protocol_1_1MqttChannelHandler.html">Supla::Protocol::MqttChannelHandler</a>.</p>
 
 </div>
 </div>
-<a id="a24d3537e3a912c2a05bd1c2186e7f2ea" name="a24d3537e3a912c2a05bd1c2186e7f2ea"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a24d3537e3a912c2a05bd1c2186e7f2ea">&#9670;&#160;</a></span>mqttUnsubscribeChannel()</h2>
+<a id="a1402b9084fe595ee46a7e887467cda17" name="a1402b9084fe595ee46a7e887467cda17"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1402b9084fe595ee46a7e887467cda17">&#9670;&#160;</a></span>mqttUnsubscribeChannel()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -316,7 +376,7 @@ virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttClearHADi
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype"><a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *</td>          <td class="paramname"><span class="paramname"><em>element</em></span>&#160;)</td>
+          <td class="paramtype"><a class="el" href="classSupla_1_1Channel.html">Channel</a> *</td>          <td class="paramname"><span class="paramname"><em>ch</em></span>&#160;)</td>
         </tr>
       </table>
   </td>
@@ -326,7 +386,7 @@ virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>mqttClearHADi
 </table>
 </div><div class="memdoc">
 
-<p>Implements <a class="el" href="classSupla_1_1Protocol_1_1MqttChannelHandler.html">Supla::Protocol::MqttChannelHandler</a>.</p>
+<p>Reimplemented from <a class="el" href="classSupla_1_1Protocol_1_1MqttChannelHandler.html">Supla::Protocol::MqttChannelHandler</a>.</p>
 
 </div>
 </div>

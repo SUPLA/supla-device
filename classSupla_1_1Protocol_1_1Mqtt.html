@@ -91,6 +91,7 @@ $(function(){ initResizable(false); });
   <div class="summary">
 <a href="#pub-methods">Public Member Functions</a> &#124;
 <a href="#pro-methods">Protected Member Functions</a> &#124;
+<a href="#pro-static-methods">Static Protected Member Functions</a> &#124;
 <a href="#pro-attribs">Protected Attributes</a> &#124;
 <a href="#pro-static-attribs">Static Protected Attributes</a> &#124;
 <a href="#friends">Friends</a> &#124;
@@ -258,6 +259,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>unsubscribe</b> (cons
 <tr class="separator:a72cea8db5ee91acddce8339528c6dec5"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:af43aa1413ea91d337c7f27387bc6e88e" id="r_af43aa1413ea91d337c7f27387bc6e88e"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af43aa1413ea91d337c7f27387bc6e88e">notifyConfigChange</a> (int channelNumber) override</td></tr>
 <tr class="separator:af43aa1413ea91d337c7f27387bc6e88e"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a1a82f6b5d5cc28c05b90363822e5768e" id="r_a1a82f6b5d5cc28c05b90363822e5768e"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1a82f6b5d5cc28c05b90363822e5768e">notifyChannelFunctionChange</a> (const <a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> &amp;channel) override</td></tr>
+<tr class="separator:a1a82f6b5d5cc28c05b90363822e5768e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ae91ca28b80a0f92436beeacbbf9304f0" id="r_ae91ca28b80a0f92436beeacbbf9304f0"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae91ca28b80a0f92436beeacbbf9304f0">sendActionTrigger</a> (uint8_t channelNumber, uint32_t actionId) override</td></tr>
 <tr class="separator:ae91ca28b80a0f92436beeacbbf9304f0"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a119a902a36a7457cc1b07597459d09b0" id="r_a119a902a36a7457cc1b07597459d09b0"><td class="memItemLeft" align="right" valign="top"><a id="a119a902a36a7457cc1b07597459d09b0" name="a119a902a36a7457cc1b07597459d09b0"></a>
@@ -268,21 +271,12 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>sendChannelValueChang
 <tr class="memitem:acb0dbffc7ce2dafa13bf94b14e5c17f8" id="r_acb0dbffc7ce2dafa13bf94b14e5c17f8"><td class="memItemLeft" align="right" valign="top"><a id="acb0dbffc7ce2dafa13bf94b14e5c17f8" name="acb0dbffc7ce2dafa13bf94b14e5c17f8"></a>
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>processData</b> (const char *topic, const char *payload)</td></tr>
 <tr class="separator:acb0dbffc7ce2dafa13bf94b14e5c17f8"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:abb03bf4b95eedb0f41b02bcbfc4d1f5f" id="r_abb03bf4b95eedb0f41b02bcbfc4d1f5f"><td class="memItemLeft" align="right" valign="top"><a id="abb03bf4b95eedb0f41b02bcbfc4d1f5f" name="abb03bf4b95eedb0f41b02bcbfc4d1f5f"></a>
+<tr class="memitem:a18eb84beacfc9f3ff84a0beea75a31d4" id="r_a18eb84beacfc9f3ff84a0beea75a31d4"><td class="memItemLeft" align="right" valign="top"><a id="a18eb84beacfc9f3ff84a0beea75a31d4" name="a18eb84beacfc9f3ff84a0beea75a31d4"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>processRelayRequest</b> (const char *topic, const char *payload, <a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *element, <a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> *channel)</td></tr>
-<tr class="separator:abb03bf4b95eedb0f41b02bcbfc4d1f5f"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a165199cc1a4e5bceab5ce59d3186c20d" id="r_a165199cc1a4e5bceab5ce59d3186c20d"><td class="memItemLeft" align="right" valign="top"><a id="a165199cc1a4e5bceab5ce59d3186c20d" name="a165199cc1a4e5bceab5ce59d3186c20d"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>processRGBWRequest</b> (const char *topic, const char *payload, <a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *element, int channelNumber)</td></tr>
-<tr class="separator:a165199cc1a4e5bceab5ce59d3186c20d"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:af5c9b8be4a5dada57e57167a6feebf9a" id="r_af5c9b8be4a5dada57e57167a6feebf9a"><td class="memItemLeft" align="right" valign="top"><a id="af5c9b8be4a5dada57e57167a6feebf9a" name="af5c9b8be4a5dada57e57167a6feebf9a"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>processRGBRequest</b> (const char *topic, const char *payload, <a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *element, int channelNumber)</td></tr>
-<tr class="separator:af5c9b8be4a5dada57e57167a6feebf9a"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a697b5d5b47295441cda132cd2990d459" id="r_a697b5d5b47295441cda132cd2990d459"><td class="memItemLeft" align="right" valign="top"><a id="a697b5d5b47295441cda132cd2990d459" name="a697b5d5b47295441cda132cd2990d459"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>processDimmerRequest</b> (const char *topic, const char *payload, <a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *element, int channelNumber)</td></tr>
-<tr class="separator:a697b5d5b47295441cda132cd2990d459"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a240716145fe95fe5f30823f1548e2f4e" id="r_a240716145fe95fe5f30823f1548e2f4e"><td class="memItemLeft" align="right" valign="top"><a id="a240716145fe95fe5f30823f1548e2f4e" name="a240716145fe95fe5f30823f1548e2f4e"></a>
+<tr class="separator:a18eb84beacfc9f3ff84a0beea75a31d4"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:adda3d19cde4b943184eb19f4ef51c494" id="r_adda3d19cde4b943184eb19f4ef51c494"><td class="memItemLeft" align="right" valign="top"><a id="adda3d19cde4b943184eb19f4ef51c494" name="adda3d19cde4b943184eb19f4ef51c494"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>processRollerShutterRequest</b> (const char *topic, const char *payload, <a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *element, int channelNumber)</td></tr>
-<tr class="separator:a240716145fe95fe5f30823f1548e2f4e"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="separator:adda3d19cde4b943184eb19f4ef51c494"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="inherit_header pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer"><td colspan="2" onclick="javascript:dynsection.toggleInherit('pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer')"><img src="closed.png" alt="-"/>&#160;Public Member Functions inherited from <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Supla::Protocol::ProtocolLayer</a></td></tr>
 <tr class="memitem:a74a6ace996fc60a45fcfd150f835c849 inherit pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer" id="r_a74a6ace996fc60a45fcfd150f835c849"><td class="memItemLeft" align="right" valign="top">
 &#160;</td><td class="memItemRight" valign="bottom"><b>ProtocolLayer</b> (<a class="el" href="classSuplaDeviceClass.html">SuplaDeviceClass</a> *sdc)</td></tr>
@@ -444,75 +438,18 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>publishChannelAvailab
 <tr class="memitem:a45c6307ba343e5d6cc8a994b71c31f42" id="r_a45c6307ba343e5d6cc8a994b71c31f42"><td class="memItemLeft" align="right" valign="top"><a id="a45c6307ba343e5d6cc8a994b71c31f42" name="a45c6307ba343e5d6cc8a994b71c31f42"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>resetChannelAvailabilityCache</b> ()</td></tr>
 <tr class="separator:a45c6307ba343e5d6cc8a994b71c31f42"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a5563e633fefd29ecb95b788a3852c1b0" id="r_a5563e633fefd29ecb95b788a3852c1b0"><td class="memItemLeft" align="right" valign="top"><a id="a5563e633fefd29ecb95b788a3852c1b0" name="a5563e633fefd29ecb95b788a3852c1b0"></a>
-const char *&#160;</td><td class="memItemRight" valign="bottom"><b>getHAAvailability</b> (const <a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> *channel)</td></tr>
-<tr class="separator:a5563e633fefd29ecb95b788a3852c1b0"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ae6895d1cbea7aa2475959cd840b2a574" id="r_ae6895d1cbea7aa2475959cd840b2a574"><td class="memItemLeft" align="right" valign="top"><a id="ae6895d1cbea7aa2475959cd840b2a574" name="ae6895d1cbea7aa2475959cd840b2a574"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>getHAExpireAfter</b> (const <a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> *channel, char *result, size_t resultSize) const</td></tr>
-<tr class="separator:ae6895d1cbea7aa2475959cd840b2a574"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:abbd902d9b0953bb434c586cb96545857" id="r_abbd902d9b0953bb434c586cb96545857"><td class="memItemLeft" align="right" valign="top"><a id="abbd902d9b0953bb434c586cb96545857" name="abbd902d9b0953bb434c586cb96545857"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>processConfigChanges</b> ()</td></tr>
 <tr class="separator:abbd902d9b0953bb434c586cb96545857"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:affc6123c4d7a60081a048f06e0f87768" id="r_affc6123c4d7a60081a048f06e0f87768"><td class="memItemLeft" align="right" valign="top"><a id="affc6123c4d7a60081a048f06e0f87768" name="affc6123c4d7a60081a048f06e0f87768"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>publishHADiscovery</b> (int channel)</td></tr>
 <tr class="separator:affc6123c4d7a60081a048f06e0f87768"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a42ec48e5ac93685ae94a03689b016362" id="r_a42ec48e5ac93685ae94a03689b016362"><td class="memItemLeft" align="right" valign="top"><a id="a42ec48e5ac93685ae94a03689b016362" name="a42ec48e5ac93685ae94a03689b016362"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>publishHADiscoveryRelay</b> (<a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *)</td></tr>
-<tr class="separator:a42ec48e5ac93685ae94a03689b016362"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a0cb436025d7c314601d945a04583d096" id="r_a0cb436025d7c314601d945a04583d096"><td class="memItemLeft" align="right" valign="top"><a id="a0cb436025d7c314601d945a04583d096" name="a0cb436025d7c314601d945a04583d096"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>publishHADiscoveryRelay</b> (<a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *, <a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> *)</td></tr>
-<tr class="separator:a0cb436025d7c314601d945a04583d096"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a056496e7be142fa8ae911a035e150423" id="r_a056496e7be142fa8ae911a035e150423"><td class="memItemLeft" align="right" valign="top"><a id="a056496e7be142fa8ae911a035e150423" name="a056496e7be142fa8ae911a035e150423"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>publishHADiscoveryRelayImpulse</b> (<a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *)</td></tr>
-<tr class="separator:a056496e7be142fa8ae911a035e150423"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a4e84475ed13b3749d313c0bd613f9e5c" id="r_a4e84475ed13b3749d313c0bd613f9e5c"><td class="memItemLeft" align="right" valign="top"><a id="a4e84475ed13b3749d313c0bd613f9e5c" name="a4e84475ed13b3749d313c0bd613f9e5c"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>publishHADiscoveryRelayImpulse</b> (<a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *, <a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> *)</td></tr>
-<tr class="separator:a4e84475ed13b3749d313c0bd613f9e5c"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a6d94b8ed3d8e6a008d74d41263055c6b" id="r_a6d94b8ed3d8e6a008d74d41263055c6b"><td class="memItemLeft" align="right" valign="top"><a id="a6d94b8ed3d8e6a008d74d41263055c6b" name="a6d94b8ed3d8e6a008d74d41263055c6b"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>clearHADiscoveryRelayAlternativeTypes</b> (<a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> *channel, const char *currentType)</td></tr>
-<tr class="separator:a6d94b8ed3d8e6a008d74d41263055c6b"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a5a249148a65946e3bd8af49d5c77252c" id="r_a5a249148a65946e3bd8af49d5c77252c"><td class="memItemLeft" align="right" valign="top"><a id="a5a249148a65946e3bd8af49d5c77252c" name="a5a249148a65946e3bd8af49d5c77252c"></a>
+<tr class="memitem:a587315c21424b775ec4510d085f3a21b" id="r_a587315c21424b775ec4510d085f3a21b"><td class="memItemLeft" align="right" valign="top"><a id="a587315c21424b775ec4510d085f3a21b" name="a587315c21424b775ec4510d085f3a21b"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>clearHADiscoveryForChannel</b> (<a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> *channel)</td></tr>
-<tr class="separator:a5a249148a65946e3bd8af49d5c77252c"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a0fc6c32cdd9fdde4df20a2e319f9aa1d" id="r_a0fc6c32cdd9fdde4df20a2e319f9aa1d"><td class="memItemLeft" align="right" valign="top"><a id="a0fc6c32cdd9fdde4df20a2e319f9aa1d" name="a0fc6c32cdd9fdde4df20a2e319f9aa1d"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>clearRelayAlternativeStateTopics</b> (<a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> *channel, bool currentIsRoller)</td></tr>
-<tr class="separator:a0fc6c32cdd9fdde4df20a2e319f9aa1d"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:afbe809087ffd5d11439896d89c94019a" id="r_afbe809087ffd5d11439896d89c94019a"><td class="memItemLeft" align="right" valign="top"><a id="afbe809087ffd5d11439896d89c94019a" name="afbe809087ffd5d11439896d89c94019a"></a>
+<tr class="separator:a587315c21424b775ec4510d085f3a21b"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a3c61ea8f7e6af61c84bc01ecd8e5d70e" id="r_a3c61ea8f7e6af61c84bc01ecd8e5d70e"><td class="memItemLeft" align="right" valign="top"><a id="a3c61ea8f7e6af61c84bc01ecd8e5d70e" name="a3c61ea8f7e6af61c84bc01ecd8e5d70e"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>clearStateForChannel</b> (<a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> *channel)</td></tr>
-<tr class="separator:afbe809087ffd5d11439896d89c94019a"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ad87972b4352fd40a8f0ade4000d44211" id="r_ad87972b4352fd40a8f0ade4000d44211"><td class="memItemLeft" align="right" valign="top"><a id="ad87972b4352fd40a8f0ade4000d44211" name="ad87972b4352fd40a8f0ade4000d44211"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>publishHADiscoveryThermometer</b> (<a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *)</td></tr>
-<tr class="separator:ad87972b4352fd40a8f0ade4000d44211"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a2bcc6b8dc44a102f41da37302c353a34" id="r_a2bcc6b8dc44a102f41da37302c353a34"><td class="memItemLeft" align="right" valign="top"><a id="a2bcc6b8dc44a102f41da37302c353a34" name="a2bcc6b8dc44a102f41da37302c353a34"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>publishHADiscoveryHumidity</b> (<a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *)</td></tr>
-<tr class="separator:a2bcc6b8dc44a102f41da37302c353a34"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a4039f6eb8d24bfd71696b6936daad47a" id="r_a4039f6eb8d24bfd71696b6936daad47a"><td class="memItemLeft" align="right" valign="top"><a id="a4039f6eb8d24bfd71696b6936daad47a" name="a4039f6eb8d24bfd71696b6936daad47a"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>publishHADiscoveryActionTrigger</b> (<a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *)</td></tr>
-<tr class="separator:a4039f6eb8d24bfd71696b6936daad47a"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ae76d9de7d9c884ef98f3e48d36efae57" id="r_ae76d9de7d9c884ef98f3e48d36efae57"><td class="memItemLeft" align="right" valign="top"><a id="ae76d9de7d9c884ef98f3e48d36efae57" name="ae76d9de7d9c884ef98f3e48d36efae57"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>publishHADiscoveryEM</b> (<a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *)</td></tr>
-<tr class="separator:ae76d9de7d9c884ef98f3e48d36efae57"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a3f50f0346fb69c4a6a74ab002971778e" id="r_a3f50f0346fb69c4a6a74ab002971778e"><td class="memItemLeft" align="right" valign="top"><a id="a3f50f0346fb69c4a6a74ab002971778e" name="a3f50f0346fb69c4a6a74ab002971778e"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>publishHADiscoveryRGB</b> (<a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *)</td></tr>
-<tr class="separator:a3f50f0346fb69c4a6a74ab002971778e"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ac68c4b6005d595c879daba7b889ae49b" id="r_ac68c4b6005d595c879daba7b889ae49b"><td class="memItemLeft" align="right" valign="top"><a id="ac68c4b6005d595c879daba7b889ae49b" name="ac68c4b6005d595c879daba7b889ae49b"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>publishHADiscoveryDimmer</b> (<a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *)</td></tr>
-<tr class="separator:ac68c4b6005d595c879daba7b889ae49b"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a948e2115fbe835e5c3caf3d79d515126" id="r_a948e2115fbe835e5c3caf3d79d515126"><td class="memItemLeft" align="right" valign="top"><a id="a948e2115fbe835e5c3caf3d79d515126" name="a948e2115fbe835e5c3caf3d79d515126"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>publishHADiscoveryBinarySensor</b> (<a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *)</td></tr>
-<tr class="separator:a948e2115fbe835e5c3caf3d79d515126"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a3d7917e9b8a0ab42cf76765ebcf29c30" id="r_a3d7917e9b8a0ab42cf76765ebcf29c30"><td class="memItemLeft" align="right" valign="top"><a id="a3d7917e9b8a0ab42cf76765ebcf29c30" name="a3d7917e9b8a0ab42cf76765ebcf29c30"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>publishHADiscoveryRollerShutter</b> (<a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *)</td></tr>
-<tr class="separator:a3d7917e9b8a0ab42cf76765ebcf29c30"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a7b2d6aa5ad55156ee804fc8941ff93b8" id="r_a7b2d6aa5ad55156ee804fc8941ff93b8"><td class="memItemLeft" align="right" valign="top"><a id="a7b2d6aa5ad55156ee804fc8941ff93b8" name="a7b2d6aa5ad55156ee804fc8941ff93b8"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>publishHADiscoveryEMParameter</b> (<a class="el" href="classSupla_1_1Element.html">Supla::Element</a> *element, int parameterId, const char *parameterName, const char *units, Supla::Protocol::HAStateClass stateClass, Supla::Protocol::HADeviceClass deviceClass)</td></tr>
-<tr class="separator:a7b2d6aa5ad55156ee804fc8941ff93b8"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ac10553b450b387480ef2a2d30e70af48" id="r_ac10553b450b387480ef2a2d30e70af48"><td class="memItemLeft" align="right" valign="top"><a id="ac10553b450b387480ef2a2d30e70af48" name="ac10553b450b387480ef2a2d30e70af48"></a>
-const char *&#160;</td><td class="memItemRight" valign="bottom"><b>getActionTriggerType</b> (uint8_t actionIdx)</td></tr>
-<tr class="separator:ac10553b450b387480ef2a2d30e70af48"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:acc4d5b35f93a2e750cfb8063feb8f6a2" id="r_acc4d5b35f93a2e750cfb8063feb8f6a2"><td class="memItemLeft" align="right" valign="top"><a id="acc4d5b35f93a2e750cfb8063feb8f6a2" name="acc4d5b35f93a2e750cfb8063feb8f6a2"></a>
-bool&#160;</td><td class="memItemRight" valign="bottom"><b>isActionTriggerEnabled</b> (<a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> *ch, uint8_t actionIdx)</td></tr>
-<tr class="separator:acc4d5b35f93a2e750cfb8063feb8f6a2"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="separator:a3c61ea8f7e6af61c84bc01ecd8e5d70e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ad4555529d1efa62e743607220aa267e8" id="r_ad4555529d1efa62e743607220aa267e8"><td class="memItemLeft" align="right" valign="top"><a id="ad4555529d1efa62e743607220aa267e8" name="ad4555529d1efa62e743607220aa267e8"></a>
 virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>publishImp</b> (const char *topic, const char *payload, int qos, bool retain)=0</td></tr>
 <tr class="separator:ad4555529d1efa62e743607220aa267e8"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -522,27 +459,18 @@ virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>subscribeImp<
 <tr class="memitem:adfdbc93c1f796fda0d52ce6cab84607f" id="r_adfdbc93c1f796fda0d52ce6cab84607f"><td class="memItemLeft" align="right" valign="top"><a id="adfdbc93c1f796fda0d52ce6cab84607f" name="adfdbc93c1f796fda0d52ce6cab84607f"></a>
 virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>unsubscribeImp</b> (const char *topic)=0</td></tr>
 <tr class="separator:adfdbc93c1f796fda0d52ce6cab84607f"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a3b962e428311345ce647a175b7f926d2" id="r_a3b962e428311345ce647a175b7f926d2"><td class="memItemLeft" align="right" valign="top"><a id="a3b962e428311345ce647a175b7f926d2" name="a3b962e428311345ce647a175b7f926d2"></a>
-const char *&#160;</td><td class="memItemRight" valign="bottom"><b>getStateClassStr</b> (Supla::Protocol::HAStateClass stateClass)</td></tr>
-<tr class="separator:a3b962e428311345ce647a175b7f926d2"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a2df9897cbbd3649350f3b9370283d063" id="r_a2df9897cbbd3649350f3b9370283d063"><td class="memItemLeft" align="right" valign="top"><a id="a2df9897cbbd3649350f3b9370283d063" name="a2df9897cbbd3649350f3b9370283d063"></a>
-const char *&#160;</td><td class="memItemRight" valign="bottom"><b>getDeviceClassStr</b> (Supla::Protocol::HADeviceClass deviceClass)</td></tr>
-<tr class="separator:a2df9897cbbd3649350f3b9370283d063"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a5c3432756cab31eccc7d217593fcdeb3" id="r_a5c3432756cab31eccc7d217593fcdeb3"><td class="memItemLeft" align="right" valign="top"><a id="a5c3432756cab31eccc7d217593fcdeb3" name="a5c3432756cab31eccc7d217593fcdeb3"></a>
-const char *&#160;</td><td class="memItemRight" valign="bottom"><b>getRelayChannelName</b> (int channelFunction) const</td></tr>
-<tr class="separator:a5c3432756cab31eccc7d217593fcdeb3"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:afb681cf4a573e094432c357f8f01b32e" id="r_afb681cf4a573e094432c357f8f01b32e"><td class="memItemLeft" align="right" valign="top"><a id="afb681cf4a573e094432c357f8f01b32e" name="afb681cf4a573e094432c357f8f01b32e"></a>
-const char *&#160;</td><td class="memItemRight" valign="bottom"><b>getBinarySensorChannelName</b> (int channelFunction) const</td></tr>
-<tr class="separator:afb681cf4a573e094432c357f8f01b32e"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:adf85906a55a15de37078cee8cfa7c92a" id="r_adf85906a55a15de37078cee8cfa7c92a"><td class="memItemLeft" align="right" valign="top"><a id="adf85906a55a15de37078cee8cfa7c92a" name="adf85906a55a15de37078cee8cfa7c92a"></a>
-bool&#160;</td><td class="memItemRight" valign="bottom"><b>isPayloadOn</b> (const char *)</td></tr>
-<tr class="separator:adf85906a55a15de37078cee8cfa7c92a"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ab88a84274c671f25e2338f83b6726715" id="r_ab88a84274c671f25e2338f83b6726715"><td class="memItemLeft" align="right" valign="top"><a id="ab88a84274c671f25e2338f83b6726715" name="ab88a84274c671f25e2338f83b6726715"></a>
-bool&#160;</td><td class="memItemRight" valign="bottom"><b>isOpenClosedBinarySensorFunction</b> (int channelFunction) const</td></tr>
-<tr class="separator:ab88a84274c671f25e2338f83b6726715"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a108f0ffc711059bd2f5fa4f8688051f9" id="r_a108f0ffc711059bd2f5fa4f8688051f9"><td class="memItemLeft" align="right" valign="top"><a id="a108f0ffc711059bd2f5fa4f8688051f9" name="a108f0ffc711059bd2f5fa4f8688051f9"></a>
+<a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> *&#160;</td><td class="memItemRight" valign="bottom"><b>getChannel</b> (int number, <a class="el" href="classSupla_1_1Element.html">Supla::Element</a> **owner=nullptr) const</td></tr>
+<tr class="separator:a108f0ffc711059bd2f5fa4f8688051f9"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a51800626b1f5156194b5ff0274cf23cc" id="r_a51800626b1f5156194b5ff0274cf23cc"><td class="memItemLeft" align="right" valign="top"><a id="a51800626b1f5156194b5ff0274cf23cc" name="a51800626b1f5156194b5ff0274cf23cc"></a>
 <a class="el" href="classSupla_1_1Protocol_1_1MqttChannelHandler.html">MqttChannelHandler</a> *&#160;</td><td class="memItemRight" valign="bottom"><b>findChannelHandler</b> (int channelType) const</td></tr>
 <tr class="separator:a51800626b1f5156194b5ff0274cf23cc"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pro-static-methods" name="pro-static-methods"></a>
+Static Protected Member Functions</h2></td></tr>
+<tr class="memitem:a5631f0ecacbea36cb025e3f17c03a0f2" id="r_a5631f0ecacbea36cb025e3f17c03a0f2"><td class="memItemLeft" align="right" valign="top"><a id="a5631f0ecacbea36cb025e3f17c03a0f2" name="a5631f0ecacbea36cb025e3f17c03a0f2"></a>
+static bool&#160;</td><td class="memItemRight" valign="bottom"><b>parsePercentage</b> (const char *payload, int *percentage)</td></tr>
+<tr class="separator:a5631f0ecacbea36cb025e3f17c03a0f2"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pro-attribs" name="pro-attribs"></a>
 Protected Attributes</h2></td></tr>
@@ -609,9 +537,6 @@ uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>channelAvailabilit
 <tr class="memitem:a9876dcbca8bdad16cab6c7c605d8b8f0" id="r_a9876dcbca8bdad16cab6c7c605d8b8f0"><td class="memItemLeft" align="right" valign="top"><a id="a9876dcbca8bdad16cab6c7c605d8b8f0" name="a9876dcbca8bdad16cab6c7c605d8b8f0"></a>
 uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>channelOnlineButNotAvailableBit</b> [CHANNEL_AVAILABILITY_BIT_SIZE] = {}</td></tr>
 <tr class="separator:a9876dcbca8bdad16cab6c7c605d8b8f0"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:af1bd8eca9e2b5f9a1aa0f7b76b6add7e" id="r_af1bd8eca9e2b5f9a1aa0f7b76b6add7e"><td class="memItemLeft" align="right" valign="top"><a id="af1bd8eca9e2b5f9a1aa0f7b76b6add7e" name="af1bd8eca9e2b5f9a1aa0f7b76b6add7e"></a>
-char&#160;</td><td class="memItemRight" valign="bottom"><b>haAvailability</b> [HA_AVAILABILITY_BUFFER_SIZE] = {}</td></tr>
-<tr class="separator:af1bd8eca9e2b5f9a1aa0f7b76b6add7e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a0903353d02185eb21cd1b1a3815bd9ed" id="r_a0903353d02185eb21cd1b1a3815bd9ed"><td class="memItemLeft" align="right" valign="top"><a id="a0903353d02185eb21cd1b1a3815bd9ed" name="a0903353d02185eb21cd1b1a3815bd9ed"></a>
 <a class="el" href="classSupla_1_1Uptime.html">Supla::Uptime</a>&#160;</td><td class="memItemRight" valign="bottom"><b>uptime</b></td></tr>
 <tr class="separator:a0903353d02185eb21cd1b1a3815bd9ed"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -635,9 +560,6 @@ Static Protected Attributes</h2></td></tr>
 <tr class="separator:a2ffce5c21698ec4aa91711493dd39b42"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a2c59a3923b0575e961374d85e0cbf0ff" id="r_a2c59a3923b0575e961374d85e0cbf0ff"><td class="memItemLeft" align="right" valign="top">static constexpr size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2c59a3923b0575e961374d85e0cbf0ff">CHANNEL_AVAILABILITY_BIT_SIZE</a></td></tr>
 <tr class="separator:a2c59a3923b0575e961374d85e0cbf0ff"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a25d142609c2e7333f836c4fb93f24018" id="r_a25d142609c2e7333f836c4fb93f24018"><td class="memItemLeft" align="right" valign="top"><a id="a25d142609c2e7333f836c4fb93f24018" name="a25d142609c2e7333f836c4fb93f24018"></a>
-static constexpr size_t&#160;</td><td class="memItemRight" valign="bottom"><b>HA_AVAILABILITY_BUFFER_SIZE</b> = 400</td></tr>
-<tr class="separator:a25d142609c2e7333f836c4fb93f24018"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="inherit_header pro_static_attribs_classSupla_1_1Protocol_1_1ProtocolLayer"><td colspan="2" onclick="javascript:dynsection.toggleInherit('pro_static_attribs_classSupla_1_1Protocol_1_1ProtocolLayer')"><img src="closed.png" alt="-"/>&#160;Static Protected Attributes inherited from <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Supla::Protocol::ProtocolLayer</a></td></tr>
 <tr class="memitem:a220f8110fcb384c45bf376b35f114e21 inherit pro_static_attribs_classSupla_1_1Protocol_1_1ProtocolLayer" id="r_a220f8110fcb384c45bf376b35f114e21"><td class="memItemLeft" align="right" valign="top">
 static <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">ProtocolLayer</a> *&#160;</td><td class="memItemRight" valign="bottom"><b>firstPtr</b> = nullptr</td></tr>
@@ -645,12 +567,18 @@ static <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Protoco
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="friends" name="friends"></a>
 Friends</h2></td></tr>
-<tr class="memitem:a2addeb5d7f49ab450e331367cd59cd49" id="r_a2addeb5d7f49ab450e331367cd59cd49"><td class="memItemLeft" align="right" valign="top"><a id="a2addeb5d7f49ab450e331367cd59cd49" name="a2addeb5d7f49ab450e331367cd59cd49"></a>
-class&#160;</td><td class="memItemRight" valign="bottom"><b>HvacMqttHandler</b></td></tr>
-<tr class="separator:a2addeb5d7f49ab450e331367cd59cd49"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ad73163b155e2a75e06411d7c5474da4b" id="r_ad73163b155e2a75e06411d7c5474da4b"><td class="memItemLeft" align="right" valign="top"><a id="ad73163b155e2a75e06411d7c5474da4b" name="ad73163b155e2a75e06411d7c5474da4b"></a>
-class&#160;</td><td class="memItemRight" valign="bottom"><b>ImpulseCounterMqttHandler</b></td></tr>
-<tr class="separator:ad73163b155e2a75e06411d7c5474da4b"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a307e1cd667bb2888930bb50942a8abcb" id="r_a307e1cd667bb2888930bb50942a8abcb"><td class="memItemLeft" align="right" valign="top"><a id="a307e1cd667bb2888930bb50942a8abcb" name="a307e1cd667bb2888930bb50942a8abcb"></a>
+class&#160;</td><td class="memItemRight" valign="bottom"><b>DiscoveryJson</b></td></tr>
+<tr class="separator:a307e1cd667bb2888930bb50942a8abcb"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a31f9e53be80854878c658cf78a7b44fd" id="r_a31f9e53be80854878c658cf78a7b44fd"><td class="memItemLeft" align="right" valign="top"><a id="a31f9e53be80854878c658cf78a7b44fd" name="a31f9e53be80854878c658cf78a7b44fd"></a>
+class&#160;</td><td class="memItemRight" valign="bottom"><b>ActionTriggerMqttHandler</b></td></tr>
+<tr class="separator:a31f9e53be80854878c658cf78a7b44fd"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a630ee22f8c75ea50336d569235c3a5dd" id="r_a630ee22f8c75ea50336d569235c3a5dd"><td class="memItemLeft" align="right" valign="top"><a id="a630ee22f8c75ea50336d569235c3a5dd" name="a630ee22f8c75ea50336d569235c3a5dd"></a>
+class&#160;</td><td class="memItemRight" valign="bottom"><b>RelayMqttHandler</b></td></tr>
+<tr class="separator:a630ee22f8c75ea50336d569235c3a5dd"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a6ddfe17040a00823917b02a2f44066f4" id="r_a6ddfe17040a00823917b02a2f44066f4"><td class="memItemLeft" align="right" valign="top"><a id="a6ddfe17040a00823917b02a2f44066f4" name="a6ddfe17040a00823917b02a2f44066f4"></a>
+class&#160;</td><td class="memItemRight" valign="bottom"><b>LightingMqttHandler</b></td></tr>
+<tr class="separator:a6ddfe17040a00823917b02a2f44066f4"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="inherited" name="inherited"></a>
 Additional Inherited Members</h2></td></tr>
@@ -868,6 +796,33 @@ static bool&#160;</td><td class="memItemRight" valign="bottom"><b>IsAnyUpdatePen
           <td class="memname">bool Supla::Protocol::Mqtt::isUpdatePending </td>
           <td>(</td>
           <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">override</span><span class="mlabel">virtual</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Reimplemented from <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Supla::Protocol::ProtocolLayer</a>.</p>
+
+</div>
+</div>
+<a id="a1a82f6b5d5cc28c05b90363822e5768e" name="a1a82f6b5d5cc28c05b90363822e5768e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1a82f6b5d5cc28c05b90363822e5768e">&#9670;&#160;</a></span>notifyChannelFunctionChange()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void Mqtt::notifyChannelFunctionChange </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>channel</em></span></td><td>)</td>
           <td></td>
         </tr>
       </table>
@@ -1104,6 +1059,7 @@ static bool&#160;</td><td class="memItemRight" valign="bottom"><b>IsAnyUpdatePen
 <hr/>The documentation for this class was generated from the following files:<ul>
 <li>src/supla/protocol/<a class="el" href="mqtt_8h_source.html">mqtt.h</a></li>
 <li>src/supla/protocol/<b>mqtt.cpp</b></li>
+<li>src/supla/protocol/mqtt/<b>relay_mqtt.cpp</b></li>
 </ul>
 </div><!-- contents -->
 <!-- start footer part -->

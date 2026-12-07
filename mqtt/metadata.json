@@ -16,6 +16,18 @@
         "MqttChannelDispatchTests.processDataCoversControlTypes"
       ]
     },
+    "{prefix}/channels/{channel}/set/white_temperature": {
+      "title": "Set white color temperature",
+      "payload_type": "integer",
+      "range": "0..100",
+      "description": "Sets white color temperature on the SUPLA scale. 0 is warm and 100 is cool. The command preserves on/off state, brightness, and RGB values.",
+      "availability": "DIMMER_CCT and DIMMER_CCT_AND_RGB functions.",
+      "optional": false,
+      "tested_payloads": ["0", "100"],
+      "confirmed_by_tests": [
+        "MqttChannelDispatchTests.WhiteTemperatureDoesNotChangeOtherValues"
+      ]
+    },
     "{prefix}/channels/{channel}/set/on": {
       "title": "Set relay state",
       "payload_type": "string",
@@ -62,6 +74,14 @@
       "range": "0..100",
       "description": "Current dimmer brightness.",
       "availability": "Dimmer-capable channels.",
+      "optional": false
+    },
+    "{prefix}/channels/{channel}/state/white_temperature": {
+      "title": "White color temperature",
+      "payload_type": "integer",
+      "range": "0..100",
+      "description": "Current white color temperature on the SUPLA scale, from warm (0) to cool (100).",
+      "availability": "DIMMER_CCT and DIMMER_CCT_AND_RGB functions.",
       "optional": false
     },
     "{prefix}/channels/{channel}/state/humidity": {
@@ -175,7 +195,22 @@
       "payload_type": "json",
       "description": "Home Assistant MQTT discovery configuration for a light relay channel.",
       "availability": "Light-switch relay functions.",
-      "optional": false
+      "optional": false,
+      "overrides": {
+        "home_assistant.dimmer": {
+          "description": "Home Assistant MQTT discovery configuration for a dimmer.",
+          "availability": "DIMMER function on a legacy dimmer channel."
+        },
+        "home_assistant.rgb": {
+          "description": "Home Assistant MQTT discovery configuration for an RGB light.",
+          "availability": "RGBLIGHTING function on a legacy RGB channel."
+        },
+        "home_assistant.lighting.rgb_cct": {
+          "description": "The active channel function determines whether discovery exposes a Dimmer, CCT or RGB entity. Combined functions expose two independent entities. The NONE function exposes no entities. The white part keeps sub-ID 0 and RGB keeps sub-ID 1.",
+          "availability": "Active functions on configurable lighting channels.",
+          "compatibility": "CCT discovery converts between the SUPLA scale and kelvins. Use the SDK build definitions `SUPLA_MQTT_CCT_MIN_KELVIN` and `SUPLA_MQTT_CCT_MAX_KELVIN` to override the default 2700–6500 K range."
+        }
+      }
     },
     "{prefix}/state/connected": {
       "title": "Connection state",
@@ -319,8 +354,8 @@
         "turn_off",
         "toggle"
       ],
-      "description": "Controls the dimmer part of a combined dimmer and RGB channel.",
-      "availability": "Combined dimmer and RGB channels.",
+      "description": "Controls the white component independently of RGB.",
+      "availability": "Active white component on configurable lighting channels.",
       "optional": false
     },
     "{prefix}/channels/{channel}/execute_action/rgb": {
@@ -331,8 +366,8 @@
         "turn_off",
         "toggle"
       ],
-      "description": "Controls the RGB part of a combined dimmer and RGB channel.",
-      "availability": "Combined dimmer and RGB channels.",
+      "description": "Controls the RGB component independently of white.",
+      "availability": "Active RGB component on configurable lighting channels.",
       "optional": false,
       "tested_payloads": [
         "turn_off"
@@ -537,8 +572,8 @@
         "true",
         "false"
       ],
-      "description": "Current on/off state of the dimmer part.",
-      "availability": "Combined dimmer and RGB channels.",
+      "description": "Current on/off state of the white component.",
+      "availability": "Active white component on configurable lighting channels.",
       "optional": false
     },
     "{prefix}/channels/{channel}/state/rgb/on": {
@@ -548,8 +583,8 @@
         "true",
         "false"
       ],
-      "description": "Current on/off state of the RGB part.",
-      "availability": "Combined dimmer and RGB channels.",
+      "description": "Current on/off state of the RGB component.",
+      "availability": "Active RGB component on configurable lighting channels.",
       "optional": false
     },
     "{prefix}/channels/{channel}/state/total_forward_active_energy": {

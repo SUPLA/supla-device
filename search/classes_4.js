@@ -13,12 +13,13 @@ var searchData=
   ['directionalkeys_10',['DirectionalKeys',['../structSupla_1_1SupLan_1_1DirectionalKeys.html',1,'Supla::SupLan']]],
   ['disableuserinterfaceparameter_11',['DisableUserInterfaceParameter',['../classSupla_1_1Html_1_1DisableUserInterfaceParameter.html',1,'Supla::Html']]],
   ['discovery_12',['Discovery',['../structSupla_1_1Protocol_1_1SuplaSrpc_1_1Discovery.html',1,'Supla::Protocol::SuplaSrpc']]],
-  ['distance_13',['Distance',['../classSupla_1_1Sensor_1_1Distance.html',1,'Supla::Sensor']]],
-  ['divbegin_14',['DivBegin',['../classSupla_1_1Html_1_1DivBegin.html',1,'Supla::Html']]],
-  ['divend_15',['DivEnd',['../classSupla_1_1Html_1_1DivEnd.html',1,'Supla::Html']]],
-  ['downloadeddefinitionstore_16',['DownloadedDefinitionStore',['../classSupla_1_1Suplet_1_1DownloadedDefinitionStore.html',1,'Supla::Suplet']]],
-  ['ds1307rtc_17',['DS1307RTC',['../classSupla_1_1DS1307RTC.html',1,'Supla']]],
-  ['ds18b20_18',['DS18B20',['../classSupla_1_1Sensor_1_1DS18B20.html',1,'Supla::Sensor']]],
-  ['ds3231rtc_19',['DS3231RTC',['../classSupla_1_1DS3231RTC.html',1,'Supla']]],
-  ['dssensorconfig_20',['DsSensorConfig',['../structSupla_1_1Sensor_1_1DsSensorConfig.html',1,'Supla::Sensor']]]
+  ['discoveryjson_13',['DiscoveryJson',['../classSupla_1_1Protocol_1_1DiscoveryJson.html',1,'Supla::Protocol']]],
+  ['distance_14',['Distance',['../classSupla_1_1Sensor_1_1Distance.html',1,'Supla::Sensor']]],
+  ['divbegin_15',['DivBegin',['../classSupla_1_1Html_1_1DivBegin.html',1,'Supla::Html']]],
+  ['divend_16',['DivEnd',['../classSupla_1_1Html_1_1DivEnd.html',1,'Supla::Html']]],
+  ['downloadeddefinitionstore_17',['DownloadedDefinitionStore',['../classSupla_1_1Suplet_1_1DownloadedDefinitionStore.html',1,'Supla::Suplet']]],
+  ['ds1307rtc_18',['DS1307RTC',['../classSupla_1_1DS1307RTC.html',1,'Supla']]],
+  ['ds18b20_19',['DS18B20',['../classSupla_1_1Sensor_1_1DS18B20.html',1,'Supla::Sensor']]],
+  ['ds3231rtc_20',['DS3231RTC',['../classSupla_1_1DS3231RTC.html',1,'Supla']]],
+  ['dssensorconfig_21',['DsSensorConfig',['../structSupla_1_1Sensor_1_1DsSensorConfig.html',1,'Supla::Sensor']]]
 ];

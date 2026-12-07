@@ -61,6 +61,11 @@
         "description": "Ustawia jasność kanału.",
         "availability": "Kanały obsługujące ściemnianie."
       },
+      "{prefix}/channels/{channel}/set/white_temperature": {
+        "title": "Ustaw temperaturę barwową bieli",
+        "description": "Ustawia temperaturę barwową bieli w skali SUPLA. 0 oznacza biel ciepłą, a 100 zimną. Polecenie zachowuje stan włączenia, jasność i wartości RGB.",
+        "availability": "Funkcje DIMMER_CCT i DIMMER_CCT_AND_RGB."
+      },
       "{prefix}/channels/{channel}/set/on": {
         "title": "Ustaw stan przekaźnika",
         "description": "Zmienia stan wyjścia przekaźnikowego. Wielkość liter nie ma znaczenia.",
@@ -76,6 +81,11 @@
         "title": "Stan jasności",
         "description": "Bieżąca jasność ściemniacza.",
         "availability": "Kanały obsługujące ściemnianie."
+      },
+      "{prefix}/channels/{channel}/state/white_temperature": {
+        "title": "Temperatura barwowa bieli",
+        "description": "Bieżąca temperatura barwowa bieli w skali SUPLA, od ciepłej (0) do zimnej (100).",
+        "availability": "Funkcje DIMMER_CCT i DIMMER_CCT_AND_RGB."
       },
       "{prefix}/channels/{channel}/state/humidity": {
         "title": "Wilgotność",
@@ -152,7 +162,22 @@
       "homeassistant/light/supla/000000000000_{channel}_{sub_id}/config": {
         "title": "Konfiguracja discovery światła",
         "description": "Konfiguracja MQTT Discovery Home Assistanta dla kanału przekaźnika światła.",
-        "availability": "Funkcje przekaźników światła."
+        "availability": "Funkcje przekaźników światła.",
+        "overrides": {
+          "home_assistant.dimmer": {
+            "description": "Konfiguracja MQTT Discovery Home Assistanta dla ściemniacza.",
+            "availability": "Funkcja DIMMER na kanale ściemniacza typu legacy."
+          },
+          "home_assistant.rgb": {
+            "description": "Konfiguracja MQTT Discovery Home Assistanta dla światła RGB.",
+            "availability": "Funkcja RGBLIGHTING na kanale RGB typu legacy."
+          },
+          "home_assistant.lighting.rgb_cct": {
+            "description": "Aktywna funkcja kanału określa, czy discovery udostępnia encję Dimmer, CCT czy RGB. Funkcje łączone udostępniają dwie niezależne encje. Dla funkcji NONE lista encji jest pusta. Część biała zachowuje sub-ID 0, a RGB sub-ID 1.",
+            "availability": "Aktywne funkcje na konfigurowalnych kanałach oświetlenia.",
+            "compatibility": "Discovery CCT przelicza skalę SUPLA na kelwiny. Definicje kompilacji SDK `SUPLA_MQTT_CCT_MIN_KELVIN` i `SUPLA_MQTT_CCT_MAX_KELVIN` pozwalają zmienić domyślny zakres 2700–6500 K."
+          }
+        }
       },
       "{prefix}/state/connected": {
         "title": "Stan połączenia",
@@ -223,13 +248,13 @@
       },
       "{prefix}/channels/{channel}/execute_action/dimmer": {
         "title": "Wykonaj akcję ściemniacza",
-        "description": "Steruje częścią ściemniacza w połączonym kanale ściemniacza i RGB.",
-        "availability": "Połączone kanały ściemniacza i RGB."
+        "description": "Steruje częścią białą niezależnie od RGB.",
+        "availability": "Aktywna część biała konfigurowalnych kanałów oświetlenia."
       },
       "{prefix}/channels/{channel}/execute_action/rgb": {
         "title": "Wykonaj akcję RGB",
-        "description": "Steruje częścią RGB w połączonym kanale ściemniacza i RGB.",
-        "availability": "Połączone kanały ściemniacza i RGB."
+        "description": "Steruje częścią RGB niezależnie od bieli.",
+        "availability": "Aktywna część RGB konfigurowalnych kanałów oświetlenia."
       },
       "{prefix}/channels/{channel}/set/closing_percentage": {
         "title": "Ustaw procent zamknięcia",
@@ -313,13 +338,13 @@
       },
       "{prefix}/channels/{channel}/state/dimmer/on": {
         "title": "Stan włączenia ściemniacza",
-        "description": "Bieżący stan włączenia części ściemniacza.",
-        "availability": "Połączone kanały ściemniacza i RGB."
+        "description": "Bieżący stan włączenia części białej.",
+        "availability": "Aktywna część biała konfigurowalnych kanałów oświetlenia."
       },
       "{prefix}/channels/{channel}/state/rgb/on": {
         "title": "Stan włączenia RGB",
         "description": "Bieżący stan włączenia części RGB.",
-        "availability": "Połączone kanały ściemniacza i RGB."
+        "availability": "Aktywna część RGB konfigurowalnych kanałów oświetlenia."
       },
       "{prefix}/channels/{channel}/state/total_forward_active_energy": {
         "title": "Całkowita pobrana energia czynna",

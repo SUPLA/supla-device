@@ -1,3 +1,5 @@
 <map id="Graphical Class Hierarchy" name="Graphical Class Hierarchy">
-<area shape="rect" id="Node000000" href="$structSupla_1_1Protocol_1_1SuplaSrpc_1_1Discovery.html" title=" " alt="" coords="5,5,180,46"/>
+<area shape="rect" id="Node000000" href="$classSupla_1_1Protocol_1_1SupLanTransportLifecycle.html" title=" " alt="" coords="5,5,220,46"/>
+<area shape="rect" id="Node000001" href="$classSupla_1_1Device_1_1SupLanNetworkTransport.html" title=" " alt="" coords="268,5,468,46"/>
+<area shape="poly" id="edge266_Node000000_Node000001" title=" " alt="" coords="235,23,267,23,267,28,235,28"/>
 </map>

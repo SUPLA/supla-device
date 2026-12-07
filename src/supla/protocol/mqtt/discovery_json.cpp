@@ -16,6 +16,16 @@
 
 namespace Supla {
 namespace Protocol {
+
+void DiscoveryJson::clear(Mqtt &mqtt,
+                          const Channel &channel,
+                          const char *component,
+                          int subId) {
+  char objectId[30] = {};
+  mqtt.generateObjectId(objectId, channel.getChannelNumber(), subId);
+  auto topic = mqtt.getHADiscoveryTopic(component, objectId);
+  mqtt.publish(topic.c_str(), "", -1, 1, true);
+}
 namespace {
 
 char hexDigit(uint8_t value) {

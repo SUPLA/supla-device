@@ -65,6 +65,11 @@ enum HADeviceClass {
 // A null output counts bytes. The same renderer then writes the exact payload.
 class DiscoveryJson {
  public:
+  static void clear(Mqtt &mqtt,
+                    const Channel &channel,
+                    const char *component,
+                    int subId);
+
   enum class Kind : uint8_t { Entity, ExpiringEntity, Meter, Counter, Trigger };
 
   template <typename Render>

@@ -23,7 +23,8 @@ namespace Supla {
 
 namespace Protocol {
 
-class HvacMqttHandler;
+class ActionTriggerMqttHandler;
+class RelayMqttHandler;
 
 class Mqtt : public ProtocolLayer {
  public:
@@ -107,33 +108,8 @@ class Mqtt : public ProtocolLayer {
   void resetChannelAvailabilityCache();
   void processConfigChanges();
   void publishHADiscovery(int channel);
-  void publishHADiscoveryRelay(Supla::Element *);
-  void publishHADiscoveryRelay(Supla::Element *, Supla::Channel *);
-  void publishHADiscoveryRelayImpulse(Supla::Element *);
-  void publishHADiscoveryRelayImpulse(Supla::Element *, Supla::Channel *);
-  void clearHADiscoveryRelayAlternativeTypes(Supla::Channel *channel,
-                                             const char *currentType);
   void clearHADiscoveryForChannel(Supla::Channel *channel);
-  void clearRelayAlternativeStateTopics(Supla::Channel *channel,
-                                        bool currentIsRoller);
   void clearStateForChannel(Supla::Channel *channel);
-  void publishHADiscoveryThermometer(Supla::Element *);
-  void publishHADiscoveryHumidity(Supla::Element *);
-  void publishHADiscoveryActionTrigger(Supla::Element *);
-  void publishHADiscoveryEM(Supla::Element *);
-  void publishHADiscoveryBinarySensor(Supla::Element *);
-  void publishHADiscoveryRollerShutter(Supla::Element *);
-
-  // parameterName has to be ASCII string with small caps and underscores
-  // between words i.e. "total_forward_active_energy".
-  // Name of parameter will be generated in following way:
-  // "Total forward active energy"
-  void publishHADiscoveryEMParameter(
-    Supla::Element *element, int parameterId, const char *parameterName,
-    const char *units, Supla::Protocol::HAStateClass stateClass,
-    Supla::Protocol::HADeviceClass deviceClass);
-  const char *getActionTriggerType(uint8_t actionIdx);
-  bool isActionTriggerEnabled(Supla::Channel *ch, uint8_t actionIdx);
   virtual void publishImp(const char *topic,
                           const char *payload,
                           int qos,
@@ -141,18 +117,15 @@ class Mqtt : public ProtocolLayer {
   virtual void subscribeImp(const char *topic, int qos) = 0;
   virtual void unsubscribeImp(const char *topic) = 0;
 
-  const char *getRelayChannelName(int channelFunction) const;
-  const char *getBinarySensorChannelName(int channelFunction) const;
-
-  bool isPayloadOn(const char *);
   static bool parsePercentage(const char *payload, int *percentage);
-  bool isOpenClosedBinarySensorFunction(int channelFunction) const;
 
+  Supla::Channel *getChannel(int number,
+                             Supla::Element **owner = nullptr) const;
   MqttChannelHandler *findChannelHandler(int channelType) const;
 
   friend class DiscoveryJson;
-  friend class HvacMqttHandler;
-  friend class ImpulseCounterMqttHandler;
+  friend class ActionTriggerMqttHandler;
+  friend class RelayMqttHandler;
   friend class LightingMqttHandler;
 
   char server[SUPLA_SERVER_NAME_MAXSIZE] = {};

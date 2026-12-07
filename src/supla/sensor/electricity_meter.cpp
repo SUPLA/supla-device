@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <string.h>
+#include <supla/protocol/mqtt/electricity_meter_mqtt.h>
 #include <supla/time.h>
 #include <supla/log_wrapper.h>
 #include <supla/actions.h>
@@ -16,6 +17,18 @@
 #include "supla/channels/channel_types.h"
 #include "supla/element_with_channel_actions.h"
 #include "electricity_meter.h"
+
+#ifndef ARDUINO_ARCH_AVR
+namespace Supla {
+namespace Protocol {
+
+void RegisterElectricityMeterMqttIfLinked() {
+  RegisterElectricityMeterMqttHandler();
+}
+
+}  // namespace Protocol
+}  // namespace Supla
+#endif
 
 Supla::Sensor::ElectricityMeter::ElectricityMeter()
     : forcePublicationScheduled(false), readParametersReset(false) {

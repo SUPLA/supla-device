@@ -19,7 +19,6 @@
 #include <supla/network/network.h>
 #include <supla/protocol/mqtt_topic.h>
 #include <supla/protocol/mqtt_handler_registry.h>
-#include <supla/sensor/electricity_meter.h>
 #include <supla/storage/config.h>
 #include <supla/time.h>
 #include <supla/tools.h>
@@ -27,37 +26,23 @@
 namespace Supla {
 namespace Protocol {
 
+// Weak references bind to bridges in the channel-owning SDK objects.
 void RegisterImpulseCounterMqttIfLinked() __attribute__((weak));
 void RegisterLightingMqttIfLinked() __attribute__((weak));
+void RegisterHvacMqttIfLinked() __attribute__((weak));
+void RegisterRelayMqttIfLinked() __attribute__((weak));
+void RegisterRollerShutterMqttIfLinked() __attribute__((weak));
+void RegisterBinarySensorMqttIfLinked() __attribute__((weak));
+void RegisterThermometerMqttIfLinked() __attribute__((weak));
+void RegisterThermoHygroMqttIfLinked() __attribute__((weak));
+void RegisterSolarEdgeThermometerMqttIfLinked() __attribute__((weak));
+void RegisterActionTriggerMqttIfLinked() __attribute__((weak));
+void RegisterElectricityMeterMqttIfLinked() __attribute__((weak));
 
 }  // namespace Protocol
 }  // namespace Supla
 
 using Supla::Protocol::Mqtt;
-
-namespace {
-bool isRollerShutterFunction(uint32_t function) {
-  switch (function) {
-    case SUPLA_CHANNELFNC_VERTICAL_BLIND:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND:
-    case SUPLA_CHANNELFNC_CURTAIN:
-    case SUPLA_CHANNELFNC_PROJECTOR_SCREEN:
-    case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR:
-    case SUPLA_CHANNELFNC_TERRACE_AWNING:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER:
-      return true;
-    default:
-      return false;
-  }
-}
-
-bool isTiltFunction(uint32_t function) {
-  return function == SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND ||
-         function == SUPLA_CHANNELFNC_VERTICAL_BLIND;
-}
-
-}  // namespace
 
 bool Mqtt::parsePercentage(const char *payload, int *percentage) {
   if (payload == nullptr || percentage == nullptr || payload[0] == 0) {
@@ -249,6 +234,33 @@ void Supla::Protocol::Mqtt::onInit() {
   }
   if (RegisterLightingMqttIfLinked) {
     RegisterLightingMqttIfLinked();
+  }
+  if (RegisterHvacMqttIfLinked) {
+    RegisterHvacMqttIfLinked();
+  }
+  if (RegisterRelayMqttIfLinked) {
+    RegisterRelayMqttIfLinked();
+  }
+  if (RegisterRollerShutterMqttIfLinked) {
+    RegisterRollerShutterMqttIfLinked();
+  }
+  if (RegisterBinarySensorMqttIfLinked) {
+    RegisterBinarySensorMqttIfLinked();
+  }
+  if (RegisterThermometerMqttIfLinked) {
+    RegisterThermometerMqttIfLinked();
+  }
+  if (RegisterThermoHygroMqttIfLinked) {
+    RegisterThermoHygroMqttIfLinked();
+  }
+  if (RegisterSolarEdgeThermometerMqttIfLinked) {
+    RegisterSolarEdgeThermometerMqttIfLinked();
+  }
+  if (RegisterActionTriggerMqttIfLinked) {
+    RegisterActionTriggerMqttIfLinked();
+  }
+  if (RegisterElectricityMeterMqttIfLinked) {
+    RegisterElectricityMeterMqttIfLinked();
   }
 
   auto cfg = Supla::Storage::ConfigInstance();
@@ -528,6 +540,23 @@ void Supla::Protocol::Mqtt::unsubscribe(const char *topic) {
   unsubscribeImp(mqttTopic.c_str());
 }
 
+Supla::Channel *Mqtt::getChannel(int number, Supla::Element **owner) const {
+  auto element = Supla::Element::getElementByChannelNumber(number);
+  if (element == nullptr) {
+    SUPLA_LOG_DEBUG("Mqtt: can't find element for channel %d", number);
+    return nullptr;
+  }
+  auto channel = element->getChannelByChannelNumber(number);
+  if (channel == nullptr) {
+    SUPLA_LOG_DEBUG("Mqtt: failed to load channel object");
+    return nullptr;
+  }
+  if (owner != nullptr) {
+    *owner = element;
+  }
+  return channel;
+}
+
 void Supla::Protocol::Mqtt::publishChannelState(int channel) {
   SUPLA_LOG_DEBUG("Mqtt: publish channel %d state", channel);
   if (channel < 0 || static_cast<unsigned int>(channel) >= channelsCount) {
@@ -535,16 +564,9 @@ void Supla::Protocol::Mqtt::publishChannelState(int channel) {
     return;
   }
 
-  auto topic = MqttTopic("channels") / channel / "state";
-
-  auto element = Supla::Element::getElementByChannelNumber(channel);
-  if (element == nullptr) {
-    SUPLA_LOG_DEBUG("Mqtt: can't find element for channel %d", channel);
-    return;
-  }
-  auto ch = element->getChannelByChannelNumber(channel);
+  Supla::Element *element = nullptr;
+  auto ch = getChannel(channel, &element);
   if (ch == nullptr) {
-    SUPLA_LOG_DEBUG("Mqtt: failed to load channel object");
     return;
   }
   if (!ch->isStateOnline()) {
@@ -555,155 +577,14 @@ void Supla::Protocol::Mqtt::publishChannelState(int channel) {
     return;
   }
 
-  const int sensorStateRetain = ch->isSleepingEnabled() ? 0 : 1;
-
-  switch (ch->getChannelType()) {
-    case SUPLA_CHANNELTYPE_RELAY: {
-      // publish relay state
-      switch (ch->getDefaultFunction()) {
-        case SUPLA_CHANNELFNC_VERTICAL_BLIND:
-        case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND: {
-          publishInt((topic / "tilt").c_str(), ch->getValueTilt(), -1, 1);
-          [[fallthrough]];
-        }
-        case SUPLA_CHANNELFNC_CURTAIN:
-        case SUPLA_CHANNELFNC_PROJECTOR_SCREEN:
-        case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR:
-        case SUPLA_CHANNELFNC_TERRACE_AWNING:
-        case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW:
-        case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER: {
-          clearRelayAlternativeStateTopics(ch, true);
-          publishBool((topic / "is_calibrating").c_str(),
-                      ch->getValueIsCalibrating(),
-                      -1,
-                      1);
-          publishInt(
-              (topic / "shut").c_str(), ch->getValueClosingPercentage(), -1, 1);
-          break;
-        }
-
-        case SUPLA_CHANNELFNC_CONTROLLINGTHEGATE:
-        case SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR:
-        case SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK:
-        case SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK: {
-          clearRelayAlternativeStateTopics(ch, false);
-          publish((topic / "on").c_str(), "closed", -1, 1);
-          break;
-        }
-        default: {
-          clearRelayAlternativeStateTopics(ch, false);
-          publishBool((topic / "on").c_str(), ch->getValueBool(), -1, 1);
-          break;
-        }
-      }
-      break;
-    }
-    case SUPLA_CHANNELTYPE_THERMOMETER: {
-      // publish thermometer state
-      if (ch->getValueDouble() > -273) {
-        publishDouble(
-            (topic / "temperature").c_str(),
-            ch->getValueDouble(),
-            -1,
-            sensorStateRetain);
-      }
-      break;
-    }
-    case SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR: {
-      // publish thermometer state
-      if (ch->getValueDoubleFirst() > -273) {
-        publishDouble(
-            (topic / "temperature").c_str(),
-            ch->getValueDoubleFirst(),
-            -1,
-            sensorStateRetain);
-      }
-      if (ch->getValueDoubleSecond() >= 0) {
-        publishDouble(
-            (topic / "humidity").c_str(),
-            ch->getValueDoubleSecond(),
-            -1,
-            sensorStateRetain);
-      }
-      break;
-    }
-    case SUPLA_CHANNELTYPE_IMPULSE_COUNTER: {
-      if (auto handler = findChannelHandler(ch->getChannelType())) {
-        handler->mqttPublishChannelState(this, element);
-      }
-      break;
-    }
-    case SUPLA_CHANNELTYPE_ELECTRICITY_METER: {
-      // Data for EM is published by publishExtendedChannelState method
-      break;
-    }
-    case SUPLA_CHANNELTYPE_HVAC: {
-      auto handler = findChannelHandler(SUPLA_CHANNELTYPE_HVAC);
-      if (handler != nullptr) {
-        handler->mqttPublishChannelState(this, element);
-      } else {
-        SUPLA_LOG_WARNING("Mqtt: publish channel state: HVAC handler missing");
-      }
-      break;
-    }
-
-    case SUPLA_CHANNELTYPE_BINARYSENSOR: {
-      if (ch->getDefaultFunction() == 0) {
-        return;
-      }
-      // publish binary sensor state
-      if (isOpenClosedBinarySensorFunction(ch->getDefaultFunction())) {
-        publishOpenClosed(
-            (topic).c_str(), ch->getValueBool(), -1, sensorStateRetain);
-      } else {
-        publishOnOff(
-            (topic).c_str(), ch->getValueBool(), -1, sensorStateRetain);
-      }
-      break;
-    }
-
-    case SUPLA_CHANNELTYPE_ACTIONTRIGGER: {
-      // nothing to publish
-      break;
-    }
-
-    default:
-      if (auto handler = findChannelHandler(ch->getChannelType())) {
-        handler->mqttPublishChannelState(this, element);
-        break;
-      }
-      SUPLA_LOG_WARNING(
-          "Mqtt: publish channel state: channel type %d not supported",
-          ch->getChannelType());
-      break;
+  if (auto handler = findChannelHandler(ch->getChannelType())) {
+    handler->mqttPublishChannelState(this, element, ch);
+  } else {
+    SUPLA_LOG_WARNING(
+        "Mqtt: publish channel state: channel type %d not supported",
+        ch->getChannelType());
   }
 }
-
-bool Mqtt::isOpenClosedBinarySensorFunction(int channelFunction) const {
-  switch (channelFunction) {
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_GATEWAY:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_GATE:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_GARAGEDOOR:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_DOOR:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_ROLLERSHUTTER:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_ROOFWINDOW:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_WINDOW: {
-      return true;
-    }
-    case SUPLA_CHANNELFNC_NOLIQUIDSENSOR:
-    case SUPLA_CHANNELFNC_HOTELCARDSENSOR:
-    case SUPLA_CHANNELFNC_ALARMARMAMENTSENSOR:
-    case SUPLA_CHANNELFNC_MAILSENSOR:
-    case SUPLA_CHANNELFNC_FLOOD_SENSOR:
-    case SUPLA_CHANNELFNC_BINARY_SENSOR:
-    case SUPLA_CHANNELFNC_MOTION_SENSOR:
-    default: {
-      return false;
-    }
-  }
-}
-
-using Supla::Sensor::ElectricityMeter;
 
 void Supla::Protocol::Mqtt::publishExtendedChannelState(int channel) {
   SUPLA_LOG_DEBUG("Mqtt: publish extended channel %d state", channel);
@@ -711,14 +592,8 @@ void Supla::Protocol::Mqtt::publishExtendedChannelState(int channel) {
     SUPLA_LOG_WARNING("Mqtt: invalid channel %d for publish", channel);
     return;
   }
-  auto element = Supla::Element::getElementByChannelNumber(channel);
-  if (element == nullptr) {
-    SUPLA_LOG_DEBUG("Mqtt: can't find element for channel %d", channel);
-    return;
-  }
-  auto ch = element->getChannelByChannelNumber(channel);
+  auto ch = getChannel(channel);
   if (ch == nullptr) {
-    SUPLA_LOG_DEBUG("Mqtt: failed to load channel object");
     return;
   }
   if (!ch->isStateOnline() || ch->isStateOnlineAndNotAvailable()) {
@@ -730,200 +605,12 @@ void Supla::Protocol::Mqtt::publishExtendedChannelState(int channel) {
     return;
   }
 
-  auto topic = MqttTopic("channels") / channel / "state";
-  const int extendedStateRetain = ch->isSleepingEnabled() ? 0 : -1;
-
-  switch (ch->getChannelType()) {
-    case SUPLA_CHANNELTYPE_ELECTRICITY_METER: {
-      TElectricityMeter_ExtendedValue_V3 extEMValue = {};
-      if (!ch->getExtValueAsElectricityMeter(&extEMValue)) {
-        SUPLA_LOG_DEBUG("Mqtt: failed to obtain ext EM value");
-        return;
-      }
-
-      if (ElectricityMeter::isFwdActEnergyUsed(extEMValue)) {
-        publishDouble(
-            (topic / "total_forward_active_energy").c_str(),
-            ElectricityMeter::getTotalFwdActEnergy(extEMValue) / 100000.0,
-            -1,
-            extendedStateRetain,
-            4);
-      }
-
-      if (ElectricityMeter::isRvrActEnergyUsed(extEMValue)) {
-        publishDouble(
-            (topic / "total_reverse_active_energy").c_str(),
-            ElectricityMeter::getTotalRvrActEnergy(extEMValue) / 100000.0,
-            -1,
-            extendedStateRetain,
-            4);
-      }
-
-      if (ElectricityMeter::isFwdBalancedActEnergyUsed(extEMValue)) {
-        publishDouble(
-            (topic / "total_forward_balanced_active_energy").c_str(),
-            ElectricityMeter::getFwdBalancedActEnergy(extEMValue) / 100000.0,
-            -1,
-            extendedStateRetain,
-            4);
-      }
-
-      if (ElectricityMeter::isRvrBalancedActEnergyUsed(extEMValue)) {
-        publishDouble(
-            (topic / "total_reverse_balanced_active_energy").c_str(),
-            ElectricityMeter::getRvrBalancedActEnergy(extEMValue) / 100000.0,
-            -1,
-            extendedStateRetain,
-            4);
-      }
-
-      if (ElectricityMeter::isVoltagePhaseAngle12Used(extEMValue)) {
-        publishDouble(
-            (topic / "voltage_phase_angle_12").c_str(),
-            ElectricityMeter::getVoltagePhaseAngle12(extEMValue) / 10.0,
-            -1,
-            extendedStateRetain,
-            1);
-      }
-      if (ElectricityMeter::isVoltagePhaseAngle13Used(extEMValue)) {
-        publishDouble(
-            (topic / "voltage_phase_angle_13").c_str(),
-            ElectricityMeter::getVoltagePhaseAngle13(extEMValue) / 10.0,
-            -1,
-            extendedStateRetain,
-            1);
-      }
-      if (ElectricityMeter::isVoltagePhaseSequenceSet(extEMValue)) {
-        publishBool(
-            (topic / "voltage_phase_sequence_clockwise").c_str(),
-            ElectricityMeter::isVoltagePhaseSequenceClockwise(extEMValue),
-            -1,
-            extendedStateRetain);
-      }
-      if (ElectricityMeter::isCurrentPhaseSequenceSet(extEMValue)) {
-        publishBool(
-            (topic / "current_phase_sequence_clockwise").c_str(),
-            ElectricityMeter::isCurrentPhaseSequenceClockwise(extEMValue),
-            -1,
-            extendedStateRetain);
-      }
-
-      for (int phase = 0; phase < MAX_PHASES; phase++) {
-        if ((phase == 0 &&
-             ch->getFlags() & SUPLA_CHANNEL_FLAG_PHASE1_UNSUPPORTED) ||
-            (phase == 1 &&
-             ch->getFlags() & SUPLA_CHANNEL_FLAG_PHASE2_UNSUPPORTED) ||
-            (phase == 2 &&
-             ch->getFlags() & SUPLA_CHANNEL_FLAG_PHASE3_UNSUPPORTED)) {
-          SUPLA_LOG_DEBUG("Mqtt: phase %d disabled, skipping", phase);
-          continue;
-        }
-        auto phaseTopic = topic / "phases" / (phase + 1);
-        if (ElectricityMeter::isFwdActEnergyUsed(extEMValue)) {
-          publishDouble(
-              (phaseTopic / "total_forward_active_energy").c_str(),
-              ElectricityMeter::getFwdActEnergy(extEMValue, phase) / 100000.0,
-              -1,
-              extendedStateRetain,
-              4);
-        }
-
-        if (ElectricityMeter::isRvrActEnergyUsed(extEMValue)) {
-          publishDouble(
-              (phaseTopic / "total_reverse_active_energy").c_str(),
-              ElectricityMeter::getRvrActEnergy(extEMValue, phase) / 100000.0,
-              -1,
-              extendedStateRetain,
-              4);
-        }
-
-        if (ElectricityMeter::isFwdReactEnergyUsed(extEMValue)) {
-          publishDouble(
-              (phaseTopic / "total_forward_reactive_energy").c_str(),
-              ElectricityMeter::getFwdReactEnergy(extEMValue, phase) / 100000.0,
-              -1,
-              extendedStateRetain,
-              4);
-        }
-
-        if (ElectricityMeter::isRvrReactEnergyUsed(extEMValue)) {
-          publishDouble(
-              (phaseTopic / "total_reverse_reactive_energy").c_str(),
-              ElectricityMeter::getRvrReactEnergy(extEMValue, phase) / 100000.0,
-              -1,
-              extendedStateRetain,
-              4);
-        }
-
-        if (ElectricityMeter::isVoltageUsed(extEMValue)) {
-          publishDouble(
-              (phaseTopic / "voltage").c_str(),
-              ElectricityMeter::getVoltage(extEMValue, phase) / 100.0,
-              -1,
-              extendedStateRetain);
-        }
-        if (ElectricityMeter::isCurrentUsed(extEMValue)) {
-          publishDouble(
-              (phaseTopic / "current").c_str(),
-              ElectricityMeter::getCurrent(extEMValue, phase) / 1000.0,
-              -1,
-              extendedStateRetain,
-              3);
-        }
-        if (ElectricityMeter::isPowerActiveUsed(extEMValue)) {
-          publishDouble(
-              (phaseTopic / "power_active").c_str(),
-              ElectricityMeter::getPowerActive(extEMValue, phase) / 100000.0,
-              -1,
-              extendedStateRetain,
-              3);
-        }
-        if (ElectricityMeter::isPowerReactiveUsed(extEMValue)) {
-          publishDouble(
-              (phaseTopic / "power_reactive").c_str(),
-              ElectricityMeter::getPowerReactive(extEMValue, phase) / 100000.0,
-              -1,
-              extendedStateRetain,
-              3);
-        }
-        if (ElectricityMeter::isPowerApparentUsed(extEMValue)) {
-          publishDouble(
-              (phaseTopic / "power_apparent").c_str(),
-              ElectricityMeter::getPowerApparent(extEMValue, phase) / 100000.0,
-              -1,
-              extendedStateRetain,
-              3);
-        }
-        if (ElectricityMeter::isPowerFactorUsed(extEMValue)) {
-          publishDouble(
-              (phaseTopic / "power_factor").c_str(),
-              ElectricityMeter::getPowerFactor(extEMValue, phase) / 1000.0,
-              -1,
-              extendedStateRetain);
-        }
-        if (ElectricityMeter::isPhaseAngleUsed(extEMValue)) {
-          publishDouble(
-              (phaseTopic / "phase_angle").c_str(),
-              ElectricityMeter::getPhaseAngle(extEMValue, phase) / 10.0,
-              -1,
-              extendedStateRetain,
-              1);
-        }
-        if (ElectricityMeter::isFreqUsed(extEMValue)) {
-          publishDouble((phaseTopic / "frequency").c_str(),
-                        ElectricityMeter::getFreq(extEMValue) / 100.0,
-                        -1,
-                        extendedStateRetain);
-        }
-      }
-
-      break;
-    }
-    default:
-      SUPLA_LOG_WARNING(
-          "Mqtt: channel type %d not supported for extended value",
-          ch->getChannelType());
-      break;
+  if (auto handler = findChannelHandler(ch->getChannelType())) {
+    handler->mqttPublishExtendedChannelState(this, ch);
+  } else {
+    SUPLA_LOG_WARNING(
+        "Mqtt: channel type %d not supported for extended value",
+        ch->getChannelType());
   }
 }
 
@@ -934,60 +621,20 @@ void Supla::Protocol::Mqtt::subscribeChannel(int channel) {
     return;
   }
 
-  auto topic = MqttTopic("channels") / channel;
-
-  auto element = Supla::Element::getElementByChannelNumber(channel);
-  if (element == nullptr) {
-    SUPLA_LOG_DEBUG("Mqtt: can't find element for channel %d", channel);
-    return;
-  }
-  auto ch = element->getChannelByChannelNumber(channel);
+  auto ch = getChannel(channel);
   if (ch == nullptr) {
-    SUPLA_LOG_DEBUG("Mqtt: failed to load channel object");
     return;
   }
   if (!ch->isStateOnline() || ch->isStateOnlineAndNotAvailable()) {
     return;
   }
 
-  switch (ch->getChannelType()) {
-    case SUPLA_CHANNELTYPE_RELAY: {
-      if (isRollerShutterFunction(ch->getDefaultFunction())) {
-        subscribe((topic / "set" / "closing_percentage").c_str());
-        if (isTiltFunction(ch->getDefaultFunction())) {
-          subscribe((topic / "set" / "tilt").c_str());
-        }
-      } else {
-        subscribe((topic / "set" / "on").c_str());
-      }
-      subscribe((topic / "execute_action").c_str());
-      break;
-    }
-    case SUPLA_CHANNELTYPE_HVAC: {
-      auto handler = findChannelHandler(SUPLA_CHANNELTYPE_HVAC);
-      if (handler != nullptr) {
-        handler->mqttSubscribeChannel(this, element);
-      }
-      break;
-    }
-    case SUPLA_CHANNELTYPE_THERMOMETER:
-    case SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR:
-    case SUPLA_CHANNELTYPE_ACTIONTRIGGER:
-    case SUPLA_CHANNELTYPE_ELECTRICITY_METER:
-    case SUPLA_CHANNELTYPE_IMPULSE_COUNTER:
-    case SUPLA_CHANNELTYPE_BINARYSENSOR: {
-      // no subscriptions
-      break;
-    }
-
-    default:
-      if (auto handler = findChannelHandler(ch->getChannelType())) {
-        handler->mqttSubscribeChannel(this, element);
-        break;
-      }
-      SUPLA_LOG_WARNING("Mqtt: subscribe: channel type %d not supported",
-                        ch->getChannelType());
-      break;
+  if (auto handler = findChannelHandler(ch->getChannelType())) {
+    handler->mqttSubscribeChannel(this, ch);
+  } else {
+    SUPLA_LOG_WARNING(
+        "Mqtt: subscribe: channel type %d not supported",
+        ch->getChannelType());
   }
 }
 
@@ -998,38 +645,13 @@ void Supla::Protocol::Mqtt::unsubscribeChannel(int channel) {
     return;
   }
 
-  auto element = Supla::Element::getElementByChannelNumber(channel);
-  if (element == nullptr) {
-    SUPLA_LOG_DEBUG("Mqtt: can't find element for channel %d", channel);
-    return;
-  }
-  auto ch = element->getChannelByChannelNumber(channel);
+  auto ch = getChannel(channel);
   if (ch == nullptr) {
-    SUPLA_LOG_DEBUG("Mqtt: failed to load channel object");
     return;
   }
 
-  auto topic = MqttTopic("channels") / channel;
-  switch (ch->getChannelType()) {
-    case SUPLA_CHANNELTYPE_RELAY: {
-      unsubscribe((topic / "set" / "on").c_str());
-      unsubscribe((topic / "set" / "closing_percentage").c_str());
-      unsubscribe((topic / "set" / "tilt").c_str());
-      unsubscribe((topic / "execute_action").c_str());
-      break;
-    }
-    case SUPLA_CHANNELTYPE_HVAC: {
-      auto handler = findChannelHandler(SUPLA_CHANNELTYPE_HVAC);
-      if (handler != nullptr) {
-        handler->mqttUnsubscribeChannel(this, element);
-      }
-      break;
-    }
-    default:
-      if (auto handler = findChannelHandler(ch->getChannelType())) {
-        handler->mqttUnsubscribeChannel(this, element);
-      }
-      break;
+  if (auto handler = findChannelHandler(ch->getChannelType())) {
+    handler->mqttUnsubscribeChannel(this, ch);
   }
 }
 
@@ -1079,76 +701,26 @@ bool Supla::Protocol::Mqtt::processData(const char *topic,
     return false;
   }
   channel = stringToInt(part);
-  auto element = Supla::Element::getElementByChannelNumber(channel);
-  if (element == nullptr) {
-    SUPLA_LOG_DEBUG("Mqtt: can't find element for channel %d", channel);
-    return false;
-  }
-
   part = strtok_r(nullptr, "", &savePtr);
   if (part == nullptr) {
     return false;
   }
 
-  auto ch = element->getChannelByChannelNumber(channel);
+  Supla::Element *element = nullptr;
+  auto ch = getChannel(channel, &element);
   if (ch == nullptr) {
-    SUPLA_LOG_DEBUG("Mqtt: failed to load channel object");
     return false;
   }
   if (!ch->isStateOnline() || ch->isStateOnlineAndNotAvailable()) {
     SUPLA_LOG_DEBUG("Mqtt: channel %d is not available", channel);
     return false;
   }
-  switch (ch->getChannelType()) {
-    // Relay
-    case SUPLA_CHANNELTYPE_RELAY: {
-      if (isRollerShutterFunction(ch->getDefaultFunction())) {
-        processRollerShutterRequest(part, payload, element, channel);
-      } else {
-        processRelayRequest(part, payload, element, ch);
-      }
-      break;
-    }
-    case SUPLA_CHANNELTYPE_HVAC: {
-      auto handler = findChannelHandler(SUPLA_CHANNELTYPE_HVAC);
-      if (handler != nullptr) {
-        handler->mqttProcessData(this, part, payload, element);
-      }
-      break;
-    }
-    // TODO(klew): add here more channel types
-
-    // Not supported
-    default:
-      if (auto handler = findChannelHandler(ch->getChannelType())) {
-        return handler->mqttProcessData(this, part, payload, element);
-      }
-      SUPLA_LOG_WARNING("Mqtt: processData: channel type %d not supported",
-                        ch->getChannelType());
-      break;
+  if (auto handler = findChannelHandler(ch->getChannelType())) {
+    return handler->mqttProcessData(this, part, payload, element, ch);
   }
+  SUPLA_LOG_WARNING("Mqtt: processData: channel type %d not supported",
+                    ch->getChannelType());
   return true;
-}
-
-bool Supla::Protocol::Mqtt::isPayloadOn(const char *payload) {
-  if (payload == nullptr) {
-    return false;
-  }
-
-  // compare 2 bytes, i.e. it has to match "1\0"
-  if (strncmpInsensitive(payload, "1", 2) == 0) {
-    return true;
-  }
-
-  if (strncmpInsensitive(payload, "yes", 4) == 0) {
-    return true;
-  }
-
-  if (strncmpInsensitive(payload, "true", 5) == 0) {
-    return true;
-  }
-
-  return false;
 }
 
 void Supla::Protocol::Mqtt::publishHADiscovery(int channel) {
@@ -1158,14 +730,9 @@ void Supla::Protocol::Mqtt::publishHADiscovery(int channel) {
     return;
   }
 
-  auto element = Supla::Element::getElementByChannelNumber(channel);
-  if (element == nullptr) {
-    SUPLA_LOG_DEBUG("Mqtt: can't find element for channel %d", channel);
-    return;
-  }
-  auto ch = element->getChannelByChannelNumber(channel);
+  Supla::Element *element = nullptr;
+  auto ch = getChannel(channel, &element);
   if (ch == nullptr) {
-    SUPLA_LOG_DEBUG("Mqtt: failed to load channel object");
     return;
   }
   if (ch->isStateOnlineAndNotAvailable()) {
@@ -1173,486 +740,29 @@ void Supla::Protocol::Mqtt::publishHADiscovery(int channel) {
     return;
   }
 
-  switch (ch->getChannelType()) {
-    case SUPLA_CHANNELTYPE_RELAY: {
-      // publish relay state
-      if (isRollerShutterFunction(ch->getDefaultFunction())) {
-        publishHADiscoveryRollerShutter(element);
-      } else {
-        publishHADiscoveryRelay(element, ch);
-      }
-      break;
-    }
-    case SUPLA_CHANNELTYPE_THERMOMETER: {
-      publishHADiscoveryThermometer(element);
-      break;
-    }
-    case SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR: {
-      publishHADiscoveryThermometer(element);
-      publishHADiscoveryHumidity(element);
-      break;
-    }
-    case SUPLA_CHANNELTYPE_ACTIONTRIGGER: {
-      publishHADiscoveryActionTrigger(element);
-      break;
-    }
-    case SUPLA_CHANNELTYPE_IMPULSE_COUNTER: {
-      if (auto handler = findChannelHandler(ch->getChannelType())) {
-        handler->mqttPublishHADiscovery(this, element);
-      }
-      break;
-    }
-    case SUPLA_CHANNELTYPE_ELECTRICITY_METER: {
-      publishHADiscoveryEM(element);
-      break;
-    }
-    case SUPLA_CHANNELTYPE_HVAC: {
-      auto handler = findChannelHandler(SUPLA_CHANNELTYPE_HVAC);
-      if (handler != nullptr) {
-        handler->mqttPublishHADiscovery(this, element);
-      }
-      break;
-    }
-    case SUPLA_CHANNELTYPE_BINARYSENSOR: {
-      publishHADiscoveryBinarySensor(element);
-      break;
-    }
-
-    // TODO(klew): add more channels here
-    default:
-      if (auto handler = findChannelHandler(ch->getChannelType())) {
-        handler->mqttPublishHADiscovery(this, element);
-        break;
-      }
-      SUPLA_LOG_WARNING(
-          "Mqtt: publishHADiscovery: channel type %d not supported",
-          ch->getChannelType());
-      break;
-  }
-}
-
-void Mqtt::publishHADiscoveryBinarySensor(Supla::Element *element) {
-  if (element == nullptr) {
-    return;
-  }
-
-  auto ch = element->getChannel();
-  if (ch == nullptr) {
-    return;
-  }
-
-  if (ch->getDefaultFunction() == 0) {
-    return;
-  }
-
-  auto chFunction = ch->getDefaultFunction();
-  HADeviceClass deviceClass = HADeviceClass_None;
-  switch (chFunction) {
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_GATEWAY:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_DOOR: {
-      deviceClass = HADeviceClass_Door;
-      break;
-    }
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_GATE:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_GARAGEDOOR: {
-      deviceClass = HADeviceClass_GarageDoor;
-      break;
-    }
-    case SUPLA_CHANNELFNC_FLOOD_SENSOR:
-    case SUPLA_CHANNELFNC_NOLIQUIDSENSOR: {
-      deviceClass = HADeviceClass_Moisture;
-      break;
-    }
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_ROLLERSHUTTER:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_ROOFWINDOW:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_WINDOW: {
-      deviceClass = HADeviceClass_Window;
-      break;
-    }
-    case SUPLA_CHANNELFNC_HOTELCARDSENSOR:
-    case SUPLA_CHANNELFNC_ALARMARMAMENTSENSOR:
-    case SUPLA_CHANNELFNC_MAILSENSOR:
-    case SUPLA_CHANNELFNC_CONTAINER_LEVEL_SENSOR:
-    default: {
-      deviceClass = HADeviceClass_None;
-      break;
-    }
-  }
-
-  const bool openClosed = isOpenClosedBinarySensorFunction(chFunction);
-  DiscoveryJson::publish(
-      *this, *ch, "binary_sensor", 0, DiscoveryJson::Kind::ExpiringEntity,
-      [&](DiscoveryJson &json) {
-        json.numberedName(ch->getChannelNumber(),
-                          Supla::getBinarySensorChannelName(chFunction));
-        json.stateTopic();
-        json.deviceClass(deviceClass);
-        if (openClosed) {
-          json.literal(SUPLA_DISCOVERY_FLASH(
-              ",\"payload_on\":\"open\",\"payload_off\":\"closed\""));
-        }
-      });
-}
-
-void Mqtt::publishHADiscoveryRelayImpulse(Supla::Element *element) {
-  if (element == nullptr) {
-    return;
-  }
-
-  auto ch = element->getChannel();
-  publishHADiscoveryRelayImpulse(element, ch);
-}
-
-void Mqtt::publishHADiscoveryRelayImpulse(Supla::Element *element,
-                                          Supla::Channel *ch) {
-  if (element == nullptr) {
-    return;
-  }
-
-  if (ch == nullptr) {
-    return;
-  }
-
-  clearHADiscoveryRelayAlternativeTypes(ch, "cover");
-
-  auto chFunction = ch->getDefaultFunction();
-  HADeviceClass deviceClass = HADeviceClass_None;
-  switch (chFunction) {
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEGATE: {
-      deviceClass = HADeviceClass_Gate;
-      break;
-    }
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR: {
-      deviceClass = HADeviceClass_Garage;
-      break;
-    }
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK: {
-      deviceClass = HADeviceClass_Door;
-      break;
-    }
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK: {
-      deviceClass = HADeviceClass_Door;
-      break;
-    }
-    default: {
-      SUPLA_LOG_WARNING("Mqtt: channel function %d not supported", chFunction);
-      return;
-    }
-  }
-
-  DiscoveryJson::publish(
-      *this, *ch, "cover", 0, DiscoveryJson::Kind::Entity,
-      [&](DiscoveryJson &json) {
-        json.numberedName(ch->getChannelNumber(),
-                          Supla::getRelayChannelName(chFunction));
-        json.commandAndState("set/on", "on");
-        json.literal(SUPLA_DISCOVERY_FLASH(
-            ",\"payload_open\":\"true\",\"payload_close\":null,"
-            "\"payload_stop\":null"));
-        json.deviceClass(deviceClass);
-      });
-}
-
-void Supla::Protocol::Mqtt::publishHADiscoveryRelay(Supla::Element *element) {
-  if (element == nullptr) {
-    return;
-  }
-
-  auto ch = element->getChannel();
-  publishHADiscoveryRelay(element, ch);
-}
-
-void Supla::Protocol::Mqtt::publishHADiscoveryRelay(Supla::Element *element,
-                                                    Supla::Channel *ch) {
-  if (element == nullptr) {
-    return;
-  }
-
-  if (ch == nullptr) {
-    return;
-  }
-
-  const auto chFunction = ch->getDefaultFunction();
-  const char *component = "light";
-  switch (chFunction) {
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEGATE:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK:
-      publishHADiscoveryRelayImpulse(element, ch);
-      return;
-    case SUPLA_CHANNELFNC_HEATORCOLDSOURCESWITCH:
-    case SUPLA_CHANNELFNC_PUMPSWITCH:
-    case SUPLA_CHANNELFNC_POWERSWITCH:
-      component = "switch";
-      break;
-  }
-  clearHADiscoveryRelayAlternativeTypes(ch, component);
-  DiscoveryJson::publish(
-      *this, *ch, component, 0, DiscoveryJson::Kind::Entity,
-      [&](DiscoveryJson &json) {
-        json.numberedName(ch->getChannelNumber(),
-                          Supla::getRelayChannelName(chFunction));
-        json.commandAndState("set/on", "on");
-        json.onOffPayloads(SUPLA_DISCOVERY_FLASH("true"),
-                           SUPLA_DISCOVERY_FLASH("false"));
-      });
-}
-
-void Supla::Protocol::Mqtt::publishHADiscoveryRollerShutter(
-    Supla::Element *element) {
-  if (element == nullptr) {
-    return;
-  }
-
-  auto ch = element->getChannel();
-  if (ch == nullptr) {
-    return;
-  }
-
-  clearHADiscoveryRelayAlternativeTypes(ch, "cover");
-
-  auto chFunction = ch->getDefaultFunction();
-  HADeviceClass deviceClass = HADeviceClass_Shutter;
-  bool addTiltSupport = false;
-  switch (chFunction) {
-    case SUPLA_CHANNELFNC_VERTICAL_BLIND:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND: {
-      deviceClass = HADeviceClass_Shutter;
-      addTiltSupport = true;
-      break;
-    }
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER: {
-      deviceClass = HADeviceClass_Shutter;
-      break;
-    }
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW: {
-      deviceClass = HADeviceClass_Window;
-      break;
-    }
-    case SUPLA_CHANNELFNC_TERRACE_AWNING: {
-      deviceClass = HADeviceClass_Awning;
-      break;
-    }
-    case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR: {
-      deviceClass = HADeviceClass_Garage;
-      break;
-    }
-    case SUPLA_CHANNELFNC_CURTAIN: {
-      deviceClass = HADeviceClass_Curtain;
-      break;
-    }
-    case SUPLA_CHANNELFNC_PROJECTOR_SCREEN: {
-      deviceClass = HADeviceClass_Shade;
-      break;
-    }
-  }
-
-  DiscoveryJson::publish(
-      *this, *ch, "cover", 0, DiscoveryJson::Kind::Entity,
-      [&](DiscoveryJson &json) {
-        json.numberedName(ch->getChannelNumber(),
-                          Supla::getRelayChannelName(chFunction));
-        json.literal(SUPLA_DISCOVERY_FLASH(
-            ",\"cmd_t\":\"~/execute_action\","
-            "\"pl_open\":\"REVEAL\",\"pl_cls\":\"SHUT\","
-            "\"pl_stop\":\"STOP\","
-            "\"set_pos_t\":\"~/set/closing_percentage\","
-            "\"pos_t\":\"~/state/shut\",\"pos_open\":0,\"pos_clsd\":100,"
-            "\"pos_tpl\":\"{% if value is defined %}"
-            "{% if value | int < 0 %}0"
-            "{% elif value | int > 100 %}100"
-            "{% else %}{{value | int}}{% endif %}{% else %}0{% endif %}\""));
-        if (addTiltSupport) {
-          json.literal(SUPLA_DISCOVERY_FLASH(
-              ",\"tilt_cmd_t\":\"~/set/tilt\","
-              "\"tilt_status_t\":\"~/state/tilt\","
-              "\"tilt_min\":100,\"tilt_max\":0,"
-              "\"tilt_opened_value\":0,\"tilt_closed_value\":100,"
-              "\"tilt_status_tpl\":\"{% if int(value, default=0) <= 0 %}0"
-              "{% elif value | int > 100 %}100"
-              "{% else %}{{value | int}}{% endif %}\""));
-        }
-        json.deviceClass(deviceClass);
-      });
-}
-
-void Supla::Protocol::Mqtt::clearHADiscoveryRelayAlternativeTypes(
-    Supla::Channel *channel,
-    const char *currentType) {
-  if (channel == nullptr || currentType == nullptr ||
-      !channel->isRollerShutterRelayType()) {
-    return;
-  }
-
-  char objectId[30] = {};
-  generateObjectId(objectId, channel->getChannelNumber(), 0);
-
-  const char *types[] = {"cover", "light", "switch"};
-  for (const auto *type : types) {
-    if (strcmp(type, currentType) == 0) {
-      continue;
-    }
-    auto topic = getHADiscoveryTopic(type, objectId);
-    publish(topic.c_str(), "", -1, 1, true);
-  }
-}
-
-void Supla::Protocol::Mqtt::clearHADiscoveryForChannel(
-    Supla::Channel *channel) {
-  if (channel == nullptr) {
-    return;
-  }
-
-  char objectId[30] = {};
-  generateObjectId(objectId, channel->getChannelNumber(), 0);
-
-  switch (channel->getChannelType()) {
-    case SUPLA_CHANNELTYPE_RELAY: {
-      const char *types[] = {"cover", "light", "switch"};
-      for (const auto *type : types) {
-        auto topic = getHADiscoveryTopic(type, objectId);
-        publish(topic.c_str(), "", -1, 1, true);
-      }
-      break;
-    }
-    case SUPLA_CHANNELTYPE_IMPULSE_COUNTER: {
-      if (auto handler = findChannelHandler(channel->getChannelType())) {
-        handler->mqttClearHADiscovery(this, channel);
-      }
-      break;
-    }
-    case SUPLA_CHANNELTYPE_THERMOMETER: {
-      auto topic = getHADiscoveryTopic("sensor", objectId);
-      publish(topic.c_str(), "", -1, 1, true);
-      break;
-    }
-    case SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR: {
-      for (int subId = 0; subId < 2; subId++) {
-        generateObjectId(objectId, channel->getChannelNumber(), subId);
-        auto topic = getHADiscoveryTopic("sensor", objectId);
-        publish(topic.c_str(), "", -1, 1, true);
-      }
-      break;
-    }
-    case SUPLA_CHANNELTYPE_ACTIONTRIGGER: {
-      for (int actionIdx = 0; actionIdx < 8; actionIdx++) {
-        generateObjectId(objectId, channel->getChannelNumber(), actionIdx);
-        auto topic = getHADiscoveryTopic("device_automation", objectId);
-        publish(topic.c_str(), "", -1, 1, true);
-      }
-      break;
-    }
-    case SUPLA_CHANNELTYPE_ELECTRICITY_METER: {
-      for (int parameterId = 1; parameterId <= 64; parameterId++) {
-        generateObjectId(objectId, channel->getChannelNumber(), parameterId);
-        auto topic = getHADiscoveryTopic("sensor", objectId);
-        publish(topic.c_str(), "", -1, 1, true);
-      }
-      break;
-    }
-    case SUPLA_CHANNELTYPE_HVAC: {
-      auto topic = getHADiscoveryTopic("climate", objectId);
-      publish(topic.c_str(), "", -1, 1, true);
-      break;
-    }
-    case SUPLA_CHANNELTYPE_BINARYSENSOR: {
-      auto topic = getHADiscoveryTopic("binary_sensor", objectId);
-      publish(topic.c_str(), "", -1, 1, true);
-      break;
-    }
-    default:
-      if (auto handler = findChannelHandler(channel->getChannelType())) {
-        handler->mqttClearHADiscovery(this, channel);
-      }
-      break;
-  }
-}
-
-void Supla::Protocol::Mqtt::clearRelayAlternativeStateTopics(
-    Supla::Channel *channel,
-    bool currentIsRoller) {
-  if (channel == nullptr || !channel->isRollerShutterRelayType()) {
-    return;
-  }
-
-  auto topic = MqttTopic("channels") / channel->getChannelNumber() / "state";
-  if (currentIsRoller) {
-    publish((topic / "on").c_str(), "", -1, 1);
+  if (auto handler = findChannelHandler(ch->getChannelType())) {
+    handler->mqttPublishHADiscovery(this, element, ch);
   } else {
-    publish((topic / "tilt").c_str(), "", -1, 1);
-    publish((topic / "is_calibrating").c_str(), "", -1, 1);
-    publish((topic / "shut").c_str(), "", -1, 1);
+    SUPLA_LOG_WARNING(
+        "Mqtt: publishHADiscovery: channel type %d not supported",
+        ch->getChannelType());
   }
 }
 
-void Supla::Protocol::Mqtt::clearStateForChannel(Supla::Channel *channel) {
-  if (channel == nullptr) {
-    return;
-  }
-
-  switch (channel->getChannelType()) {
-    case SUPLA_CHANNELTYPE_RELAY: {
-      auto topic = MqttTopic("channels") / channel->getChannelNumber() /
-                   "state";
-      publish((topic / "on").c_str(), "", -1, 1);
-      publish((topic / "tilt").c_str(), "", -1, 1);
-      publish((topic / "is_calibrating").c_str(), "", -1, 1);
-      publish((topic / "shut").c_str(), "", -1, 1);
-      break;
+void Mqtt::clearHADiscoveryForChannel(Supla::Channel *channel) {
+  if (channel != nullptr) {
+    if (auto handler = findChannelHandler(channel->getChannelType())) {
+      handler->mqttClearHADiscovery(this, channel);
     }
-    case SUPLA_CHANNELTYPE_IMPULSE_COUNTER: {
-      if (auto handler = findChannelHandler(channel->getChannelType())) {
-        handler->mqttClearChannelState(this, channel);
-      }
-      break;
+  }
+}
+
+void Mqtt::clearStateForChannel(Supla::Channel *channel) {
+  if (channel != nullptr) {
+    if (auto handler = findChannelHandler(channel->getChannelType())) {
+      handler->mqttClearChannelState(this, channel);
     }
-    default:
-      if (auto handler = findChannelHandler(channel->getChannelType())) {
-        handler->mqttClearChannelState(this, channel);
-      }
-      break;
   }
-}
-
-namespace {
-
-using Supla::Protocol::DiscoveryJson;
-using Supla::Protocol::HADeviceClass_Humidity;
-using Supla::Protocol::HADeviceClass_Temperature;
-using Supla::Protocol::HAStateClass_Measurement;
-
-void publishEnvironmentalSensor(Mqtt &mqtt,
-                                Supla::Element *element,
-                                bool humidity) {
-  auto channel = element == nullptr ? nullptr : element->getChannel();
-  if (channel == nullptr) {
-    return;
-  }
-  const int subId =
-      !humidity &&
-      channel->getChannelType() == SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR;
-  DiscoveryJson::publish(
-      mqtt, *channel, "sensor", subId, DiscoveryJson::Kind::ExpiringEntity,
-      [&](DiscoveryJson &json) {
-        json.startNumberedName(channel->getChannelNumber());
-        json.literal(humidity ? SUPLA_DISCOVERY_FLASH("Humidity")
-                              : SUPLA_DISCOVERY_FLASH("Temperature"));
-        json.character('"');
-        json.deviceClass(humidity ? HADeviceClass_Humidity
-                                  : HADeviceClass_Temperature);
-        json.stateClass(HAStateClass_Measurement);
-        json.unit(humidity ? SUPLA_DISCOVERY_FLASH("%")
-                           : SUPLA_DISCOVERY_FLASH("°C"), true);
-        json.stateTopic(humidity ? SUPLA_DISCOVERY_FLASH("/humidity")
-                                 : SUPLA_DISCOVERY_FLASH("/temperature"));
-      });
-}
-
-}  // namespace
-
-void Mqtt::publishHADiscoveryThermometer(Supla::Element *element) {
-  publishEnvironmentalSensor(*this, element, false);
 }
 
 void Supla::Protocol::Mqtt::generateObjectId(char *result,
@@ -1684,114 +794,6 @@ Supla::Protocol::MqttTopic Supla::Protocol::Mqtt::getHADiscoveryTopic(
   return topic;
 }
 
-void Mqtt::publishHADiscoveryHumidity(Supla::Element *element) {
-  publishEnvironmentalSensor(*this, element, true);
-}
-
-const char *Supla::Protocol::Mqtt::getActionTriggerType(uint8_t actionIdx) {
-  switch (actionIdx) {
-    case 0:
-      return "button_long_press";
-    case 1:
-      return "button_short_press";
-    case 2:
-      return "button_double_press";
-    case 3:
-      return "button_triple_press";
-    case 4:
-      return "button_quadruple_press";
-    case 5:
-      return "button_quintuple_press";
-    case 6:
-      return "button_turn_on";
-    case 7:
-      return "button_turn_off";
-    default:
-      return "undefined";
-  }
-}
-
-bool Supla::Protocol::Mqtt::isActionTriggerEnabled(Supla::Channel *ch,
-                                                   uint8_t actionIdx) {
-  if (ch == nullptr) {
-    return false;
-  }
-  if (actionIdx > 7) {
-    return false;
-  }
-
-  auto atCaps = ch->getActionTriggerCaps();
-
-  switch (actionIdx) {
-    case 0:
-      return (atCaps & SUPLA_ACTION_CAP_HOLD);
-    case 1:
-      return (atCaps & SUPLA_ACTION_CAP_TOGGLE_x1) ||
-             (atCaps & SUPLA_ACTION_CAP_SHORT_PRESS_x1);
-    case 2:
-      return (atCaps & SUPLA_ACTION_CAP_TOGGLE_x2) ||
-             (atCaps & SUPLA_ACTION_CAP_SHORT_PRESS_x2);
-    case 3:
-      return (atCaps & SUPLA_ACTION_CAP_TOGGLE_x3) ||
-             (atCaps & SUPLA_ACTION_CAP_SHORT_PRESS_x3);
-    case 4:
-      return (atCaps & SUPLA_ACTION_CAP_TOGGLE_x4) ||
-             (atCaps & SUPLA_ACTION_CAP_SHORT_PRESS_x4);
-    case 5:
-      return (atCaps & SUPLA_ACTION_CAP_TOGGLE_x5) ||
-             (atCaps & SUPLA_ACTION_CAP_SHORT_PRESS_x5);
-    case 6:
-      return (atCaps & SUPLA_ACTION_CAP_TURN_ON);
-    case 7:
-      return (atCaps & SUPLA_ACTION_CAP_TURN_OFF);
-  }
-  return false;
-}
-
-void Supla::Protocol::Mqtt::publishHADiscoveryActionTrigger(
-    Supla::Element *element) {
-  if (element == nullptr) {
-    return;
-  }
-
-  auto ch = element->getChannel();
-  if (ch == nullptr) {
-    return;
-  }
-
-  buttonNumber++;
-
-  for (int actionIdx = 0; actionIdx < 8; actionIdx++) {
-    if (!isActionTriggerEnabled(ch, actionIdx)) {
-      char objectId[30] = {};
-      generateObjectId(objectId, ch->getChannelNumber(), actionIdx);
-      auto topic = getHADiscoveryTopic("device_automation", objectId);
-      publish(topic.c_str(), "", -1, 1, true);
-      continue;
-    }
-
-    const char *action = getActionTriggerType(actionIdx);
-    if (!DiscoveryJson::publish(
-            *this, *ch, "device_automation", actionIdx,
-            DiscoveryJson::Kind::Trigger, [&](DiscoveryJson &json) {
-              json.literal(SUPLA_DISCOVERY_FLASH(
-                  ",\"automation_type\":\"trigger\",\"topic\":\""));
-              json.channelPath(prefix, ch->getChannelNumber());
-              json.character('/');
-              json.escape(action);
-              json.literal(SUPLA_DISCOVERY_FLASH("\",\"type\":\""));
-              json.escape(action);
-              json.literal(SUPLA_DISCOVERY_FLASH("\",\"subtype\":\"button_"));
-              json.unsignedNumber(buttonNumber);
-              json.literal(SUPLA_DISCOVERY_FLASH("\",\"payload\":\""));
-              json.escape(action);
-              json.character('"');
-            })) {
-      return;
-    }
-  }
-}
-
 bool Supla::Protocol::Mqtt::isUpdatePending() {
   return Supla::Element::IsAnyUpdatePending();
 }
@@ -1802,290 +804,8 @@ void Supla::Protocol::Mqtt::sendActionTrigger(uint8_t channelNumber,
     return;
   }
 
-  uint8_t actionIdx = 0;
-  switch (actionId) {
-    case SUPLA_ACTION_CAP_HOLD:
-      actionIdx = 0;
-      break;
-    case SUPLA_ACTION_CAP_TOGGLE_x1:
-    case SUPLA_ACTION_CAP_SHORT_PRESS_x1:
-      actionIdx = 1;
-      break;
-    case SUPLA_ACTION_CAP_TOGGLE_x2:
-    case SUPLA_ACTION_CAP_SHORT_PRESS_x2:
-      actionIdx = 2;
-      break;
-    case SUPLA_ACTION_CAP_TOGGLE_x3:
-    case SUPLA_ACTION_CAP_SHORT_PRESS_x3:
-      actionIdx = 3;
-      break;
-    case SUPLA_ACTION_CAP_TOGGLE_x4:
-    case SUPLA_ACTION_CAP_SHORT_PRESS_x4:
-      actionIdx = 4;
-      break;
-    case SUPLA_ACTION_CAP_TOGGLE_x5:
-    case SUPLA_ACTION_CAP_SHORT_PRESS_x5:
-      actionIdx = 5;
-      break;
-    case SUPLA_ACTION_CAP_TURN_ON:
-      actionIdx = 6;
-      break;
-    case SUPLA_ACTION_CAP_TURN_OFF:
-      actionIdx = 7;
-      break;
-
-    default:
-      SUPLA_LOG_WARNING("Mqtt: invalid actionId %d", actionId);
-      actionIdx = 8;
-      break;
-  }
-  const char *actionString = getActionTriggerType(actionIdx);
-  auto topic = MqttTopic("channels") / channelNumber / actionString;
-  publish(topic.c_str(), actionString, -1, 0);
-}
-
-void Supla::Protocol::Mqtt::publishHADiscoveryEMParameter(
-    Supla::Element *element,
-    int parameterId,
-    const char *parameterName,
-    const char *units,
-    Supla::Protocol::HAStateClass stateClass,
-    Supla::Protocol::HADeviceClass deviceClass) {
-  if (element == nullptr) {
-    return;
-  }
-  auto ch = element->getChannel();
-  if (ch == nullptr) {
-    return;
-  }
-
-  const int phase = (parameterId + 12 - 5) / 12;
-  const bool hasPhase = phase > 0 && phase < 4;
-  DiscoveryJson::publish(
-      *this, *ch, "sensor", parameterId, DiscoveryJson::Kind::Meter,
-      [&](DiscoveryJson &json) {
-        json.startNumberedName(ch->getChannelNumber());
-        json.literal(SUPLA_DISCOVERY_FLASH("Electricity Meter ("));
-        json.character(parameterName[0] - 'a' + 'A');
-        for (auto letter = parameterName + 1; *letter; letter++) {
-          json.character(*letter == '_' ? ' ' : *letter);
-        }
-        if (hasPhase) {
-          json.literal(SUPLA_DISCOVERY_FLASH(" - Phase "));
-          json.number(phase);
-        }
-        json.literal(SUPLA_DISCOVERY_FLASH(")\""));
-
-        json.unit(units, true);
-        json.startStateTopic();
-        if (hasPhase) {
-          json.literal(SUPLA_DISCOVERY_FLASH("/phases/"));
-          json.number(phase);
-        }
-        json.character('/');
-        json.escape(parameterName);
-        json.character('"');
-        json.stateClass(stateClass);
-        json.deviceClass(deviceClass);
-      });
-}
-
-void Supla::Protocol::Mqtt::publishHADiscoveryEM(Supla::Element *element) {
-  if (element == nullptr) {
-    return;
-  }
-
-  auto ch = element->getChannel();
-  if (ch == nullptr) {
-    return;
-  }
-
-  TElectricityMeter_ExtendedValue_V3 extEMValue = {};
-
-  if (!ch->getExtValueAsElectricityMeter(&extEMValue)) {
-    SUPLA_LOG_DEBUG("Mqtt: failed to obtain ext EM value");
-    return;
-  }
-
-  const char *kWh = DiscoveryJson::kilowattHour();
-  const char *kvarh = SUPLA_DISCOVERY_FLASH("kvarh");
-  int parameterId = 1;
-  if (ElectricityMeter::isFwdActEnergyUsed(extEMValue)) {
-    publishHADiscoveryEMParameter(element,
-                                  parameterId,
-                                  "total_forward_active_energy",
-                                  kWh,
-                                  Supla::Protocol::HAStateClass_TotalIncreasing,
-                                  Supla::Protocol::HADeviceClass_Energy);
-  }
-
-  parameterId++;
-  if (ElectricityMeter::isRvrActEnergyUsed(extEMValue)) {
-    publishHADiscoveryEMParameter(element,
-                                  parameterId,
-                                  "total_reverse_active_energy",
-                                  kWh,
-                                  Supla::Protocol::HAStateClass_TotalIncreasing,
-                                  Supla::Protocol::HADeviceClass_Energy);
-  }
-
-  parameterId++;
-  if (ElectricityMeter::isFwdBalancedActEnergyUsed(extEMValue)) {
-    publishHADiscoveryEMParameter(element,
-                                  parameterId,
-                                  "total_forward_balanced_active_energy",
-                                  kWh,
-                                  Supla::Protocol::HAStateClass_TotalIncreasing,
-                                  Supla::Protocol::HADeviceClass_Energy);
-  }
-
-  parameterId++;
-  if (ElectricityMeter::isRvrBalancedActEnergyUsed(extEMValue)) {
-    publishHADiscoveryEMParameter(element,
-                                  parameterId,
-                                  "total_reverse_balanced_active_energy",
-                                  kWh,
-                                  Supla::Protocol::HAStateClass_TotalIncreasing,
-                                  Supla::Protocol::HADeviceClass_Energy);
-  }
-
-  for (int phase = 0; phase < MAX_PHASES; phase++) {
-    if ((phase == 0 &&
-         ch->getFlags() & SUPLA_CHANNEL_FLAG_PHASE1_UNSUPPORTED) ||
-        (phase == 1 &&
-         ch->getFlags() & SUPLA_CHANNEL_FLAG_PHASE2_UNSUPPORTED) ||
-        (phase == 2 &&
-         ch->getFlags() & SUPLA_CHANNEL_FLAG_PHASE3_UNSUPPORTED)) {
-      SUPLA_LOG_DEBUG("Mqtt: phase %d disabled, skipping", phase);
-      parameterId += 12;
-      continue;
-    }
-
-    parameterId++;
-    if (ElectricityMeter::isFwdActEnergyUsed(extEMValue)) {
-      publishHADiscoveryEMParameter(
-          element,
-          parameterId,
-          "total_forward_active_energy",
-          kWh,
-          Supla::Protocol::HAStateClass_TotalIncreasing,
-          Supla::Protocol::HADeviceClass_Energy);
-    }
-
-    parameterId++;
-    if (ElectricityMeter::isRvrActEnergyUsed(extEMValue)) {
-      publishHADiscoveryEMParameter(
-          element,
-          parameterId,
-          "total_reverse_active_energy",
-          kWh,
-          Supla::Protocol::HAStateClass_TotalIncreasing,
-          Supla::Protocol::HADeviceClass_Energy);
-    }
-
-    parameterId++;
-    if (ElectricityMeter::isFwdReactEnergyUsed(extEMValue)) {
-      publishHADiscoveryEMParameter(
-          element,
-          parameterId,
-          "total_forward_reactive_energy",
-          kvarh,
-          Supla::Protocol::HAStateClass_TotalIncreasing,
-          Supla::Protocol::HADeviceClass_ReactiveEnergy);
-    }
-
-    parameterId++;
-    if (ElectricityMeter::isRvrReactEnergyUsed(extEMValue)) {
-      publishHADiscoveryEMParameter(
-          element,
-          parameterId,
-          "total_reverse_reactive_energy",
-          kvarh,
-          Supla::Protocol::HAStateClass_TotalIncreasing,
-          Supla::Protocol::HADeviceClass_ReactiveEnergy);
-    }
-
-    parameterId++;
-    if (ElectricityMeter::isFreqUsed(extEMValue)) {
-      publishHADiscoveryEMParameter(element,
-                                    parameterId,
-                                    "frequency",
-                                    SUPLA_DISCOVERY_FLASH("Hz"),
-                                    Supla::Protocol::HAStateClass_Measurement,
-                                    Supla::Protocol::HADeviceClass_Frequency);
-    }
-
-    parameterId++;
-    if (ElectricityMeter::isVoltageUsed(extEMValue)) {
-      publishHADiscoveryEMParameter(element,
-                                    parameterId,
-                                    "voltage",
-                                    SUPLA_DISCOVERY_FLASH("V"),
-                                    Supla::Protocol::HAStateClass_Measurement,
-                                    Supla::Protocol::HADeviceClass_Voltage);
-    }
-
-    parameterId++;
-    if (ElectricityMeter::isCurrentUsed(extEMValue)) {
-      publishHADiscoveryEMParameter(element,
-                                    parameterId,
-                                    "current",
-                                    SUPLA_DISCOVERY_FLASH("A"),
-                                    Supla::Protocol::HAStateClass_Measurement,
-                                    Supla::Protocol::HADeviceClass_Current);
-    }
-
-    parameterId++;
-    if (ElectricityMeter::isPowerActiveUsed(extEMValue)) {
-      publishHADiscoveryEMParameter(element,
-                                    parameterId,
-                                    "power_active",
-                                    SUPLA_DISCOVERY_FLASH("W"),
-                                    Supla::Protocol::HAStateClass_Measurement,
-                                    Supla::Protocol::HADeviceClass_Power);
-    }
-
-    parameterId++;
-    if (ElectricityMeter::isPowerReactiveUsed(extEMValue)) {
-      publishHADiscoveryEMParameter(
-          element,
-          parameterId,
-          "power_reactive",
-          SUPLA_DISCOVERY_FLASH("var"),
-          Supla::Protocol::HAStateClass_Measurement,
-          Supla::Protocol::HADeviceClass_ReactivePower);
-    }
-
-    parameterId++;
-    if (ElectricityMeter::isPowerApparentUsed(extEMValue)) {
-      publishHADiscoveryEMParameter(
-          element,
-          parameterId,
-          "power_apparent",
-          SUPLA_DISCOVERY_FLASH("VA"),
-          Supla::Protocol::HAStateClass_Measurement,
-          Supla::Protocol::HADeviceClass_ApparentPower);
-    }
-
-    parameterId++;
-    if (ElectricityMeter::isPowerFactorUsed(extEMValue)) {
-      publishHADiscoveryEMParameter(element,
-                                    parameterId,
-                                    "power_factor",
-                                    SUPLA_DISCOVERY_FLASH(""),
-                                    Supla::Protocol::HAStateClass_Measurement,
-                                    Supla::Protocol::HADeviceClass_PowerFactor);
-    }
-
-    parameterId++;
-    if (ElectricityMeter::isPhaseAngleUsed(extEMValue)) {
-      publishHADiscoveryEMParameter(element,
-                                    parameterId,
-                                    "phase_angle",
-                                    SUPLA_DISCOVERY_FLASH("°"),
-                                    Supla::Protocol::HAStateClass_Measurement,
-                                    Supla::Protocol::HADeviceClass_None);
-    }
+  if (auto handler = findChannelHandler(SUPLA_CHANNELTYPE_ACTIONTRIGGER)) {
+    handler->mqttSendActionTrigger(this, channelNumber, actionId);
   }
 }
 
@@ -2107,11 +827,7 @@ void Supla::Protocol::Mqtt::sendChannelValueChanged(uint8_t channelNumber,
     return;
   }
 
-  auto element = Supla::Element::getElementByChannelNumber(channelNumber);
-  if (element == nullptr) {
-    return;
-  }
-  auto ch = element->getChannelByChannelNumber(channelNumber);
+  auto ch = getChannel(channelNumber);
   if (ch == nullptr) {
     return;
   }
@@ -2153,112 +869,15 @@ void Supla::Protocol::Mqtt::sendExtendedChannelValueChanged(
     return;
   }
 
-  auto element = Supla::Element::getElementByChannelNumber(channelNumber);
-  if (element == nullptr) {
-    return;
-  }
-  auto ch = element->getChannelByChannelNumber(channelNumber);
-  if (ch == nullptr || !ch->isStateOnline() ||
-      ch->isStateOnlineAndNotAvailable()) {
-    return;
-  }
-
   publishExtendedChannelState(channelNumber);
 }
 
-void Mqtt::processRelayRequest(const char *part,
-                               const char *payload,
-                               Supla::Element *element,
-                               Supla::Channel *channel) {
-  TSD_SuplaChannelNewValue newValue = {};
-  if (channel != nullptr) {
-    newValue.ChannelNumber = channel->getChannelNumber();
-  }
-  element->fillSuplaChannelNewValue(&newValue);
-
-  if (strcmp(part, "set/on") == 0) {
-    if (isPayloadOn(payload)) {
-      newValue.value[0] = 1;
-    } else {
-      newValue.value[0] = 0;
-    }
-    element->handleNewValueFromServer(&newValue);
-  } else if (strcmp(part, "execute_action") == 0) {
-    if (strncmpInsensitive(payload, "turn_on", 8) == 0) {
-      newValue.value[0] = 1;
-      element->handleNewValueFromServer(&newValue);
-    } else if (strncmpInsensitive(payload, "turn_off", 9) == 0) {
-      newValue.value[0] = 0;
-      element->handleNewValueFromServer(&newValue);
-    } else if (strncmpInsensitive(payload, "toggle", 7) == 0) {
-      newValue.value[0] =
-          channel != nullptr && channel->getValueBool() ? 0 : 1;
-      element->handleNewValueFromServer(&newValue);
-    } else {
-      SUPLA_LOG_DEBUG("Mqtt: unsupported action %s", payload);
-    }
-  } else {
-    SUPLA_LOG_DEBUG("Mqtt: received unsupported topic %s", part);
-  }
-}
-
-void Mqtt::processRollerShutterRequest(const char *part,
-                                       const char *payload,
-                                       Supla::Element *element,
-                                       int channelNumber) {
-  TSD_SuplaChannelNewValue newValue = {};
-  newValue.ChannelNumber = channelNumber;
-  element->fillSuplaChannelNewValue(&newValue);
-
-  newValue.value[0] = -1;  // position setting (-1 ignores it)
-  newValue.value[1] = -1;  // tilt setting (-1 ignores it)
-
-  if (strcmp(part, "set/closing_percentage") == 0) {
-    int closingPercentage = stringToInt(payload);
-    if (closingPercentage >= 0 && closingPercentage <= 100) {
-      newValue.value[0] = closingPercentage + 10;
-    }
-    element->handleNewValueFromServer(&newValue);
-  } else if (strcmp(part, "set/tilt") == 0) {
-    int tilt = 0;
-    if (parsePercentage(payload, &tilt)) {
-      newValue.value[1] = tilt + 10;
-      element->handleNewValueFromServer(&newValue);
-    } else {
-      SUPLA_LOG_WARNING("Mqtt: invalid roller shutter tilt value");
-    }
-  } else if (strcmp(part, "execute_action") == 0) {
-    if (strncmpInsensitive(payload, "stop", 5) == 0) {
-      newValue.value[0] = 0;  // STOP
-      element->handleNewValueFromServer(&newValue);
-    } else if (strncmpInsensitive(payload, "reveal", 7) == 0) {
-      newValue.value[0] = 10;  // set position to 0
-      element->handleNewValueFromServer(&newValue);
-    } else if (strncmpInsensitive(payload, "shut", 5) == 0) {
-      newValue.value[0] = 110;  // set position to 100
-      element->handleNewValueFromServer(&newValue);
-    } else if (strncmpInsensitive(payload, "calibrate", 10) == 0 ||
-               strncmpInsensitive(payload, "recalibrate", 12) == 0) {
-      // recalibrate
-      TSD_DeviceCalCfgRequest request = {};
-      request.ChannelNumber = channelNumber;
-      request.Command = SUPLA_CALCFG_CMD_RECALIBRATE;
-      // MQTT broker credentials and ACLs are the authorization boundary here.
-      // CALCFG requires this flag for recalibration, so it is set intentionally
-      // for the locally generated MQTT request.
-      request.SuperUserAuthorized = 1;
-      element->handleCalcfgFromServer(&request);
-    } else {
-      SUPLA_LOG_DEBUG("Mqtt: unsupported action %s", payload);
-    }
-  } else {
-    SUPLA_LOG_DEBUG("Mqtt: received unsupported topic %s", part);
-  }
-}
-
 void Mqtt::notifyChannelFunctionChange(const Supla::Channel &channel) {
-  if (prefix != nullptr && findChannelHandler(channel.getChannelType())) {
-    notifyConfigChange(channel.getChannelNumber());
+  if (prefix != nullptr) {
+    auto handler = findChannelHandler(channel.getChannelType());
+    if (handler != nullptr && handler->mqttRefreshOnFunctionChange()) {
+      notifyConfigChange(channel.getChannelNumber());
+    }
   }
 }
 
@@ -2272,10 +891,7 @@ void Mqtt::publishChannelSetup(int channelNumber) {
       static_cast<unsigned int>(channelNumber) >= channelsCount) {
     return;
   }
-  auto element = Supla::Element::getElementByChannelNumber(channelNumber);
-  auto channel = element == nullptr
-                     ? nullptr
-                     : element->getChannelByChannelNumber(channelNumber);
+  auto channel = getChannel(channelNumber);
   if (channel == nullptr) {
     configChangedBit[channelNumber / 8] &= ~(1U << (channelNumber % 8));
     return;

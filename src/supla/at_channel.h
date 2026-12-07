@@ -11,6 +11,7 @@ namespace Supla {
 
 class AtChannel : public Channel {
  public:
+  AtChannel();
   void sendUpdate() override;
   void pushAction(uint32_t action);
   void emitAction(uint32_t action, bool publishToServer);

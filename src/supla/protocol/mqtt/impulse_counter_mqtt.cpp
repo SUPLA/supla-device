@@ -27,8 +27,9 @@ class ImpulseCounterMqttHandler : public MqttChannelHandler {
     return SUPLA_CHANNELTYPE_IMPULSE_COUNTER;
   }
 
-  void mqttPublishChannelState(Mqtt *mqtt, Element *element) override {
-    auto channel = element->getChannel();
+  void mqttPublishChannelState(Mqtt *mqtt,
+                               Element *,
+                               Channel *channel) override {
     auto topic = stateTopic(channel->getChannelNumber());
     double value = 0;
     if (channel->getDefaultFunction() != 0 &&
@@ -40,9 +41,11 @@ class ImpulseCounterMqttHandler : public MqttChannelHandler {
     }
   }
 
-  void mqttSubscribeChannel(Mqtt *, Element *) override {}
-  void mqttUnsubscribeChannel(Mqtt *, Element *) override {}
-  bool mqttProcessData(Mqtt *, const char *, const char *, Element *) override {
+  bool mqttProcessData(Mqtt *,
+                       const char *,
+                       const char *,
+                       Element *,
+                       Channel *) override {
     return false;
   }
 
@@ -51,14 +54,12 @@ class ImpulseCounterMqttHandler : public MqttChannelHandler {
   }
 
   void mqttClearHADiscovery(Mqtt *mqtt, Channel *channel) override {
-    char objectId[30] = {};
-    mqtt->generateObjectId(objectId, channel->getChannelNumber(), 0);
-    auto topic = mqtt->getHADiscoveryTopic("sensor", objectId);
-    mqtt->publish(topic.c_str(), "", -1, 1, true);
+    DiscoveryJson::clear(*mqtt, *channel, "sensor", 0);
   }
 
-  void mqttPublishHADiscovery(Mqtt *mqtt, Element *element) override {
-    auto channel = element->getChannel();
+  void mqttPublishHADiscovery(Mqtt *mqtt,
+                              Element *,
+                              Channel *channel) override {
     const char *unit = nullptr;
     const auto function = channel->getDefaultFunction();
     if (function == 0 || !channel->getImpulseCounterValue(nullptr, &unit)) {

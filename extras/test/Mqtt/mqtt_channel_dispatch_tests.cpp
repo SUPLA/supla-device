@@ -11,12 +11,12 @@
 #include <output_mock.h>
 #include <simple_time.h>
 #include <supla/actions.h>
+#include <supla/at_channel.h>
 #include <supla/control/hvac_base.h>
 #include <supla/control/lighting_pwm_base.h>
 #include <supla/control/relay_roller_shutter_pair.h>
 #include <supla/device/register_device.h>
 #include <supla/protocol/mqtt.h>
-#include <supla/protocol/mqtt/hvac_mqtt.h>
 #include <supla/sensor/electricity_meter.h>
 #include <supla/sensor/therm_hygro_meter.h>
 #include <supla/sensor/thermometer.h>
@@ -106,7 +106,6 @@ void initMqtt(SuplaDeviceClass &sd,
   sd.setName("My Device");
 
   mqtt.onInit();
-  Supla::Protocol::RegisterHvacMqttHandler();
 }
 
 std::string expectedChannelTopic(int channel, const char *suffix) {
@@ -937,6 +936,51 @@ TEST_F(MqttChannelDispatchTests,
           StrEq(expectedChannelTopic(channelNumber, "execute_action")), _));
   mqtt.sendChannelValueChanged(
       channelNumber, nullptr, SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE, 0);
+}
+
+TEST_F(MqttChannelDispatchTests, PublishesSecondaryThermometerByChannelNumber) {
+  class ThermometerWithSecondaryChannel : public Supla::ChannelElement {
+   public:
+    Supla::Channel *getSecondaryChannel() override { return &secondary; }
+    const Supla::Channel *getSecondaryChannel() const override {
+      return &secondary;
+    }
+
+   private:
+    Supla::Channel secondary;
+  };
+
+  SuplaDeviceClass sd;
+  ThermometerWithSecondaryChannel element;
+  auto channel = element.getSecondaryChannel();
+  channel->setType(SUPLA_CHANNELTYPE_THERMOMETER);
+  channel->setDefaultFunction(SUPLA_CHANNELFNC_THERMOMETER);
+  channel->setNewValue(21.5);
+  const int number = channel->getChannelNumber();
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+
+  EXPECT_CALL(mqtt,
+              publishTest(StrEq(expectedChannelTopic(number,
+                                                     "state/temperature")),
+                          StrEq("21.50"),
+                          0,
+                          true));
+  mqtt.publishChannelState(number);
+
+  EXPECT_CALL(mqtt,
+              publishTest(StrEq(expectedDiscoveryTopic("sensor", number, 0)),
+                          _,
+                          0,
+                          true))
+      .WillOnce([&](const std::string &, const std::string &value, int, bool) {
+        const auto json = nlohmann::json::parse(value);
+        EXPECT_EQ(std::string(kExpectedPrefix) + "/channels/" +
+                      std::to_string(number),
+                  json.at("~").get<std::string>());
+        EXPECT_EQ("~/state/temperature", json.at("stat_t").get<std::string>());
+      });
+  mqtt.publishHADiscovery(number);
 }
 
 TEST_F(MqttChannelDispatchTests, publishChannelStateCoversBasicTypes) {
@@ -2796,6 +2840,21 @@ TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversBinarySensorVariants) {
   }
 }
 
+TEST_F(MqttChannelDispatchTests, PublishesEventsFromBareAtChannel) {
+  SuplaDeviceClass sd;
+  Supla::AtChannel channel;
+  channel.setType(SUPLA_CHANNELTYPE_ACTIONTRIGGER);
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  mqtt.setRegisteredAndReady();
+
+  const auto topic =
+      expectedChannelTopic(channel.getChannelNumber(), "button_long_press");
+  EXPECT_CALL(mqtt, publishTest(StrEq(topic), "button_long_press", 0, false));
+  channel.pushAction(SUPLA_ACTION_CAP_HOLD);
+  channel.sendUpdate();
+}
+
 TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversActionTriggerAllCaps) {
   SuplaDeviceClass sd;
   StrictMock<MqttTestMock> mqtt(&sd);
@@ -3897,6 +3956,44 @@ TEST_F(MqttChannelDispatchTests, processDataCoversHvacActionsAndBoundaries) {
           .c_str(),
       "9999"));
   EXPECT_TRUE(mqtt.processData(actionTopic.c_str(), "unsupported"));
+}
+
+TEST_F(MqttChannelDispatchTests, HvacCommandCarriesSecondaryChannelNumber) {
+  class HvacWithSecondaryChannel : public ChannelElementMock {
+   public:
+    Supla::Channel *getSecondaryChannel() override { return &secondary; }
+    const Supla::Channel *getSecondaryChannel() const override {
+      return &secondary;
+    }
+
+    void fillSuplaChannelNewValue(TSD_SuplaChannelNewValue *value) override {
+      EXPECT_EQ(secondary.getChannelNumber(), value->ChannelNumber);
+    }
+
+   private:
+    Supla::Channel secondary;
+  };
+
+  SuplaDeviceClass sd;
+  StrictMock<HvacWithSecondaryChannel> hvac;
+  auto channel = hvac.getSecondaryChannel();
+  channel->setType(SUPLA_CHANNELTYPE_HVAC);
+  channel->setDefaultFunction(SUPLA_CHANNELFNC_HVAC_THERMOSTAT);
+  const int number = channel->getChannelNumber();
+  ASSERT_NE(hvac.getChannelNumber(), number);
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+
+  EXPECT_CALL(hvac, handleNewValueFromServer(_))
+      .WillOnce([number](TSD_SuplaChannelNewValue *value) {
+        EXPECT_EQ(number, value->ChannelNumber);
+        const auto *hvacValue =
+            reinterpret_cast<const THVACValue *>(value->value);
+        EXPECT_EQ(1950, hvacValue->SetpointTemperatureHeat);
+        return 0;
+      });
+  const auto topic = expectedChannelTopic(number, "set/temperature_setpoint");
+  EXPECT_TRUE(mqtt.processData(topic.c_str(), "19.5"));
 }
 
 TEST_F(MqttChannelDispatchTests, processDataHvacToggleTurnsOffActiveHvac) {

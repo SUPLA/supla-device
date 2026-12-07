@@ -3,6 +3,7 @@
 
 #include "binary_base.h"
 
+#include <supla/protocol/mqtt/binary_sensor_mqtt.h>
 #include <supla/time.h>
 #include <supla/events.h>
 #include <supla/log_wrapper.h>
@@ -12,6 +13,18 @@
 #include <supla/protocol/protocol_layer.h>
 #include <supla/element_with_channel_actions.h>
 #include <string.h>
+
+#ifndef ARDUINO_ARCH_AVR
+namespace Supla {
+namespace Protocol {
+
+void RegisterBinarySensorMqttIfLinked() {
+  RegisterBinarySensorMqttHandler();
+}
+
+}  // namespace Protocol
+}  // namespace Supla
+#endif
 
 using Supla::Sensor::BinaryBase;
 

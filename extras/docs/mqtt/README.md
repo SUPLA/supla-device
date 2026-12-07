@@ -52,3 +52,15 @@ in JSON but are excluded from the main public guide.
 The generated documentation is necessarily coverage-driven. A topic is
 documented only when a deliberately marked test scenario exercises it. See
 `coverage.md` for the current inventory and deferred variants.
+
+## Linking channel handlers in custom firmware
+
+The SDK's channel classes provide their MQTT handlers automatically. If your
+firmware creates a bare channel with `Channel::setType()` instead of using an
+SDK channel class, include the corresponding header from
+`supla/protocol/mqtt/` and call its `Register…MqttHandler()` function when
+setting up MQTT. For example, call `Supla::Protocol::RegisterRelayMqttHandler()`
+for a custom relay channel.
+
+Custom `MqttChannelHandler` implementations receive the selected `Channel`.
+Use it for values, topics and Discovery IDs when an element has two channels.

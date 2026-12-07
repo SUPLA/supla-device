@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "roller_shutter_interface.h"
+#include <supla/protocol/mqtt/relay_mqtt.h>
 #include <supla/control/remote_action.h>
 
 #include <supla/actions.h>
@@ -15,6 +16,18 @@
 #include <supla/time.h>
 
 #include "supla/events.h"
+
+#ifndef ARDUINO_ARCH_AVR
+namespace Supla {
+namespace Protocol {
+
+void RegisterRollerShutterMqttIfLinked() {
+  RegisterRelayMqttHandler();
+}
+
+}  // namespace Protocol
+}  // namespace Supla
+#endif
 
 using Supla::Control::RollerShutterInterface;
 

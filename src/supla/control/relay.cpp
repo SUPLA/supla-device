@@ -7,6 +7,7 @@
  */
 
 #include "relay.h"
+#include <supla/protocol/mqtt/relay_mqtt.h>
 #include <supla/control/remote_action.h>
 
 #include <supla/actions.h>
@@ -25,6 +26,18 @@
 #include <supla/tools.h>
 
 #include "relay_weekly_schedule.h"
+
+#ifndef ARDUINO_ARCH_AVR
+namespace Supla {
+namespace Protocol {
+
+void RegisterRelayMqttIfLinked() {
+  RegisterRelayMqttHandler();
+}
+
+}  // namespace Protocol
+}  // namespace Supla
+#endif
 
 using Supla::Control::Relay;
 

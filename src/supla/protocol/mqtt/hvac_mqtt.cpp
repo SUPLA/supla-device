@@ -28,17 +28,8 @@ class HvacMqttHandler : public MqttChannelHandler {
     return SUPLA_CHANNELTYPE_HVAC;
   }
 
-  void mqttPublishChannelState(Mqtt *mqtt, Supla::Element *element) override {
-    if (mqtt == nullptr || element == nullptr) {
-      return;
-    }
-
-    auto ch = element->getChannel();
-    if (ch == nullptr) {
-      return;
-    }
-
-    auto topic = MqttTopic("channels") / element->getChannelNumber() / "state";
+  void mqttPublishChannelState(Mqtt *mqtt, Element *, Channel *ch) override {
+    auto topic = MqttTopic("channels") / ch->getChannelNumber() / "state";
 
     if (ch->isHvacFlagHeating()) {
       mqtt->publish((topic / "action").c_str(), "heating", -1, 1);
@@ -76,8 +67,7 @@ class HvacMqttHandler : public MqttChannelHandler {
       }
     }
 
-    auto hvac = reinterpret_cast<Supla::Control::HvacBase *>(element);
-    if (hvac->getChannelFunction() ==
+    if (ch->getDefaultFunction() ==
         SUPLA_CHANNELFNC_HVAC_THERMOSTAT_HEAT_COOL) {
       mqtt->publish((topic / "temperature_setpoint").c_str(), "", -1, 1);
       int16_t setpointHeat = ch->getHvacSetpointTemperatureHeat();
@@ -118,45 +108,29 @@ class HvacMqttHandler : public MqttChannelHandler {
     }
   }
 
-  void mqttSubscribeChannel(Mqtt *mqtt, Supla::Element *element) override {
-    if (mqtt == nullptr || element == nullptr) {
-      return;
-    }
-    auto topic = MqttTopic("channels") / element->getChannelNumber();
-    mqtt->subscribe((topic / "execute_action").c_str());
-    mqtt->subscribe((topic / "set" / "temperature_setpoint").c_str());
-    mqtt->subscribe((topic / "set" / "temperature_setpoint_heat").c_str());
-    mqtt->subscribe((topic / "set" / "temperature_setpoint_cool").c_str());
+  void mqttSubscribeChannel(Mqtt *mqtt, Channel *ch) override {
+    updateSubscriptions(mqtt, ch, true);
   }
 
-  void mqttUnsubscribeChannel(Mqtt *mqtt, Supla::Element *element) override {
-    if (mqtt == nullptr || element == nullptr) {
-      return;
-    }
-    auto topic = MqttTopic("channels") / element->getChannelNumber();
-    mqtt->unsubscribe((topic / "execute_action").c_str());
-    mqtt->unsubscribe((topic / "set" / "temperature_setpoint").c_str());
-    mqtt->unsubscribe((topic / "set" / "temperature_setpoint_heat").c_str());
-    mqtt->unsubscribe((topic / "set" / "temperature_setpoint_cool").c_str());
+  void mqttUnsubscribeChannel(Mqtt *mqtt, Channel *ch) override {
+    updateSubscriptions(mqtt, ch, false);
   }
 
-  bool mqttProcessData(Mqtt *mqtt,
+  bool mqttProcessData(Mqtt *,
                        const char *topic_part,
                        const char *payload,
-                       Supla::Element *element) override {
-    (void)(mqtt);
-    if (topic_part == nullptr || payload == nullptr || element == nullptr) {
-      return false;
-    }
-
+                       Element *element,
+                       Channel *ch) override {
+    // Keep Mqtt::processData's legacy true result for ignored HVAC commands.
     TSD_SuplaChannelNewValue newValue = {};
+    newValue.ChannelNumber = ch->getChannelNumber();
     element->fillSuplaChannelNewValue(&newValue);
     THVACValue *hvacValue = reinterpret_cast<THVACValue *>(newValue.value);
 
     if (strcmp(topic_part, "set/temperature_setpoint_heat") == 0) {
       int32_t value = floatStringToInt(payload, 2);
       if (value < INT16_MIN || value > INT16_MAX) {
-        return false;
+        return true;
       }
       hvacValue->SetpointTemperatureHeat = value;
       hvacValue->Flags |= SUPLA_HVAC_VALUE_FLAG_SETPOINT_TEMP_HEAT_SET;
@@ -167,7 +141,7 @@ class HvacMqttHandler : public MqttChannelHandler {
     if (strcmp(topic_part, "set/temperature_setpoint_cool") == 0) {
       int32_t value = floatStringToInt(payload, 2);
       if (value < INT16_MIN || value > INT16_MAX) {
-        return false;
+        return true;
       }
       hvacValue->SetpointTemperatureCool = value;
       hvacValue->Flags |= SUPLA_HVAC_VALUE_FLAG_SETPOINT_TEMP_COOL_SET;
@@ -178,11 +152,10 @@ class HvacMqttHandler : public MqttChannelHandler {
     if (strcmp(topic_part, "set/temperature_setpoint") == 0) {
       int32_t value = floatStringToInt(payload, 2);
       if (value < INT16_MIN || value > INT16_MAX) {
-        return false;
+        return true;
       }
-      if (element->getChannel() &&
-          element->getChannel()->getHvacFlagCoolSubfunction() ==
-              HvacCoolSubfunctionFlag::CoolSubfunction) {
+      if (ch->getHvacFlagCoolSubfunction() ==
+          HvacCoolSubfunctionFlag::CoolSubfunction) {
         hvacValue->SetpointTemperatureCool = value;
         hvacValue->Flags |= SUPLA_HVAC_VALUE_FLAG_SETPOINT_TEMP_COOL_SET;
       } else {
@@ -200,8 +173,7 @@ class HvacMqttHandler : public MqttChannelHandler {
                  strncmpInsensitive(payload, "off", 4) == 0) {
         hvacValue->Mode = SUPLA_HVAC_MODE_OFF;
       } else if (strncmpInsensitive(payload, "toggle", 7) == 0) {
-        if (element->getChannel() &&
-            element->getChannel()->getHvacIsOnBool()) {
+        if (ch->getHvacIsOnBool()) {
           hvacValue->Mode = SUPLA_HVAC_MODE_OFF;
         } else {
           hvacValue->Mode = SUPLA_HVAC_MODE_CMD_TURN_ON;
@@ -216,36 +188,33 @@ class HvacMqttHandler : public MqttChannelHandler {
         hvacValue->Mode = SUPLA_HVAC_MODE_HEAT_COOL;
       } else {
         SUPLA_LOG_DEBUG("Mqtt: unsupported action %s", payload);
-        return false;
+        return true;
       }
       element->handleNewValueFromServer(&newValue);
       return true;
     }
 
-    return false;
+    return true;
   }
 
-  void mqttPublishHADiscovery(Mqtt *mqtt, Supla::Element *element) override {
-    if (mqtt == nullptr || element == nullptr) {
+  void mqttPublishHADiscovery(Mqtt *mqtt,
+                              Element *element,
+                              Channel *ch) override {
+    auto hvac = element->getHvacBase();
+    if (hvac == nullptr) {
       return;
     }
-
-    auto hvac = reinterpret_cast<Supla::Control::HvacBase *>(element);
-    auto ch = element->getChannel();
-    if (ch == nullptr) {
-      return;
-    }
-
     const int tempChannel = hvac->getMainThermometerChannelNo();
     const bool separateThermometer = tempChannel != ch->getChannelNumber();
     auto thermometer = separateThermometer
-                           ? Supla::Element::getElementByChannelNumber(
-                                 tempChannel)
+                           ? Element::getElementByChannelNumber(tempChannel)
                            : nullptr;
-    auto sensor = thermometer ? thermometer->getChannel() : nullptr;
+    auto sensor = thermometer
+                      ? thermometer->getChannelByChannelNumber(tempChannel)
+                      : nullptr;
     const bool humidity = sensor && sensor->getChannelType() ==
                                       SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR;
-    const bool heatCool = hvac->getChannelFunction() ==
+    const bool heatCool = ch->getDefaultFunction() ==
                           SUPLA_CHANNELFNC_HVAC_THERMOSTAT_HEAT_COOL;
     const bool cooling = hvac->isCoolingSubfunction();
     const int16_t minTemp = hvac->getTemperatureRoomMin();
@@ -309,6 +278,27 @@ class HvacMqttHandler : public MqttChannelHandler {
                 "temperature_setpoint\""));
           }
         });
+  }
+
+  void mqttClearHADiscovery(Mqtt *mqtt, Channel *ch) override {
+    DiscoveryJson::clear(*mqtt, *ch, "climate", 0);
+  }
+
+ private:
+  static void updateSubscriptions(Mqtt *mqtt, Channel *ch, bool subscribe) {
+    auto base = MqttTopic("channels") / ch->getChannelNumber();
+    const char *commands[] = {"execute_action",
+                              "set/temperature_setpoint",
+                              "set/temperature_setpoint_heat",
+                              "set/temperature_setpoint_cool"};
+    for (const auto *command : commands) {
+      auto topic = base / command;
+      if (subscribe) {
+        mqtt->subscribe(topic.c_str());
+      } else {
+        mqtt->unsubscribe(topic.c_str());
+      }
+    }
   }
 };
 

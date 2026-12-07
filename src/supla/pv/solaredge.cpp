@@ -7,8 +7,19 @@
 #include <stdio.h>
 #include <time.h>
 
+#include <supla/protocol/mqtt/thermo_hygro_mqtt.h>
 #include <supla/log_wrapper.h>
 #include <supla/time.h>
+
+namespace Supla {
+namespace Protocol {
+
+void RegisterSolarEdgeThermometerMqttIfLinked() {
+  RegisterThermoHygroMqttHandler();
+}
+
+}  // namespace Protocol
+}  // namespace Supla
 
 // Allow insecure external TLS (not recommended)
 // #define SUPLA_ALLOW_INSECURE_EXTERNAL_TLS

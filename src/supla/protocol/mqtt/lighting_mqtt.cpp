@@ -129,8 +129,9 @@ class LightingMqttHandler : public MqttChannelHandler {
            channelType == SUPLA_CHANNELTYPE_RGBLEDCONTROLLER;
   }
 
-  void mqttPublishChannelState(Mqtt *mqtt, Element *element) override {
-    auto channel = element->getChannel();
+  void mqttPublishChannelState(Mqtt *mqtt,
+                               Element *,
+                               Channel *channel) override {
     const auto capabilities = getCapabilities(channel);
     auto topic = MqttTopic("channels") / channel->getChannelNumber() / "state";
     if (capabilities.dimmer) {
@@ -163,20 +164,19 @@ class LightingMqttHandler : public MqttChannelHandler {
     }
   }
 
-  void mqttSubscribeChannel(Mqtt *mqtt, Element *element) override {
-    auto channel = element->getChannel();
+  void mqttSubscribeChannel(Mqtt *mqtt, Channel *channel) override {
     updateSubscriptions(mqtt, channel, getCapabilities(channel), true);
   }
 
-  void mqttUnsubscribeChannel(Mqtt *mqtt, Element *element) override {
-    updateSubscriptions(mqtt, element->getChannel(), {true, true, true}, false);
+  void mqttUnsubscribeChannel(Mqtt *mqtt, Channel *channel) override {
+    updateSubscriptions(mqtt, channel, {true, true, true}, false);
   }
 
   bool mqttProcessData(Mqtt *,
                        const char *part,
                        const char *payload,
-                       Element *element) override {
-    auto channel = element->getChannel();
+                       Element *element,
+                       Channel *channel) override {
     const auto capabilities = getCapabilities(channel);
     TSD_SuplaChannelNewValue newValue = {};
     newValue.ChannelNumber = channel->getChannelNumber();
@@ -240,8 +240,9 @@ class LightingMqttHandler : public MqttChannelHandler {
     return true;
   }
 
-  void mqttPublishHADiscovery(Mqtt *mqtt, Element *element) override {
-    auto channel = element->getChannel();
+  void mqttPublishHADiscovery(Mqtt *mqtt,
+                              Element *,
+                              Channel *channel) override {
     const auto capabilities = getCapabilities(channel);
     if (capabilities.dimmer) {
       publishLightDiscovery(mqtt, channel, false, capabilities.cct);

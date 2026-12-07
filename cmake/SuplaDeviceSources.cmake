@@ -178,13 +178,19 @@ set(SUPLA_DEVICE_SRCS
   ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/supla_srpc.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt_handler_registry.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/action_trigger_mqtt.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/binary_sensor_mqtt.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/discovery_json.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/electricity_meter_mqtt.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/hvac_mqtt.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/impulse_counter_mqtt.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/lighting_mqtt.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/relay_mqtt.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/thermo_hygro_mqtt.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt_topic.cpp
 
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/action_trigger.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/control/action_trigger_constructor.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/bistable_relay.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/bistable_roller_shutter.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/button.cpp
@@ -218,6 +224,7 @@ set(SUPLA_DEVICE_SRCS
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/simple_button.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/virtual_relay.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/hvac_base.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/control/hvac_base_constructor.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/hvac_config.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/suplan/remote_resource_manager.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/suplan/resource_binding_manager.cpp

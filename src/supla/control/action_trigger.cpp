@@ -252,19 +252,6 @@ bool isDirectionalHandler(const Supla::ActionHandlerClient *handler) {
 }
 }  // namespace
 
-Supla::Control::ActionTrigger::ActionTrigger() {
-  actionHandlingType = ActionHandlingType_RelayOnSuplaServer;
-  buttonBindingsInitialized = false;
-#ifndef ARDUINO_ARCH_AVR
-  suplanRecognitionActive = false;
-  destroying = false;
-#endif
-  channel.setType(SUPLA_CHANNELTYPE_ACTIONTRIGGER);
-  channel.setDefaultFunction(SUPLA_CHANNELFNC_ACTIONTRIGGER);
-  channel.setFlag(SUPLA_CHANNEL_FLAG_RUNTIME_CHANNEL_CONFIG_UPDATE);
-  usedConfigTypes.set(SUPLA_CONFIG_TYPE_DEFAULT);
-}
-
 Supla::Control::ActionTrigger::~ActionTrigger() {
 #ifndef ARDUINO_ARCH_AVR
   destroying = true;

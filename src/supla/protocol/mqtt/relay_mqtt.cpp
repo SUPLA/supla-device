@@ -1,0 +1,437 @@
+// SPDX-FileCopyrightText: AC SOFTWARE SP. Z O.O.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#ifndef ARDUINO_ARCH_AVR
+
+#include "relay_mqtt.h"
+
+#include <string.h>
+#include <supla/channels/channel.h>
+#include <supla/log_wrapper.h>
+#include <supla/protocol/mqtt.h>
+#include <supla/protocol/mqtt_handler_registry.h>
+#include <supla/tools.h>
+
+namespace Supla {
+namespace Protocol {
+
+namespace {
+
+bool isRollerShutterFunction(uint32_t function) {
+  switch (function) {
+    case SUPLA_CHANNELFNC_VERTICAL_BLIND:
+    case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND:
+    case SUPLA_CHANNELFNC_CURTAIN:
+    case SUPLA_CHANNELFNC_PROJECTOR_SCREEN:
+    case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR:
+    case SUPLA_CHANNELFNC_TERRACE_AWNING:
+    case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW:
+    case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER:
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool isTiltFunction(uint32_t function) {
+  return function == SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND ||
+         function == SUPLA_CHANNELFNC_VERTICAL_BLIND;
+}
+
+bool isPayloadOn(const char *payload) {
+  if (payload == nullptr) {
+    return false;
+  }
+
+  // compare 2 bytes, i.e. it has to match "1\0"
+  if (strncmpInsensitive(payload, "1", 2) == 0) {
+    return true;
+  }
+
+  if (strncmpInsensitive(payload, "yes", 4) == 0) {
+    return true;
+  }
+
+  if (strncmpInsensitive(payload, "true", 5) == 0) {
+    return true;
+  }
+
+  return false;
+}
+
+}  // namespace
+
+class RelayMqttHandler : public MqttChannelHandler {
+ public:
+  int mqttHandledChannelType() const override {
+    return SUPLA_CHANNELTYPE_RELAY;
+  }
+
+  bool mqttRefreshOnFunctionChange() const override { return false; }
+
+  void mqttPublishChannelState(Mqtt *mqtt, Element *, Channel *ch) override {
+    auto topic = MqttTopic("channels") / ch->getChannelNumber() / "state";
+    switch (ch->getDefaultFunction()) {
+      case SUPLA_CHANNELFNC_VERTICAL_BLIND:
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND: {
+        mqtt->publishInt((topic / "tilt").c_str(), ch->getValueTilt(), -1, 1);
+        [[fallthrough]];
+      }
+      case SUPLA_CHANNELFNC_CURTAIN:
+      case SUPLA_CHANNELFNC_PROJECTOR_SCREEN:
+      case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR:
+      case SUPLA_CHANNELFNC_TERRACE_AWNING:
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW:
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER: {
+        clearRelayAlternativeStateTopics(mqtt, ch, true);
+        mqtt->publishBool((topic / "is_calibrating").c_str(),
+                          ch->getValueIsCalibrating(), -1, 1);
+        mqtt->publishInt((topic / "shut").c_str(),
+                         ch->getValueClosingPercentage(), -1, 1);
+        break;
+      }
+
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEGATE:
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR:
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK:
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK: {
+        clearRelayAlternativeStateTopics(mqtt, ch, false);
+        mqtt->publish((topic / "on").c_str(), "closed", -1, 1);
+        break;
+      }
+      default: {
+        clearRelayAlternativeStateTopics(mqtt, ch, false);
+        mqtt->publishBool((topic / "on").c_str(), ch->getValueBool(), -1, 1);
+        break;
+      }
+    }
+  }
+
+  void mqttSubscribeChannel(Mqtt *mqtt, Channel *ch) override {
+    auto topic = MqttTopic("channels") / ch->getChannelNumber();
+    if (isRollerShutterFunction(ch->getDefaultFunction())) {
+      mqtt->subscribe((topic / "set" / "closing_percentage").c_str());
+      if (isTiltFunction(ch->getDefaultFunction())) {
+        mqtt->subscribe((topic / "set" / "tilt").c_str());
+      }
+    } else {
+      mqtt->subscribe((topic / "set" / "on").c_str());
+    }
+    mqtt->subscribe((topic / "execute_action").c_str());
+  }
+
+  void mqttUnsubscribeChannel(Mqtt *mqtt, Channel *ch) override {
+    auto topic = MqttTopic("channels") / ch->getChannelNumber();
+    mqtt->unsubscribe((topic / "set" / "on").c_str());
+    mqtt->unsubscribe((topic / "set" / "closing_percentage").c_str());
+    mqtt->unsubscribe((topic / "set" / "tilt").c_str());
+    mqtt->unsubscribe((topic / "execute_action").c_str());
+  }
+
+  bool mqttProcessData(Mqtt *mqtt,
+                       const char *part,
+                       const char *payload,
+                       Element *element,
+                       Channel *ch) override {
+    if (isRollerShutterFunction(ch->getDefaultFunction())) {
+      mqtt->processRollerShutterRequest(part, payload, element,
+                                        ch->getChannelNumber());
+    } else {
+      mqtt->processRelayRequest(part, payload, element, ch);
+    }
+    return true;
+  }
+
+  void mqttPublishHADiscovery(Mqtt *mqtt, Element *, Channel *ch) override {
+    if (isRollerShutterFunction(ch->getDefaultFunction())) {
+      publishHADiscoveryRollerShutter(mqtt, ch);
+    } else {
+      publishHADiscoveryRelay(mqtt, ch);
+    }
+  }
+
+  void mqttClearHADiscovery(Mqtt *mqtt, Channel *ch) override {
+    clearRelayDiscovery(mqtt, ch, nullptr);
+  }
+
+  void mqttClearChannelState(Mqtt *mqtt, Channel *ch) override {
+    auto topic = MqttTopic("channels") / ch->getChannelNumber() / "state";
+    mqtt->publish((topic / "on").c_str(), "", -1, 1);
+    mqtt->publish((topic / "tilt").c_str(), "", -1, 1);
+    mqtt->publish((topic / "is_calibrating").c_str(), "", -1, 1);
+    mqtt->publish((topic / "shut").c_str(), "", -1, 1);
+  }
+
+ private:
+  static void clearRelayDiscovery(Mqtt *mqtt,
+                                  Channel *ch,
+                                  const char *currentType) {
+    if (currentType != nullptr && !ch->isRollerShutterRelayType()) {
+      return;
+    }
+
+    char objectId[30] = {};
+    mqtt->generateObjectId(objectId, ch->getChannelNumber(), 0);
+    const char *types[] = {"cover", "light", "switch"};
+    for (const auto *type : types) {
+      if (currentType == nullptr || strcmp(type, currentType) != 0) {
+        auto topic = mqtt->getHADiscoveryTopic(type, objectId);
+        mqtt->publish(topic.c_str(), "", -1, 1, true);
+      }
+    }
+  }
+
+  static void clearRelayAlternativeStateTopics(Mqtt *mqtt,
+                                               Channel *channel,
+                                               bool currentIsRoller) {
+    if (channel == nullptr || !channel->isRollerShutterRelayType()) {
+      return;
+    }
+
+    auto topic = MqttTopic("channels") / channel->getChannelNumber() / "state";
+    if (currentIsRoller) {
+      mqtt->publish((topic / "on").c_str(), "", -1, 1);
+    } else {
+      mqtt->publish((topic / "tilt").c_str(), "", -1, 1);
+      mqtt->publish((topic / "is_calibrating").c_str(), "", -1, 1);
+      mqtt->publish((topic / "shut").c_str(), "", -1, 1);
+    }
+  }
+
+  static void publishHADiscoveryRelayImpulse(Mqtt *mqtt, Channel *ch) {
+    clearRelayDiscovery(mqtt, ch, "cover");
+
+    auto chFunction = ch->getDefaultFunction();
+    HADeviceClass deviceClass = HADeviceClass_None;
+    switch (chFunction) {
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEGATE: {
+        deviceClass = HADeviceClass_Gate;
+        break;
+      }
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR: {
+        deviceClass = HADeviceClass_Garage;
+        break;
+      }
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK: {
+        deviceClass = HADeviceClass_Door;
+        break;
+      }
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK: {
+        deviceClass = HADeviceClass_Door;
+        break;
+      }
+      default: {
+        SUPLA_LOG_WARNING("Mqtt: channel function %d not supported",
+                          chFunction);
+        return;
+      }
+    }
+
+    DiscoveryJson::publish(
+        *mqtt, *ch, "cover", 0, DiscoveryJson::Kind::Entity,
+        [&](DiscoveryJson &json) {
+          json.numberedName(ch->getChannelNumber(),
+                            Supla::getRelayChannelName(chFunction));
+          json.commandAndState("set/on", "on");
+          json.literal(SUPLA_DISCOVERY_FLASH(
+              ",\"payload_open\":\"true\",\"payload_close\":null,"
+              "\"payload_stop\":null"));
+          json.deviceClass(deviceClass);
+        });
+  }
+
+  static void publishHADiscoveryRelay(Mqtt *mqtt, Channel *ch) {
+    const auto chFunction = ch->getDefaultFunction();
+    const char *component = "light";
+    switch (chFunction) {
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEGATE:
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR:
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK:
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK:
+        publishHADiscoveryRelayImpulse(mqtt, ch);
+        return;
+      case SUPLA_CHANNELFNC_HEATORCOLDSOURCESWITCH:
+      case SUPLA_CHANNELFNC_PUMPSWITCH:
+      case SUPLA_CHANNELFNC_POWERSWITCH:
+        component = "switch";
+        break;
+    }
+    clearRelayDiscovery(mqtt, ch, component);
+    DiscoveryJson::publish(
+        *mqtt, *ch, component, 0, DiscoveryJson::Kind::Entity,
+        [&](DiscoveryJson &json) {
+          json.numberedName(ch->getChannelNumber(),
+                            Supla::getRelayChannelName(chFunction));
+          json.commandAndState("set/on", "on");
+          json.onOffPayloads(SUPLA_DISCOVERY_FLASH("true"),
+                             SUPLA_DISCOVERY_FLASH("false"));
+        });
+  }
+
+  static void publishHADiscoveryRollerShutter(Mqtt *mqtt, Channel *ch) {
+    clearRelayDiscovery(mqtt, ch, "cover");
+
+    auto chFunction = ch->getDefaultFunction();
+    HADeviceClass deviceClass = HADeviceClass_Shutter;
+    bool addTiltSupport = false;
+    switch (chFunction) {
+      case SUPLA_CHANNELFNC_VERTICAL_BLIND:
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND: {
+        deviceClass = HADeviceClass_Shutter;
+        addTiltSupport = true;
+        break;
+      }
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER: {
+        deviceClass = HADeviceClass_Shutter;
+        break;
+      }
+      case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW: {
+        deviceClass = HADeviceClass_Window;
+        break;
+      }
+      case SUPLA_CHANNELFNC_TERRACE_AWNING: {
+        deviceClass = HADeviceClass_Awning;
+        break;
+      }
+      case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR: {
+        deviceClass = HADeviceClass_Garage;
+        break;
+      }
+      case SUPLA_CHANNELFNC_CURTAIN: {
+        deviceClass = HADeviceClass_Curtain;
+        break;
+      }
+      case SUPLA_CHANNELFNC_PROJECTOR_SCREEN: {
+        deviceClass = HADeviceClass_Shade;
+        break;
+      }
+    }
+
+    DiscoveryJson::publish(
+        *mqtt, *ch, "cover", 0, DiscoveryJson::Kind::Entity,
+        [&](DiscoveryJson &json) {
+          json.numberedName(ch->getChannelNumber(),
+                            Supla::getRelayChannelName(chFunction));
+          json.literal(SUPLA_DISCOVERY_FLASH(
+              ",\"cmd_t\":\"~/execute_action\","
+              "\"pl_open\":\"REVEAL\",\"pl_cls\":\"SHUT\","
+              "\"pl_stop\":\"STOP\","
+              "\"set_pos_t\":\"~/set/closing_percentage\","
+              "\"pos_t\":\"~/state/shut\",\"pos_open\":0,\"pos_clsd\":100,"
+              "\"pos_tpl\":\"{% if value is defined %}"
+              "{% if value | int < 0 %}0"
+              "{% elif value | int > 100 %}100"
+              "{% else %}{{value | int}}{% endif %}{% else %}0{% endif %}\""));
+          if (addTiltSupport) {
+            json.literal(SUPLA_DISCOVERY_FLASH(
+                ",\"tilt_cmd_t\":\"~/set/tilt\","
+                "\"tilt_status_t\":\"~/state/tilt\","
+                "\"tilt_min\":100,\"tilt_max\":0,"
+                "\"tilt_opened_value\":0,\"tilt_closed_value\":100,"
+                "\"tilt_status_tpl\":\"{% if int(value, default=0) <= 0 %}0"
+                "{% elif value | int > 100 %}100"
+                "{% else %}{{value | int}}{% endif %}\""));
+          }
+          json.deviceClass(deviceClass);
+        });
+  }
+};
+
+void Mqtt::processRelayRequest(const char *part,
+                               const char *payload,
+                               Element *element,
+                               Channel *channel) {
+  TSD_SuplaChannelNewValue newValue = {};
+  if (channel != nullptr) {
+    newValue.ChannelNumber = channel->getChannelNumber();
+  }
+  element->fillSuplaChannelNewValue(&newValue);
+
+  if (strcmp(part, "set/on") == 0) {
+    if (isPayloadOn(payload)) {
+      newValue.value[0] = 1;
+    } else {
+      newValue.value[0] = 0;
+    }
+    element->handleNewValueFromServer(&newValue);
+  } else if (strcmp(part, "execute_action") == 0) {
+    if (strncmpInsensitive(payload, "turn_on", 8) == 0) {
+      newValue.value[0] = 1;
+      element->handleNewValueFromServer(&newValue);
+    } else if (strncmpInsensitive(payload, "turn_off", 9) == 0) {
+      newValue.value[0] = 0;
+      element->handleNewValueFromServer(&newValue);
+    } else if (strncmpInsensitive(payload, "toggle", 7) == 0) {
+      newValue.value[0] = channel != nullptr && channel->getValueBool() ? 0 : 1;
+      element->handleNewValueFromServer(&newValue);
+    } else {
+      SUPLA_LOG_DEBUG("Mqtt: unsupported action %s", payload);
+    }
+  } else {
+    SUPLA_LOG_DEBUG("Mqtt: received unsupported topic %s", part);
+  }
+}
+
+void Mqtt::processRollerShutterRequest(const char *part,
+                                       const char *payload,
+                                       Element *element,
+                                       int channelNumber) {
+  TSD_SuplaChannelNewValue newValue = {};
+  newValue.ChannelNumber = channelNumber;
+  element->fillSuplaChannelNewValue(&newValue);
+
+  newValue.value[0] = -1;  // position setting (-1 ignores it)
+  newValue.value[1] = -1;  // tilt setting (-1 ignores it)
+
+  if (strcmp(part, "set/closing_percentage") == 0) {
+    int closingPercentage = stringToInt(payload);
+    if (closingPercentage >= 0 && closingPercentage <= 100) {
+      newValue.value[0] = closingPercentage + 10;
+    }
+    element->handleNewValueFromServer(&newValue);
+  } else if (strcmp(part, "set/tilt") == 0) {
+    int tilt = 0;
+    if (parsePercentage(payload, &tilt)) {
+      newValue.value[1] = tilt + 10;
+      element->handleNewValueFromServer(&newValue);
+    } else {
+      SUPLA_LOG_WARNING("Mqtt: invalid roller shutter tilt value");
+    }
+  } else if (strcmp(part, "execute_action") == 0) {
+    if (strncmpInsensitive(payload, "stop", 5) == 0) {
+      newValue.value[0] = 0;  // STOP
+      element->handleNewValueFromServer(&newValue);
+    } else if (strncmpInsensitive(payload, "reveal", 7) == 0) {
+      newValue.value[0] = 10;  // set position to 0
+      element->handleNewValueFromServer(&newValue);
+    } else if (strncmpInsensitive(payload, "shut", 5) == 0) {
+      newValue.value[0] = 110;  // set position to 100
+      element->handleNewValueFromServer(&newValue);
+    } else if (strncmpInsensitive(payload, "calibrate", 10) == 0 ||
+               strncmpInsensitive(payload, "recalibrate", 12) == 0) {
+      // recalibrate
+      TSD_DeviceCalCfgRequest request = {};
+      request.ChannelNumber = channelNumber;
+      request.Command = SUPLA_CALCFG_CMD_RECALIBRATE;
+      // MQTT broker credentials and ACLs are the authorization boundary here.
+      // CALCFG requires this flag for recalibration, so it is set
+      // intentionally for the locally generated MQTT request.
+      request.SuperUserAuthorized = 1;
+      element->handleCalcfgFromServer(&request);
+    } else {
+      SUPLA_LOG_DEBUG("Mqtt: unsupported action %s", payload);
+    }
+  } else {
+    SUPLA_LOG_DEBUG("Mqtt: received unsupported topic %s", part);
+  }
+}
+
+void RegisterRelayMqttHandler() {
+  static RelayMqttHandler handler;
+  MqttHandlerRegistry::instance().registerHandler(&handler);
+}
+
+}  // namespace Protocol
+}  // namespace Supla
+
+#endif  // ARDUINO_ARCH_AVR

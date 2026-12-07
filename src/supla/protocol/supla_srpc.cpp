@@ -501,7 +501,7 @@ bool looksLikeRegisterDeviceHeader(int callId,
     return false;
   }
 
-  return packet->data_size > sizeof(TDS_SuplaRegisterDeviceHeader);
+  return packet->data_size >= sizeof(TDS_SuplaRegisterDeviceHeader);
 }
 
 bool looksLikeRegisterDeviceChannelChunk(int callId,
@@ -1444,6 +1444,8 @@ bool Supla::Protocol::SuplaSrpc::isSensitiveCallId(int callId) {
     case SUPLA_DS_CALL_REGISTER_DEVICE_C:
     case SUPLA_DS_CALL_REGISTER_DEVICE_D:
     case SUPLA_DS_CALL_REGISTER_DEVICE_E:
+    case SUPLA_DS_CALL_REGISTER_DEVICE_F:
+    case SUPLA_DS_CALL_REGISTER_DEVICE_G:
       return true;
     default:
       return false;

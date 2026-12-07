@@ -1,6 +1,8 @@
 """Runtime isolation and build-tool concurrency controls."""
 
-from pathlib import Path
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
 import os
 import shutil
 import subprocess
@@ -23,6 +25,49 @@ def git_checkout_info(path: Path | None) -> dict[str, object]:
         "commit": revision.stdout.strip() or None,
         "dirty": bool(status.stdout.strip()) if status.returncode == 0 else None,
     }
+
+
+def validate_board_review(
+    producer: Path, commit: str, snapshot: Path, board: Path, sdk_commit: str, profile: str,
+) -> None:
+    """Check optional Data Act review evidence carried in the producer snapshot."""
+    board_path = board.relative_to(snapshot).as_posix()
+    relative = f"{board_path}/docs/data-act/firmware-review.json"
+    review_path = snapshot / relative
+    if not review_path.exists():
+        return
+    try:
+        review = json.loads(review_path.read_bytes())
+    except (OSError, ValueError) as error:
+        raise ValueError(f"{relative}: invalid Data Act review: {error}") from error
+    if not isinstance(review, dict) or review.get("version") != 1:
+        raise ValueError(f"{relative}: unsupported Data Act review format")
+    if review.get("board_path") != board_path or review.get("build_variant") != profile:
+        raise ValueError(f"{relative}: Data Act review is for a different board or build profile")
+    if review.get("sdk_commit") != sdk_commit:
+        raise ValueError(f"{relative}: Data Act review does not match SDK pin {sdk_commit}")
+    extras = review.get("extra_firmware_paths")
+    if not isinstance(extras, list) or any(
+        not isinstance(path, str) or not PurePosixPath(path).parts
+        or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts
+        or PurePosixPath(path).as_posix() != path or "\0" in path for path in extras
+    ):
+        raise ValueError(f"{relative}: invalid Data Act review paths")
+    entries = subprocess.run(
+        ["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(producer),
+         "ls-tree", "-rz", "--full-tree", commit, "--", board_path, *extras],
+        capture_output=True, check=False,
+    )
+    if entries.returncode:
+        raise ValueError(f"{relative}: cannot list the producer tree: {os.fsdecode(entries.stderr).strip()}")
+    # Match the raw Git entries used by data-act, excluding the review itself.
+    excluded = os.fsencode(relative)
+    digest = hashlib.sha256()
+    for entry in entries.stdout.split(b"\0"):
+        if entry and entry.split(b"\t", 1)[1] != excluded:
+            digest.update(entry + b"\0")
+    if digest.hexdigest() != review.get("firmware_tree_sha256"):
+        raise ValueError(f"{relative}: Data Act review is stale for producer commit {commit}")
 
 
 def snapshot_sources(source: Path, destination: Path, *, private_file: Path | None = None) -> None:

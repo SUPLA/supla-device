@@ -6,6 +6,11 @@ from pathlib import Path
 
 
 DEVICE_DATA_ARCHIVE = "main/certs/aes_key_devdata.bin.age"
+DATA_ACT_REPORTS = tuple(
+    f"docs/data-act/data-act_{locale}.{extension}"
+    for locale in ("pl", "en")
+    for extension in ("ods", "xlsx", "csv")
+)
 _AGE_HEADERS = (b"age-encryption.org/v1", b"-----BEGIN AGE ENCRYPTED FILE-----")
 
 
@@ -18,21 +23,36 @@ def has_age_header(data: bytes) -> bool:
     return header.rstrip(b"\r") in _AGE_HEADERS and bool(payload)
 
 
-def read_device_data_archive(board: Path, product: str) -> tuple[Path, bytes]:
-    """Read the board's required encrypted device-data archive."""
-    source = board / DEVICE_DATA_ARCHIVE
+def _read_board_file(board: Path, product: str, member: str, label: str) -> tuple[Path, bytes]:
+    source = board / member
     try:
         path = source.resolve()
         if not path.is_relative_to(board.resolve()):
-            raise PathSafetyError(f"{product}: device-data archive escapes the board directory: {source}")
+            raise PathSafetyError(f"{product}: {label} escapes the board directory: {source}")
         if not path.is_file():
-            raise PathSafetyError(f"{product}: required device-data archive is missing: {source}")
-        data = path.read_bytes()
+            raise PathSafetyError(f"{product}: required {label} is missing: {source}")
+        return path, path.read_bytes()
     except (OSError, RuntimeError) as error:
-        raise PathSafetyError(f"{product}: cannot read device-data archive: {source}") from error
+        raise PathSafetyError(f"{product}: cannot read {label}: {source}") from error
+
+
+def read_device_data_archive(board: Path, product: str) -> tuple[Path, bytes]:
+    """Read the board's required encrypted device-data archive."""
+    path, data = _read_board_file(board, product, DEVICE_DATA_ARCHIVE, "device-data archive")
     if not has_age_header(data):
-        raise PathSafetyError(f"{product}: invalid age header in device-data archive: {source}")
+        raise PathSafetyError(f"{product}: invalid age header in device-data archive: {board / DEVICE_DATA_ARCHIVE}")
     return path, data
+
+
+def read_data_act_reports(board: Path, product: str) -> dict[str, tuple[Path, bytes]]:
+    """Read the required Data Act exports for both languages."""
+    reports = {}
+    for member in DATA_ACT_REPORTS:
+        path, data = _read_board_file(board, product, member, "Data Act report")
+        if not data:
+            raise PathSafetyError(f"{product}: required Data Act report is empty: {board / member}")
+        reports[member] = path, data
+    return reports
 
 
 def bundled_supla_device(toolkit: Path = Path(__file__).resolve().parents[2]) -> Path | None:

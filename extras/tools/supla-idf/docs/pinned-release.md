@@ -71,6 +71,17 @@ Manager dependencies are used. If no lock is supplied, archive the lock
 produced by the first successful build so it can be reused later.
 Bit-for-bit reproduction requires a separate comparison of independent builds.
 
+### Board-local Data Act review
+
+For boards using a Data Act firmware review, commit the exported review as
+`docs/data-act/firmware-review.json` inside the board directory. Pinned builds
+read the file from the producer snapshot and check the build profile, SDK pin,
+and the reviewed Git contents for the board and any declared extra paths. The
+review file itself is excluded so adding it can preserve the reviewed contents.
+A stale or invalid file stops build planning. Boards without the file retain
+the normal pinned build workflow. The review is self-contained and CI needs only
+the producer commit and its usual build dependencies.
+
 ## Build, scan and package in one command
 
 ```sh

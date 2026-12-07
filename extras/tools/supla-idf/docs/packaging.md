@@ -41,6 +41,13 @@ flash arguments. For packages with `device_data_contract_version` in
 `package-info.json`, `verify-package` also checks that the archive is present
 and has an age header. Packaging rejects plaintext private keys.
 
+Both ZIPs also require the [six Data Act exports](build.md) from the board.
+They retain their `docs/data-act/` paths and are covered by `SHA256SUMS`.
+An existing `extra_artifacts` entry for the same path is included once.
+Pinned packaging reads the reports from the committed producer snapshot.
+`verify-package` checks for the complete set in packages created under this
+requirement.
+
 Each archive contains:
 
 - `package-info.json` with product, target, profile, version, member list, and

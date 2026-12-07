@@ -11,10 +11,10 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from fakes import write_device_data_archive
+from fakes import write_required_board_artifacts
 from supla_tools.cli import main
 from supla_tools.manifest import Manifest
-from supla_tools.paths import DEVICE_DATA_ARCHIVE
+from supla_tools.paths import DATA_ACT_REPORTS, DEVICE_DATA_ARCHIVE
 from supla_tools.package import PackageError, load_ota_publication, plan_package, run_package, verify_package
 
 
@@ -61,7 +61,7 @@ def _inputs(root: Path) -> tuple[Path, Path]:
     project = root / "project"
     board = project / "board"
     board.mkdir(parents=True)
-    write_device_data_archive(board)
+    write_required_board_artifacts(board)
     (board / "partitions.csv").write_text("ota_0,app,ota_0,0x10000,1M,\n", encoding="utf-8")
     (board / "README.md").write_text("Fixture board\n", encoding="utf-8")
     (board / "sdkconfig.defaults").write_text("CONFIG_FIXTURE=y\n", encoding="utf-8")
@@ -257,7 +257,7 @@ class PackageTests(unittest.TestCase):
             project, build = _inputs(root)
             device_data_member = "main/certs/aes_key_devdata.bin.age"
             manifest = Manifest.from_dict({
-                **_manifest(extra_artifacts=[device_data_member]).to_dict(),
+                **_manifest(extra_artifacts=[device_data_member, DATA_ACT_REPORTS[0]]).to_dict(),
                 "defaults": {"sdkconfig": {"defaults": ["sdkconfig.defaults"]}},
                 "package_artifacts": ["tools/abc_test_mode.bin"],
             })
@@ -271,6 +271,7 @@ class PackageTests(unittest.TestCase):
                     for member, original in (
                         (source.name, source),
                         (device_data_member, project / "board" / device_data_member),
+                        *((name, project / "board" / name) for name in DATA_ACT_REPORTS),
                     ):
                         self.assertEqual(archive.namelist().count(member), 1)
                         self.assertEqual(archive.read(member), original.read_bytes())
@@ -293,6 +294,20 @@ class PackageTests(unittest.TestCase):
             source.unlink()
             source.symlink_to(outside)
             with self.assertRaisesRegex(PackageError, "escapes the board directory"):
+                plan_package(_manifest(), "board", project, build, output, "1")
+            self.assertFalse(output.exists())
+
+    def test_package_rejects_an_incomplete_data_act_report_set(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project, build = _inputs(root)
+            report = project / "board/docs/data-act/data-act_pl.csv"
+            output = root / "packages"
+            report.unlink()
+            with self.assertRaisesRegex(PackageError, "required Data Act report is missing"):
+                plan_package(_manifest(), "board", project, build, output, "1")
+            report.touch()
+            with self.assertRaisesRegex(PackageError, "required Data Act report is empty"):
                 plan_package(_manifest(), "board", project, build, output, "1")
             self.assertFalse(output.exists())
 
@@ -325,7 +340,7 @@ class PackageTests(unittest.TestCase):
             manifest = _manifest(supla_device_commit=commit, version_file="version.txt")
             snapshot_board = build / "source-checkout/board"
             snapshot_board.mkdir(parents=True)
-            write_device_data_archive(snapshot_board)
+            write_required_board_artifacts(snapshot_board)
             (snapshot_board / "version.txt").write_text("board_v3\n")
             (project / "board/version.txt").write_text("board_v4\n")
             snapshot_version = build / "supla-device-checkout/src/supla/version.h"
@@ -976,6 +991,21 @@ class PackageTests(unittest.TestCase):
                     else:
                         self.assertEqual(len(report.errors), 1, report.errors)
                         self.assertIn(expected_error, report.errors[0])
+
+    def test_verify_requires_a_complete_data_act_set_in_new_packages(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project, build = _inputs(root)
+            plan = plan_package(_manifest(), "board", project, build, root / "packages", "1")
+            missing = "docs/data-act/data-act_en.csv"
+            without_report = replace(
+                plan,
+                artifacts=tuple(artifact for artifact in plan.artifacts if artifact.member != missing),
+                artifacts_with_elf=tuple(artifact for artifact in plan.artifacts_with_elf if artifact.member != missing),
+            )
+            report = verify_package(run_package(without_report).archives[0])
+            self.assertEqual(len(report.errors), 1, report.errors)
+            self.assertIn(f"required Data Act report: {missing}", report.errors[0])
 
     def test_verify_rejects_duplicate_checksum_entries(self):
         with tempfile.TemporaryDirectory() as temporary:

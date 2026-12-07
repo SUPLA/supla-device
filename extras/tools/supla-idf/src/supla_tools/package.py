@@ -18,7 +18,8 @@ import zipfile
 from .manifest import Manifest, OtaIdentity, Product, load_manifest
 from .ota_metadata import is_normal_ota_version, release_description
 from .paths import (
-    DEVICE_DATA_ARCHIVE, PathSafetyError, existing_directory, has_age_header, read_device_data_archive,
+    DATA_ACT_REPORTS, DEVICE_DATA_ARCHIVE, PathSafetyError, existing_directory, has_age_header,
+    read_data_act_reports, read_device_data_archive,
     validate_output_directory,
 )
 from .release_review import CVE_ASSESSMENT, CVE_REPORT, review_requirements, validate_release_review
@@ -615,8 +616,10 @@ def plan_package(
     board = (shared_root if pinned_manifest is not None else project) / product.directory
     if not board.is_dir():
         raise PackageError(f"board directory does not exist: {board}")
+    artifact_board = shared_root / package_product.directory
     try:
-        device_data_path, device_data = read_device_data_archive(shared_root / package_product.directory, product_name)
+        device_data_path, device_data = read_device_data_archive(artifact_board, product_name)
+        data_act_reports = read_data_act_reports(artifact_board, product_name)
     except PathSafetyError as error:
         raise PackageError(str(error)) from error
     sdkconfig_path = build_dir / "sdkconfig"
@@ -643,7 +646,7 @@ def plan_package(
     ]
     warnings = []
     for relative in product.extra_artifacts:
-        if relative == DEVICE_DATA_ARCHIVE:
+        if relative == DEVICE_DATA_ARCHIVE or relative in data_act_reports:
             continue
         if not pinned_build and relative in _SCAN_MEMBERS:
             warnings.append(f"Ignoring manifest artifact {relative}: packaging generates it from the current build")
@@ -659,6 +662,10 @@ def plan_package(
     shared_artifacts = [PackageArtifact(
         device_data_path, DEVICE_DATA_ARCHIVE, device_data, device_data_path.stat().st_mtime,
     )]
+    shared_artifacts.extend(
+        PackageArtifact(path, member, data, path.stat().st_mtime)
+        for member, (path, data) in data_act_reports.items()
+    )
     for relative in shared_manifest.package_artifacts:
         member = PurePosixPath(relative).name
         if not pinned_build and member in _SCAN_MEMBERS:
@@ -788,6 +795,7 @@ def plan_package(
         "format_version": 1,
         "flash_contract_version": 1,
         "device_data_contract_version": 1,
+        "data_act_contract_version": 1,
         "package_version": package_version,
         "version_mode": "auto" if version_resolution is not None else "explicit",
         "version_resolution": (
@@ -1168,6 +1176,14 @@ def verify_package(
                         errors.append(f"package is missing required device-data archive: {DEVICE_DATA_ARCHIVE}")
                     elif not has_age_header(raw_members[DEVICE_DATA_ARCHIVE]):
                         errors.append(f"invalid age header in device-data archive: {DEVICE_DATA_ARCHIVE}")
+                if "data_act_contract_version" in info:
+                    version = info["data_act_contract_version"]
+                    if type(version) is not int or version != 1:
+                        errors.append("package-info.json has unsupported data_act_contract_version")
+                    else:
+                        for member in DATA_ACT_REPORTS:
+                            if not raw_members.get(member):
+                                errors.append(f"package is missing or has an empty required Data Act report: {member}")
                 required = info.get("members")
                 if not isinstance(required, list) or any(
                     not isinstance(item, str) for item in required

@@ -15,12 +15,14 @@ from typing import IO, Callable, Mapping
 
 from . import __version__
 from .command import CommandResult, CommandRunner
-from .build_runtime import git_checkout_info, limited_environment, snapshot_git_commit, snapshot_sources
+from .build_runtime import (
+    git_checkout_info, limited_environment, snapshot_git_commit, snapshot_sources, validate_board_review,
+)
 from .flash_contract import firmware_image_members
 from .manifest import Manifest, ManifestError, load_manifest
 from .ota_metadata import is_normal_ota_version, release_description, verify_ota_version
 from .paths import (
-    PathSafetyError, bundled_supla_device, existing_directory, read_device_data_archive,
+    PathSafetyError, bundled_supla_device, existing_directory, read_data_act_reports, read_device_data_archive,
     validate_output_directory,
 )
 from .project import project_inputs, select_manifest
@@ -264,6 +266,7 @@ def plan_build(
     board = project / product.directory
     try:
         read_device_data_archive(board, product_name)
+        read_data_act_reports(board, product_name)
     except PathSafetyError as error:
         raise BuildError(str(error)) from error
     output = Path(output_dir).expanduser()
@@ -603,6 +606,7 @@ def plan_pinned_build(
                 supla_device_dir=sdk_snapshot, idf_path=idf_path, toolkit_root=toolkit_snapshot,
                 dry_run=dry_run,
             )
+            validate_board_review(producer, producer_commit, source, plan.board_dir, pin, profile)
             lock = plan.board_dir / "dependencies.lock"
             return replace(plan, pinned_provenance={
                 "producer": {

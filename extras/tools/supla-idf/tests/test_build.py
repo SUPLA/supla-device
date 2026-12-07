@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from fakes import write_device_data_archive
+from fakes import write_required_board_artifacts
 from supla_tools.build import BuildError, plan_build, plan_pinned_build, run_build
 from supla_tools.cli import main
 from supla_tools.development import _verify_device_data, plan_local_debug
@@ -318,7 +318,7 @@ def _project(root: Path) -> None:
     board.mkdir()
     (board / "sdkconfig.defaults").write_text("CONFIG_FIXTURE=y\n", encoding="utf-8")
     (board / "sdkconfig.prod").write_text("CONFIG_FIXTURE=n\n", encoding="utf-8")
-    write_device_data_archive(board)
+    write_required_board_artifacts(board)
 
 
 def test_build_requires_device_data_archive(tmp_path):
@@ -327,6 +327,16 @@ def test_build_requires_device_data_archive(tmp_path):
     output = tmp_path.parent / f"{tmp_path.name}-output"
     with pytest.raises(BuildError, match=r"board: required device-data archive is missing: .*\.bin\.age"):
         plan_build(_manifest(), "board", tmp_path, output, supla_device_dir=tmp_path)
+    assert not output.exists()
+
+
+def test_build_requires_data_act_in_both_languages(tmp_path):
+    _project(tmp_path)
+    report = tmp_path / "board/docs/data-act/data-act_en.csv"
+    report.unlink()
+    output = tmp_path.parent / f"{tmp_path.name}-output"
+    with pytest.raises(BuildError, match=r"required Data Act report is missing: .*data-act_en\.csv"):
+        plan_build(_manifest(), "board", tmp_path, output, profile="debug", supla_device_dir=tmp_path)
     assert not output.exists()
 
 
@@ -637,8 +647,12 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
         device_data_member = "main/certs/aes_key_devdata.bin.age"
         device_data_archive = project / "board" / device_data_member
         committed_device_data = device_data_archive.read_bytes()
+        data_act_member = "docs/data-act/data-act_en.csv"
+        data_act_report = project / "board" / data_act_member
+        committed_data_act = data_act_report.read_bytes()
         producer_sha = commit(project)
         device_data_archive.unlink()
+        data_act_report.unlink()
         data["products"]["board"]["supla_device_commit"] = current_sha
         manifest_path.write_text(json.dumps(data))
         subprocess.run(["git", "-C", str(project), "add", str(manifest_path)], check=True)
@@ -822,6 +836,7 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
                     assert verify_package(archive, pinned_release=not pilot).ok
                     with zipfile.ZipFile(archive) as payload:
                         assert payload.read(device_data_member) == committed_device_data
+                        assert payload.read(data_act_member) == committed_data_act
                         assert payload.read("cve-report.json") == report.read_bytes()
                         assert payload.read("sbom.spdx") == (saved / "sbom.spdx").read_bytes()
                         assert "release-evidence.json" in payload.namelist()
@@ -831,6 +846,7 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
                        idf_path=idf.parent.parent, toolkit_root=toolkit)
 
         device_data_archive.write_bytes(committed_device_data)
+        data_act_report.write_bytes(committed_data_act)
         source_file.write_text('void app_main() { SuplaDevice.setSwVersion("0.0.1-poc1"); }\n')
         data["products"]["board"]["supla_device_commit"] = sha
         manifest_path.write_text(json.dumps(data))

@@ -6,15 +6,15 @@ from pathlib import Path
 from typing import IO, Mapping, Sequence
 
 from supla_tools.command import CommandResult
+from supla_tools.paths import DATA_ACT_REPORTS, DEVICE_DATA_ARCHIVE
 
 
-def write_device_data_archive(board: Path) -> Path:
-    relative = "main/certs/aes_key_devdata.bin.age"
-    example = Path(__file__).resolve().parents[1] / "examples/abc-supla-device/abc_board" / relative
-    archive = board / relative
-    archive.parent.mkdir(parents=True, exist_ok=True)
-    archive.write_bytes(example.read_bytes())
-    return archive
+def write_required_board_artifacts(board: Path) -> None:
+    example = Path(__file__).resolve().parents[1] / "examples/abc-supla-device/abc_board"
+    for member in (DEVICE_DATA_ARCHIVE, *DATA_ACT_REPORTS):
+        path = board / member
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((example / member).read_bytes())
 
 
 class FakeCommandRunner:

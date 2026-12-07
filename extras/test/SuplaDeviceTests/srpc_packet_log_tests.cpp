@@ -275,11 +275,9 @@ TEST_F(SrpcPacketLogTests, RegisterDeviceHeaderUsesContinuationLog) {
       packet->data);
   packet->version = 28;
   packet->call_id = SUPLA_DS_CALL_REGISTER_DEVICE_G;
-  packet->data_size = sizeof(TDS_SuplaRegisterDeviceHeader) + 1;
   header->Flags = 0x1CCD0;
   header->ManufacturerID = 21;
   header->ProductID = 10;
-  header->channel_count = 10;
   memcpy(header->Name, "Test Device", sizeof("Test Device") - 1);
   memcpy(header->SoftVer,
          "1.2.3-test",
@@ -290,18 +288,40 @@ TEST_F(SrpcPacketLogTests, RegisterDeviceHeaderUsesContinuationLog) {
 
   const size_t packetSize = sizeof(TSuplaDataPacket) - SUPLA_MAX_DATA_SIZE +
                             sizeof(TDS_SuplaRegisterDeviceHeader);
-  srpc->logSrpcPacket(true,
-                      SUPLA_DS_CALL_REGISTER_DEVICE_G,
-                      storage.data(),
-                      packetSize);
-  std::string log = supla_test_get_last_log();
+  for (int channelCount : {0, 10}) {
+    SCOPED_TRACE(channelCount);
+    header->channel_count = channelCount;
+    packet->data_size = sizeof(*header) +
+                        channelCount * sizeof(TDS_SuplaDeviceChannel_E);
+    srpc->logSrpcPacket(true,
+                        SUPLA_DS_CALL_REGISTER_DEVICE_G,
+                        storage.data(),
+                        packetSize);
+    const std::string log = supla_test_get_last_log();
 
-  EXPECT_EQ(log.find("  SRPC cont=[Server=\"server.example\""), 0U);
-  EXPECT_EQ(Supla::LogIndent::spaces(), 0);
-  EXPECT_NE(log.find("MfrId=21, ProdId=10"), std::string::npos);
-  EXPECT_NE(log.find("ChCount=10]"), std::string::npos);
+    EXPECT_EQ(log.find("  SRPC cont=[Server=\"server.example\""), 0U);
+    EXPECT_EQ(Supla::LogIndent::spaces(), 0);
+    EXPECT_NE(log.find("MfrId=21, ProdId=10"), std::string::npos);
+    EXPECT_NE(log.find("ChCount=" + std::to_string(channelCount) + "]"),
+              std::string::npos);
+  }
 }
 
+TEST_F(SrpcPacketLogTests, CompleteRegistrationPayloadsAreRedacted) {
+  // The full payload of a zero-channel registration consists of this header.
+  TDS_SuplaRegisterDeviceHeader payload = {};
+  for (int call : {SUPLA_DS_CALL_REGISTER_DEVICE_F,
+                   SUPLA_DS_CALL_REGISTER_DEVICE_G}) {
+    SCOPED_TRACE(call);
+    srpc->logSrpcPacket(true,
+                        call,
+                        reinterpret_cast<const uint8_t *>(&payload),
+                        sizeof(payload));
+    const std::string log = supla_test_get_last_log();
+    EXPECT_NE(log.find("{<redacted>}"), std::string::npos);
+    EXPECT_EQ(log.find("raw"), std::string::npos);
+  }
+}
 
 TEST_F(SrpcPacketLogTests, ProvisioningKeysAreSensitive) {
   uint8_t key[32] = {};

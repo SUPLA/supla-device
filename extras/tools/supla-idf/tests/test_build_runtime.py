@@ -1,5 +1,7 @@
 """Exercise actual subprocess concurrency and source isolation."""
 
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -11,10 +13,61 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
 
+import pytest
+
 from supla_tools.build import BuildError, plan_build, run_build
-from supla_tools.build_runtime import limited_environment, snapshot_sources
+from supla_tools.build_runtime import (
+    limited_environment, snapshot_git_commit, snapshot_sources, validate_board_review,
+)
 from supla_tools.package import PackageError, _archive_payload, _write_archive
 from test_build import _manifest, _project
+
+
+def test_board_review_tracks_committed_firmware_without_reviewing_its_own_file(tmp_path):
+    producer = tmp_path / "producer"
+    producer.mkdir()
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-C", str(producer), "-c", "user.name=Fixture",
+             "-c", "user.email=fixture@example.invalid", *args],
+        )
+
+    def commit():
+        git("add", ".")
+        git("commit", "--no-gpg-sign", "-qm", "Fixture")
+        return git("rev-parse", "HEAD").decode().strip()
+
+    git("init", "-q")
+    board = producer / "board"
+    board.mkdir()
+    firmware = board / "main.cpp"
+    firmware.write_text("reviewed source")
+    reviewed = commit()
+    entries = git("ls-tree", "-rz", "--full-tree", reviewed, "--", "board")
+    review = board / "docs/data-act/firmware-review.json"
+    review.parent.mkdir(parents=True)
+    sdk = "a" * 40
+    review.write_text(json.dumps({
+        "version": 1,
+        "board_path": "board",
+        "build_variant": "release",
+        "sdk_commit": sdk,
+        "extra_firmware_paths": [],
+        "firmware_tree_sha256": hashlib.sha256(entries).hexdigest(),
+    }))
+    producer_commit = commit()
+    snapshot = tmp_path / "snapshot"
+    snapshot_git_commit(producer, snapshot, producer_commit)
+    validate_board_review(producer, producer_commit, snapshot, snapshot / "board", sdk, "release")
+    with pytest.raises(ValueError, match="does not match SDK pin"):
+        validate_board_review(producer, producer_commit, snapshot, snapshot / "board", "b" * 40, "release")
+    firmware.write_text("changed source")
+    producer_commit = commit()
+    snapshot = tmp_path / "new-snapshot"
+    snapshot_git_commit(producer, snapshot, producer_commit)
+    with pytest.raises(ValueError, match="review is stale"):
+        validate_board_review(producer, producer_commit, snapshot, snapshot / "board", sdk, "release")
 
 
 class RuntimeTests(unittest.TestCase):

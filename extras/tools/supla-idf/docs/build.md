@@ -7,6 +7,24 @@ in its board directory for every build profile. Planning checks that the file
 has an age header. Pinned builds check the committed producer snapshot. The
 bundled example archives contain synthetic data.
 
+Each board also needs the six partner Data Act exports for the product.
+Place the Polish and English ODS, XLSX, and CSV files under the board directory
+using these names:
+
+```text
+docs/data-act/data-act_pl.ods
+docs/data-act/data-act_pl.xlsx
+docs/data-act/data-act_pl.csv
+docs/data-act/data-act_en.ods
+docs/data-act/data-act_en.xlsx
+docs/data-act/data-act_en.csv
+```
+
+Generate the reports before starting the firmware build. A missing or empty
+report stops build planning for every profile, including debug and dry runs.
+For pinned releases, commit the reports in the producer repository before
+building so they are present in the source snapshot.
+
 ## Local development
 
 Add the toolkit's `bin` directory to `PATH`. When the toolkit is under

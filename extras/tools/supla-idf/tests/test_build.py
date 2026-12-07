@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from fakes import write_device_data_archive
 from supla_tools.build import BuildError, plan_build, plan_pinned_build, run_build
 from supla_tools.cli import main
 from supla_tools.development import _verify_device_data, plan_local_debug
@@ -181,7 +182,7 @@ def test_debug_requires_decrypted_device_data_before_generating(tmp_path, monkey
         board_config["factory_inputs"] = {"device-data": {"source": source, "partition": "test_data"}}
     (catalog / "abc.json").write_text(json.dumps(manifest))
     image = board / source
-    image.parent.mkdir(parents=True)
+    image.parent.mkdir(parents=True, exist_ok=True)
     archive = image.with_suffix(".bin.age")
     archive.write_bytes(b"age-encryption.org/v1\nsynthetic")
     monkeypatch.chdir(board)
@@ -317,6 +318,16 @@ def _project(root: Path) -> None:
     board.mkdir()
     (board / "sdkconfig.defaults").write_text("CONFIG_FIXTURE=y\n", encoding="utf-8")
     (board / "sdkconfig.prod").write_text("CONFIG_FIXTURE=n\n", encoding="utf-8")
+    write_device_data_archive(board)
+
+
+def test_build_requires_device_data_archive(tmp_path):
+    _project(tmp_path)
+    (tmp_path / "board/main/certs/aes_key_devdata.bin.age").unlink()
+    output = tmp_path.parent / f"{tmp_path.name}-output"
+    with pytest.raises(BuildError, match=r"board: required device-data archive is missing: .*\.bin\.age"):
+        plan_build(_manifest(), "board", tmp_path, output, supla_device_dir=tmp_path)
+    assert not output.exists()
 
 
 class BuildTests(unittest.TestCase):
@@ -623,7 +634,11 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
         manifest_path.parent.mkdir(parents=True)
         manifest_path.write_text(json.dumps(data))
         (project / "board/CHANGELOG.md").write_text("## 0.0.1 v3\n\nCommitted release notes.\n")
+        device_data_member = "main/certs/aes_key_devdata.bin.age"
+        device_data_archive = project / "board" / device_data_member
+        committed_device_data = device_data_archive.read_bytes()
         producer_sha = commit(project)
+        device_data_archive.unlink()
         data["products"]["board"]["supla_device_commit"] = current_sha
         manifest_path.write_text(json.dumps(data))
         subprocess.run(["git", "-C", str(project), "add", str(manifest_path)], check=True)
@@ -806,6 +821,7 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
                 for archive in archives:
                     assert verify_package(archive, pinned_release=not pilot).ok
                     with zipfile.ZipFile(archive) as payload:
+                        assert payload.read(device_data_member) == committed_device_data
                         assert payload.read("cve-report.json") == report.read_bytes()
                         assert payload.read("sbom.spdx") == (saved / "sbom.spdx").read_bytes()
                         assert "release-evidence.json" in payload.namelist()
@@ -814,6 +830,7 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
         options = dict(project_dir=project, profile="release", supla_device_dir=dependency,
                        idf_path=idf.parent.parent, toolkit_root=toolkit)
 
+        device_data_archive.write_bytes(committed_device_data)
         source_file.write_text('void app_main() { SuplaDevice.setSwVersion("0.0.1-poc1"); }\n')
         data["products"]["board"]["supla_device_commit"] = sha
         manifest_path.write_text(json.dumps(data))

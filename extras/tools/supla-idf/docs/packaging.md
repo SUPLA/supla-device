@@ -29,10 +29,17 @@ omitted `--version` read `SUPLA_SHORT_VERSION` from the selected
 Add `--dry-run --json` to validate the sdkconfig profile and list all payload
 members without writing ZIP files.  Required payloads include `sdkconfig`,
 bootloader, partition table, OTA data, the application binary, flash argument
-files, the manifest partition CSV, and declared board extras.  A producer manifest may declare an encrypted input archive
-input explicitly; plaintext private keys are rejected.  An existing README is
-included when present.  The second archive additionally contains the
+files, the manifest partition CSV, and declared board extras. An existing README
+is included when present. The second archive additionally contains the
 application ELF.
+
+Both ZIPs require and include the board's `main/certs/aes_key_devdata.bin.age`
+under that same path. Packaging checks the age header and includes the archive
+once if it also appears in `extra_artifacts`. Pinned packages take it from the
+committed producer snapshot. The archive is checksummed and stays outside the
+flash arguments. For packages with `device_data_contract_version` in
+`package-info.json`, `verify-package` also checks that the archive is present
+and has an age header. Packaging rejects plaintext private keys.
 
 Each archive contains:
 

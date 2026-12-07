@@ -1,3 +1,4 @@
+from dataclasses import replace
 import hashlib
 import io
 import json
@@ -10,8 +11,10 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+from fakes import write_device_data_archive
 from supla_tools.cli import main
 from supla_tools.manifest import Manifest
+from supla_tools.paths import DEVICE_DATA_ARCHIVE
 from supla_tools.package import PackageError, load_ota_publication, plan_package, run_package, verify_package
 
 
@@ -58,6 +61,7 @@ def _inputs(root: Path) -> tuple[Path, Path]:
     project = root / "project"
     board = project / "board"
     board.mkdir(parents=True)
+    write_device_data_archive(board)
     (board / "partitions.csv").write_text("ota_0,app,ota_0,0x10000,1M,\n", encoding="utf-8")
     (board / "README.md").write_text("Fixture board\n", encoding="utf-8")
     (board / "sdkconfig.defaults").write_text("CONFIG_FIXTURE=y\n", encoding="utf-8")
@@ -251,8 +255,9 @@ class PackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             project, build = _inputs(root)
+            device_data_member = "main/certs/aes_key_devdata.bin.age"
             manifest = Manifest.from_dict({
-                **_manifest().to_dict(),
+                **_manifest(extra_artifacts=[device_data_member]).to_dict(),
                 "defaults": {"sdkconfig": {"defaults": ["sdkconfig.defaults"]}},
                 "package_artifacts": ["tools/abc_test_mode.bin"],
             })
@@ -263,9 +268,33 @@ class PackageTests(unittest.TestCase):
             for path in run_package(plan).archives:
                 self.assertTrue(verify_package(path).ok)
                 with zipfile.ZipFile(path) as archive:
-                    self.assertEqual(archive.read(source.name), source.read_bytes())
-                    self.assertNotIn(source.name.encode(), archive.read("flash_args"))
-                    self.assertIn(source.name.encode(), archive.read("SHA256SUMS"))
+                    for member, original in (
+                        (source.name, source),
+                        (device_data_member, project / "board" / device_data_member),
+                    ):
+                        self.assertEqual(archive.namelist().count(member), 1)
+                        self.assertEqual(archive.read(member), original.read_bytes())
+                        self.assertNotIn(member.encode(), archive.read("flash_args"))
+                        self.assertIn(member.encode(), archive.read("SHA256SUMS"))
+
+    def test_package_rejects_missing_or_unsafe_device_data_archive(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project, build = _inputs(root)
+            source = project / "board/main/certs/aes_key_devdata.bin.age"
+            outside = root / source.name
+            source.rename(outside)
+            output = root / "packages"
+            with self.assertRaisesRegex(PackageError, "required device-data archive is missing"):
+                plan_package(_manifest(), "board", project, build, output, "1")
+            source.write_bytes(b"synthetic plaintext")
+            with self.assertRaisesRegex(PackageError, "invalid age header"):
+                plan_package(_manifest(), "board", project, build, output, "1")
+            source.unlink()
+            source.symlink_to(outside)
+            with self.assertRaisesRegex(PackageError, "escapes the board directory"):
+                plan_package(_manifest(), "board", project, build, output, "1")
+            self.assertFalse(output.exists())
 
     def test_pinned_package_cli_rejects_missing_or_unpinned_build_plan(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -296,6 +325,7 @@ class PackageTests(unittest.TestCase):
             manifest = _manifest(supla_device_commit=commit, version_file="version.txt")
             snapshot_board = build / "source-checkout/board"
             snapshot_board.mkdir(parents=True)
+            write_device_data_archive(snapshot_board)
             (snapshot_board / "version.txt").write_text("board_v3\n")
             (project / "board/version.txt").write_text("board_v4\n")
             snapshot_version = build / "supla-device-checkout/src/supla/version.h"
@@ -909,6 +939,44 @@ class PackageTests(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertTrue(any("checksum mismatch: fixture.bin" in error for error in report.errors))
 
+    def test_verify_enforces_versioned_device_data_contract(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project, build = _inputs(root)
+            plan = plan_package(_manifest(), "board", project, build, root / "packages", "1")
+            self.assertEqual(plan.info["device_data_contract_version"], 1)
+            self.assertTrue(all(verify_package(path).ok for path in run_package(plan).archives))
+
+            for label, version, missing, expected_error in (
+                ("missing", 1, True, "missing required device-data archive"),
+                ("invalid-age", 1, False, "invalid age header"),
+                ("unsupported", 2, False, "unsupported device_data_contract_version"),
+                ("legacy", None, True, None),
+            ):
+                with self.subTest(label=label):
+                    info = dict(plan.info)
+                    if version is None:
+                        del info["device_data_contract_version"]
+                    else:
+                        info["device_data_contract_version"] = version
+                    artifacts = tuple(
+                        replace(artifact, content=b"invalid age file")
+                        if artifact.member == DEVICE_DATA_ARCHIVE and label == "invalid-age" else artifact
+                        for artifact in plan.artifacts
+                        if not (missing and artifact.member == DEVICE_DATA_ARCHIVE)
+                    )
+                    altered = replace(
+                        plan, info=info, artifacts=artifacts, artifacts_with_elf=artifacts,
+                        archive_path=plan.output_dir / f"{label}.zip",
+                        archive_with_elf_path=plan.output_dir / f"{label}_with_elf.zip",
+                    )
+                    report = verify_package(run_package(altered).archives[0])
+                    if expected_error is None:
+                        self.assertTrue(report.ok, report.errors)
+                    else:
+                        self.assertEqual(len(report.errors), 1, report.errors)
+                        self.assertIn(expected_error, report.errors[0])
+
     def test_verify_rejects_duplicate_checksum_entries(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -971,7 +1039,7 @@ class PackageTests(unittest.TestCase):
             root = Path(temporary)
             project, build = _inputs(root)
             private_key = project / "board" / "main" / "certs" / "private.pem"
-            private_key.parent.mkdir(parents=True)
+            private_key.parent.mkdir(parents=True, exist_ok=True)
             private_key.write_text("secret\n", encoding="utf-8")
             with self.assertRaises(PackageError):
                 plan_package(

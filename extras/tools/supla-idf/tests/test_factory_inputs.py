@@ -29,7 +29,7 @@ def _fixture(root):
         )
     )
     source = board / "main" / "certs" / "aes_key_devdata.bin"
-    source.parent.mkdir(parents=True)
+    source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(b"SYNTHETIC SECRET DO NOT FLASH")
     raw = json.loads((build / "build" / "flasher_args.json").read_bytes())
     raw["flash_files"]["0x110000"] = str(source)

@@ -8,6 +8,15 @@ from typing import IO, Mapping, Sequence
 from supla_tools.command import CommandResult
 
 
+def write_device_data_archive(board: Path) -> Path:
+    relative = "main/certs/aes_key_devdata.bin.age"
+    example = Path(__file__).resolve().parents[1] / "examples/abc-supla-device/abc_board" / relative
+    archive = board / relative
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    archive.write_bytes(example.read_bytes())
+    return archive
+
+
 class FakeCommandRunner:
     """Record commands and return controlled results without starting them."""
 

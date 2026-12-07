@@ -19,7 +19,10 @@ from .build_runtime import git_checkout_info, limited_environment, snapshot_git_
 from .flash_contract import firmware_image_members
 from .manifest import Manifest, ManifestError, load_manifest
 from .ota_metadata import is_normal_ota_version, release_description, verify_ota_version
-from .paths import PathSafetyError, bundled_supla_device, existing_directory, validate_output_directory
+from .paths import (
+    PathSafetyError, bundled_supla_device, existing_directory, read_device_data_archive,
+    validate_output_directory,
+)
 from .project import project_inputs, select_manifest
 from .sbom import SbomError, generate_spdx
 from .sdkconfig import SdkconfigError, resolve_plan
@@ -259,6 +262,10 @@ def plan_build(
         raise BuildError(str(error)) from error
     product = manifest.products[product_name]
     board = project / product.directory
+    try:
+        read_device_data_archive(board, product_name)
+    except PathSafetyError as error:
+        raise BuildError(str(error)) from error
     output = Path(output_dir).expanduser()
     if local_debug:
         if profile != "debug" or not board.resolve().is_relative_to(project):

@@ -5,8 +5,34 @@ from __future__ import annotations
 from pathlib import Path
 
 
+DEVICE_DATA_ARCHIVE = "main/certs/aes_key_devdata.bin.age"
+_AGE_HEADERS = (b"age-encryption.org/v1", b"-----BEGIN AGE ENCRYPTED FILE-----")
+
+
 class PathSafetyError(ValueError):
     """Raised when a path is outside the permitted operation scope."""
+
+
+def has_age_header(data: bytes) -> bool:
+    header, _, payload = data.partition(b"\n")
+    return header.rstrip(b"\r") in _AGE_HEADERS and bool(payload)
+
+
+def read_device_data_archive(board: Path, product: str) -> tuple[Path, bytes]:
+    """Read the board's required encrypted device-data archive."""
+    source = board / DEVICE_DATA_ARCHIVE
+    try:
+        path = source.resolve()
+        if not path.is_relative_to(board.resolve()):
+            raise PathSafetyError(f"{product}: device-data archive escapes the board directory: {source}")
+        if not path.is_file():
+            raise PathSafetyError(f"{product}: required device-data archive is missing: {source}")
+        data = path.read_bytes()
+    except (OSError, RuntimeError) as error:
+        raise PathSafetyError(f"{product}: cannot read device-data archive: {source}") from error
+    if not has_age_header(data):
+        raise PathSafetyError(f"{product}: invalid age header in device-data archive: {source}")
+    return path, data
 
 
 def bundled_supla_device(toolkit: Path = Path(__file__).resolve().parents[2]) -> Path | None:

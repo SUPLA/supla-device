@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from fakes import write_device_data_archive
 from supla_tools.cli import main
 from supla_tools.command import CommandRunner
 from supla_tools.compatibility import (
@@ -47,6 +48,7 @@ def _project(root: Path) -> tuple[Path, Path, Path]:
     project = root / "producer"
     board = project / "fixture-board"
     board.mkdir(parents=True)
+    write_device_data_archive(board)
     (board / "CMakeLists.txt").write_text(
         "idf_component_register(SRCS main.cpp)\n", encoding="utf-8"
     )

@@ -17,7 +17,10 @@ import zipfile
 
 from .manifest import Manifest, OtaIdentity, Product, load_manifest
 from .ota_metadata import is_normal_ota_version, release_description
-from .paths import PathSafetyError, existing_directory, validate_output_directory
+from .paths import (
+    DEVICE_DATA_ARCHIVE, PathSafetyError, existing_directory, has_age_header, read_device_data_archive,
+    validate_output_directory,
+)
 from .release_review import CVE_ASSESSMENT, CVE_REPORT, review_requirements, validate_release_review
 from .sbom import (
     SbomError, check_cves, generate_spdx, portable_spdx, scan_records,
@@ -612,6 +615,10 @@ def plan_package(
     board = (shared_root if pinned_manifest is not None else project) / product.directory
     if not board.is_dir():
         raise PackageError(f"board directory does not exist: {board}")
+    try:
+        device_data_path, device_data = read_device_data_archive(shared_root / package_product.directory, product_name)
+    except PathSafetyError as error:
+        raise PackageError(str(error)) from error
     sdkconfig_path = build_dir / "sdkconfig"
     if not sdkconfig_path.is_file():
         sdkconfig_path = build_root / "sdkconfig"
@@ -636,6 +643,8 @@ def plan_package(
     ]
     warnings = []
     for relative in product.extra_artifacts:
+        if relative == DEVICE_DATA_ARCHIVE:
+            continue
         if not pinned_build and relative in _SCAN_MEMBERS:
             warnings.append(f"Ignoring manifest artifact {relative}: packaging generates it from the current build")
             continue
@@ -647,7 +656,9 @@ def plan_package(
             PackageArtifact(_required_board_artifact(board, "README.md"), "README.md")
         )
     artifacts.extend(board_artifacts)
-    shared_artifacts = []
+    shared_artifacts = [PackageArtifact(
+        device_data_path, DEVICE_DATA_ARCHIVE, device_data, device_data_path.stat().st_mtime,
+    )]
     for relative in shared_manifest.package_artifacts:
         member = PurePosixPath(relative).name
         if not pinned_build and member in _SCAN_MEMBERS:
@@ -776,6 +787,7 @@ def plan_package(
         **identity,
         "format_version": 1,
         "flash_contract_version": 1,
+        "device_data_contract_version": 1,
         "package_version": package_version,
         "version_mode": "auto" if version_resolution is not None else "explicit",
         "version_resolution": (
@@ -1148,6 +1160,14 @@ def verify_package(
                             warnings.append("factory inputs required: " + ", ".join(sorted(requirements)))
                     except ValueError as error:
                         errors.append(str(error))
+                if "device_data_contract_version" in info:
+                    version = info["device_data_contract_version"]
+                    if type(version) is not int or version != 1:
+                        errors.append("package-info.json has unsupported device_data_contract_version")
+                    elif DEVICE_DATA_ARCHIVE not in raw_members:
+                        errors.append(f"package is missing required device-data archive: {DEVICE_DATA_ARCHIVE}")
+                    elif not has_age_header(raw_members[DEVICE_DATA_ARCHIVE]):
+                        errors.append(f"invalid age header in device-data archive: {DEVICE_DATA_ARCHIVE}")
                 required = info.get("members")
                 if not isinstance(required, list) or any(
                     not isinstance(item, str) for item in required

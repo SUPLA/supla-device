@@ -2,6 +2,11 @@
 
 Activate the ESP-IDF environment required by the producer manifest. Use an incremental build from the board directory, or isolate a build for release and comparison.
 
+Each board built through the toolkit needs `main/certs/aes_key_devdata.bin.age`
+in its board directory for every build profile. Planning checks that the file
+has an age header. Pinned builds check the committed producer snapshot. The
+bundled example archives contain synthetic data.
+
 ## Local development
 
 Add the toolkit's `bin` directory to `PATH`. When the toolkit is under

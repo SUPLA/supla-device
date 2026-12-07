@@ -212,6 +212,8 @@ TEST_F(HvacAuxTestsF, auxHysteresisMaxCheck) {
     time.advance(100);
   }
 
+  // Clear any countdown retained by the server after registration.
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true));
   hvac->onRegistered(nullptr);
 
   moveTime(50);
@@ -490,6 +492,7 @@ TEST_F(HvacAuxTestsF, auxHysteresisMinCheck) {
     time.advance(100);
   }
 
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true));
   hvac->onRegistered(nullptr);
 
   moveTime(50);
@@ -697,6 +700,7 @@ TEST_F(HvacAuxTestsF, auxHysteresisMaxCoolinCheck) {
     time.advance(100);
   }
 
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true));
   hvac->onRegistered(nullptr);
 
   moveTime(50);
@@ -950,6 +954,7 @@ TEST_F(HvacAuxTestsF, auxHysteresisMinCoolinCheck) {
     time.advance(100);
   }
 
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true));
   hvac->onRegistered(nullptr);
 
   moveTime(50);

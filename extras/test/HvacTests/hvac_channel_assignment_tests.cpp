@@ -145,6 +145,8 @@ TEST_F(HvacChannelAssignmentTests, binarySensorAsChannelZero) {
     time.advance(100);
   }
 
+  EXPECT_CALL(proto,
+              sendRemainingTimeValue(hvac.getChannelNumber(), 0, _, 0, true));
   hvac.onRegistered(nullptr);
 
   for (int i = 0; i < 50; ++i) {

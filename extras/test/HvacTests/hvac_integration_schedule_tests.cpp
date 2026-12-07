@@ -314,6 +314,10 @@ TEST_F(HvacIntegrationScheduleF, startupWithEmptyConfigHeating) {
   }
 
   ClockStub clock;
+  // With the clock ready, clear the server's previously reported countdown.
+  ::testing::Sequence timerReports;
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true))
+      .InSequence(timerReports);
 
   EXPECT_CALL(proto, sendChannelValueChanged(0, _, 0, 0))
       .InSequence(seq1)
@@ -439,6 +443,8 @@ TEST_F(HvacIntegrationScheduleF, startupWithEmptyConfigHeating) {
   hvacValue->SetpointTemperatureCool = 2700;
   newValue.DurationSec = 20;
   EXPECT_EQ(hvac->handleNewValueFromServer(&newValue), 1);
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 20, _, 0, true))
+      .InSequence(timerReports);
 
   EXPECT_CALL(primaryOutput, setOutputValueCheck(1)).Times(1).InSequence(seq1);
   EXPECT_CALL(proto, sendChannelValueChanged(0, _, 0, 0))
@@ -466,6 +472,8 @@ TEST_F(HvacIntegrationScheduleF, startupWithEmptyConfigHeating) {
     time.advance(1000);
   }
 
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true))
+      .InSequence(timerReports);
   EXPECT_CALL(primaryOutput, setOutputValueCheck(0)).Times(1).InSequence(seq1);
   EXPECT_CALL(proto, sendChannelValueChanged(0, _, 0, 0))
       .InSequence(seq1)
@@ -600,6 +608,7 @@ TEST_F(HvacIntegrationScheduleF, mixedCommandsCheck) {
     time.advance(100);
   }
 
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true));
   hvac->onRegistered(nullptr);
 
   EXPECT_CALL(proto, sendChannelValueChanged(0, _, 0, 0))

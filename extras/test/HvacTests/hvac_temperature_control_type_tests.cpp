@@ -200,6 +200,8 @@ TEST_F(HvacTempControlTypeF, auxControlTypeTest) {
     t2->iterateAlways();
     time.advance(100);
   }
+
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true));
   hvac->onRegistered(nullptr);
 
   moveTime(50);

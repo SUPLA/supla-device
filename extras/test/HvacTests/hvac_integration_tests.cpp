@@ -1932,6 +1932,7 @@ TEST_F(HvacIntegrationF, startupWithEmptyConfigDifferentialHeat) {
     time.advance(100);
   }
 
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true));
   hvac->onRegistered(nullptr);
 
   for (int i = 0; i < 50; ++i) {
@@ -2730,6 +2731,7 @@ TEST_F(HvacIntegrationF, runtimeFunctionChange) {
     time.advance(100);
   }
 
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true));
   hvac->onRegistered(nullptr);
 
   for (int i = 0; i < 20; ++i) {

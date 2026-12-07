@@ -224,6 +224,8 @@ TEST_F(HvacRuntimeF, antifreezeCheck) {
     time.advance(100);
   }
 
+  // Clear any countdown retained by the server after registration.
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true));
   hvac->onRegistered(nullptr);
 
   iterateAndMoveTime(50);
@@ -491,6 +493,7 @@ TEST_F(HvacRuntimeF, antifreezeCheckInCoolMode) {
     time.advance(100);
   }
 
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true));
   hvac->onRegistered(nullptr);
 
   iterateAndMoveTime(50);
@@ -785,6 +788,7 @@ TEST_F(HvacRuntimeF, antifreezeCheckWithProgramAndOffMode) {
     time.advance(100);
   }
 
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true));
   hvac->onRegistered(nullptr);
 
   iterateAndMoveTime(50);

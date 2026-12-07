@@ -218,7 +218,9 @@ TEST_F(Sd4linuxStateOutputTests, RestoresPwmAndFacadeBlindStateAtStartup) {
     TestShutter blind;
     blind.setFunction(SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND);
     ASSERT_TRUE(blind.applyFacadeBlindTimingConfig(5000, 5000, 500, 1, false));
-    Supla::Storage::Init();
+    // Persist the storage header, then the state snapshot.
+    EXPECT_CALL(*storage, commit()).Times(2);
+    ASSERT_TRUE(Supla::Storage::Init());
     light.onInit();
     blind.onInit();
     light.setRGBCCT(0, 0, 0, 0, 100, 100);

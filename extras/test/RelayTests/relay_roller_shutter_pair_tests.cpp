@@ -705,6 +705,13 @@ TEST_F(RelayRollerShutterPairFixture,
   pair.onInit();
   primaryAt.onInit();
   secondaryAt.onInit();
+  // Registration clears any temporary-unlock timer retained by the server.
+  EXPECT_CALL(protoMock,
+              sendRemainingTimeValue(
+                  primaryAt.getChannelNumber(), 0, _, 0, false));
+  EXPECT_CALL(protoMock,
+              sendRemainingTimeValue(
+                  secondaryAt.getChannelNumber(), 0, _, 0, false));
   primaryAt.onRegistered(nullptr);
   secondaryAt.onRegistered(nullptr);
   primaryAt.iterateConnected();

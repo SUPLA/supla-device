@@ -4240,19 +4240,19 @@ TEST_F(MqttChannelDispatchTests, LightingUsesFunctionForEveryChannelType) {
                                 int, bool) {
         EXPECT_TRUE(published.emplace(topic, payload).second);
       };
-      EXPECT_CALL(mqtt, publishTest(_, _, 0, true))
-          .Times(states.size())
-          .WillRepeatedly(collectPublish);
+      ON_CALL(mqtt, publishTest(_, _, 0, true))
+          .WillByDefault(collectPublish);
+      EXPECT_CALL(mqtt, publishTest(_, _, 0, true)).Times(states.size());
       mqtt.publishChannelState(number);
       EXPECT_EQ(states, published);
       ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(&mqtt));
 
       std::set<std::string> subscribed;
-      EXPECT_CALL(mqtt, subscribeTest(_, 0))
-          .Times(subscriptions.size())
-          .WillRepeatedly([&](const std::string &topic, int) {
+      ON_CALL(mqtt, subscribeTest(_, 0))
+          .WillByDefault([&](const std::string &topic, int) {
             EXPECT_TRUE(subscribed.insert(topic).second);
           });
+      EXPECT_CALL(mqtt, subscribeTest(_, 0)).Times(subscriptions.size());
       mqtt.subscribeChannel(number);
       EXPECT_EQ(subscriptions, subscribed);
       ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(&mqtt));
@@ -4290,8 +4290,7 @@ TEST_F(MqttChannelDispatchTests, LightingUsesFunctionForEveryChannelType) {
 
       published.clear();
       EXPECT_CALL(mqtt, publishTest(_, _, 0, true))
-          .Times((test.whiteEntity ? 1 : 0) + test.rgb)
-          .WillRepeatedly(collectPublish);
+          .Times((test.whiteEntity ? 1 : 0) + test.rgb);
       mqtt.publishHADiscovery(number);
       auto checkEntity = [&](int id, const char *name, const char *stateTopic,
                              const char *actionTopic, bool rgbEntity) {
@@ -4328,7 +4327,7 @@ TEST_F(MqttChannelDispatchTests, LightingUsesFunctionForEveryChannelType) {
       if (test.rgb) {
         checkEntity(legacyRgb ? 0 : 1, "RGB Lighting", rgbOn, rgbAction, true);
       }
-      ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(&mqtt));
+      ASSERT_TRUE(testing::Mock::VerifyAndClear(&mqtt));
     }
   }
 }

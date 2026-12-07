@@ -1183,6 +1183,8 @@ TEST_F(HvacWeeklyScheduleTestsF,
   receiveCurrentConfigsFromDevice();
   hvac->handleChannelConfigFinished();
 
+  EXPECT_CALL(cfg, setInt32(StrEq("0_fnc"), SUPLA_CHANNELFNC_HVAC_THERMOSTAT))
+      .WillOnce(Return(false));
   EXPECT_CALL(cfg, setBlob(StrEq("0_hvac_cfg2"), _,
                       sizeof(Supla::Control::HvacStoredConfigV2)))
       .Times(1)

@@ -71,6 +71,30 @@ Manager dependencies are used. If no lock is supplied, archive the lock
 produced by the first successful build so it can be reused later.
 Bit-for-bit reproduction requires a separate comparison of independent builds.
 
+## Build, scan and package in one command
+
+```sh
+supla-idf build abc_board --profile release --pinned-release --package -j4
+```
+
+This command saves `cve-report.json` in the build workspace. If the scan
+completes and the report requires no assessment, it writes and verifies
+both final ZIPs in `firmware/`. If the report requires assessment, the command
+exits with an error before creating ZIPs. It keeps the build outputs, SBOM,
+release evidence and CVE report, and prints the exact `cve-assess` and
+`package` commands to resume from that workspace.
+
+Add `--cve-report-only` to create and verify pilot ZIPs after a completed scan,
+including when the report requires assessment:
+
+```sh
+supla-idf build abc_board --profile release --pinned-release --package --cve-report-only -j4
+```
+
+A scan failure blocks both final and pilot ZIPs. The combined build command
+never starts the interactive assessment. Use the separate scan command below
+if you need to choose a local vulnerability database or a different timeout.
+
 ## Vulnerability review before packaging
 
 Run the scan against the candidate's SBOM and release evidence. These files
@@ -146,10 +170,8 @@ Both ZIP variants are written to `firmware/` by default. The package version
 is resolved from the build workspace snapshots. Both variants include the
 scan report and any supplied assessment, covered by `SHA256SUMS`.
 `verify-package --pinned-release` enforces the same gate.
-Use assessment reasons suitable for the handoff. Run the separate build,
-scan, and package commands above for pinned releases. The shared
-build-and-package and matrix helpers exit before building if passed
-`--pinned-release`.
+Use assessment reasons suitable for the handoff. The shared build-and-package
+and matrix scripts require the direct CLI for pinned releases.
 
 ### Pilot packages with the CVE report only
 

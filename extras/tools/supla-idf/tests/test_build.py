@@ -561,6 +561,10 @@ def test_release_evidence_uses_the_built_image_and_lock():
 @pytest.mark.parametrize("embedded_toolkit", [False, True])
 def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkeypatch):
     from functools import partial
+    import shlex
+    import zipfile
+
+    from supla_tools.package import verify_package
 
     def commit(directory: Path) -> str:
         def git(*args: str) -> str:
@@ -605,6 +609,7 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
         (project / "board/dependencies.lock").write_text("pinned lock\n")
         (project / "board/revision.txt").write_text("$Format:%H$\n")
         (project / "board/version.txt").write_text("fixture_sw_v3\n")
+        (project / "board/partitions.csv").write_text("ota_0,app,ota_0,0x10000,1M,\n")
         source_file = project / "board/main.cpp"
         source_file.write_text('void app_main() { SuplaDevice.setSwVersion("0.0.1" ""); }\n')
         data = _manifest().to_dict()
@@ -637,7 +642,7 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
         idf.write_text(
             "#!/usr/bin/env python3\n"
             "from pathlib import Path\n"
-            "import json, os, sys\n"
+            "import json, os, struct, sys\n"
             "if '--version' in sys.argv: print('ESP-IDF v6.0.2'); sys.exit()\n"
             "if '-E' in sys.argv: print(Path(sys.argv[1]).read_text()); sys.exit()\n"
             "out = Path(sys.argv[sys.argv.index('-B') + 1])\n"
@@ -658,7 +663,17 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
             "  artifact = out / name\n"
             "  artifact.parent.mkdir(parents=True, exist_ok=True)\n"
             "  artifact.write_bytes(b'fixture')\n"
-            "Path(os.environ['SDKCONFIG']).write_text('CONFIG_FIXTURE=y')\n"
+            "(out / 'partition_table/partition-table.bin').write_bytes("
+            "struct.pack('<HBBII16sI', 0x50AA, 0, 0x10, 0x10000, 0x100000, b'ota_0', 0) + b'\\xff' * 32)\n"
+            "(out / 'flash_args').touch()\n"
+            "(out / 'flasher_args.json').write_text(json.dumps({"
+            "'write_flash_args': ['--flash-mode', 'dio'], 'extra_esptool_args': {'chip': 'esp32'}, "
+            "'flash_files': {'0x0': 'bootloader/bootloader.bin', '0x8000': 'partition_table/partition-table.bin', "
+            "'0xd000': 'ota_data_initial.bin', '0x10000': 'fixture.bin'}}))\n"
+            "Path(os.environ['SDKCONFIG']).write_text("
+            "'CONFIG_IDF_TARGET=\"esp32\"\\nCONFIG_BOOTLOADER_OFFSET_IN_FLASH=0x0\\n'"
+            "'CONFIG_PARTITION_TABLE_OFFSET=0x8000\\nCONFIG_SUPLA_DEBUG_BUILD=n\\n'"
+            "'CONFIG_LOG_MAXIMUM_LEVEL=0\\nCONFIG_SECURE_FLASH_ENC_ENABLED=y\\n')\n"
             "(out / 'project_description.json').write_text(json.dumps({\n"
             "  'build_components': ['supla-device'], 'build_component_paths': [str(component)],\n"
             "}))\n"
@@ -668,7 +683,19 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
         )
         idf.chmod(0o755)
         sbom = root / "esp-idf-sbom"
-        sbom.write_text(f'#!/bin/sh\ncat "{SPDX_FIXTURE}" > "$3"\n')
+        scan_response = root / "scan-response.json"
+        sbom.write_text(
+            "#!/usr/bin/env python3\n"
+            "from pathlib import Path\n"
+            "import json, sys\n"
+            f"spdx = Path({str(SPDX_FIXTURE)!r}).read_bytes()\n"
+            "if sys.argv[1] == 'create': Path(sys.argv[3]).write_bytes(spdx); sys.exit(0)\n"
+            "assert sys.argv[1:] == ['--no-progress', 'check', '--format', 'json', '--check-all-packages', '-']\n"
+            "assert sys.stdin.buffer.read() == spdx\n"
+            f"response = json.loads(Path({str(scan_response)!r}).read_text())\n"
+            "print(json.dumps(response['report']))\n"
+            "sys.exit(response['exit'])\n"
+        )
         sbom.chmod(0o755)
         output = root / "out"
         monkeypatch.setattr("supla_tools.cli.plan_pinned_build", partial(plan_pinned_build, toolkit_root=toolkit))
@@ -681,7 +708,10 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
         if not embedded_toolkit:
             command += ["--supla-device-dir", str(dependency)]
         dry_log = io.StringIO()
-        assert main([*command, "--dry-run", "--json"], stdout=dry_log, stderr=io.StringIO()) == 0
+        assert main(
+            [*command, "--package", "--cve-report-only", "--dry-run", "--json"],
+            stdout=dry_log, stderr=io.StringIO(),
+        ) == 0
         assert json.loads(dry_log.getvalue())["plan"]["supla_device_commit"] == sha
         assert not output.exists()
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -710,6 +740,76 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
         assert metadata["ota_metadata"]["version_resolution"]["board_version_number"] == 3
         assert metadata["ota_metadata"]["description"] == "Committed release notes."
         assert (project / "board/dependencies.lock").read_text() == "local lock\n"
+
+        if not embedded_toolkit:
+            for label, vulnerable, scan_status, pilot, expected in (
+                ("pilot", "YES", 1, True, 0),
+                ("final", "NO", 0, False, 0),
+                ("assessment", "MAYBE", 0, False, 2),
+                ("failed-final", "NO", 2, False, 2),
+                ("failed-pilot", "NO", 2, True, 2),
+            ):
+                record = {"pkg_name": "abc", "pkg_version": "1", "vulnerable": vulnerable}
+                if vulnerable != "NO":
+                    record["cve_id"] = "CVE-2026-0010"
+                scan_response.write_text(json.dumps({"exit": scan_status, "report": {
+                    "tool": {"version": "fixture"}, "date": "2026-01-01", "database": "fixture",
+                    "records": [record], "cves_summary": {"total_cves_count": int(vulnerable == "YES")},
+                }}))
+                saved = root / f"saved {label}"
+                package_command = [*command, "--package", "--version", label, "--ota-beta", "--json"]
+                package_command[package_command.index("--output-dir") + 1] = str(saved)
+                if pilot:
+                    package_command.append("--cve-report-only")
+                result, errors = io.StringIO(), io.StringIO()
+                status = main(package_command, stdin=io.StringIO(), stdout=result, stderr=errors)
+                assert status == expected, (label, result.getvalue(), errors.getvalue())
+                assert (saved / "build/fixture.bin").is_file()
+                assert (saved / "sbom.spdx").is_file()
+                assert (saved / "release-evidence.json").is_file()
+                report = saved / "cve-report.json"
+                archives = list((project / "firmware").glob(f"fixture_{label}_*.zip"))
+                if scan_status == 2:
+                    assert "scanner status disagrees with report" in result.getvalue()
+                    assert not report.exists()
+                    assert not archives
+                    continue
+                assert report.is_file()
+                metadata = json.loads(result.getvalue())
+                if expected == 2:
+                    assert not archives
+                    assess, package = map(shlex.split, metadata["resume_commands"])
+                    assert assess == ["supla-idf", "cve-assess", str(saved)]
+                    assert package == [
+                        "supla-idf", "package", "board", "--pinned-release", "--profile", "release",
+                        "--project-dir", str(project), "--build-output-dir", str(saved),
+                        "--version", label, "--ota-beta",
+                    ]
+                    assert json.loads(report.read_bytes())["review_required"]
+                    assessment = saved / "cve-assessment.json"
+                    assert not assessment.exists()
+                    assessment.write_text(json.dumps({
+                        "report_sha256": hashlib.sha256(report.read_bytes()).hexdigest(),
+                        "reviewer": "Fixture",
+                        "decisions": [{
+                            "package": "abc", "version": "1", "cve": record["cve_id"],
+                            "status": "not_affected", "reason": "Fixture assessment",
+                        }],
+                    }))
+                    resumed = io.StringIO()
+                    assert main([*package[1:], "--json"], stdout=resumed, stderr=errors) == 0, errors.getvalue()
+                    final_archives = json.loads(resumed.getvalue())["archives"]
+                    assert len(final_archives) == 2
+                    assert all(verify_package(path, pinned_release=True).ok for path in final_archives)
+                    continue
+                assert len(archives) == 2
+                for archive in archives:
+                    assert verify_package(archive, pinned_release=not pilot).ok
+                    with zipfile.ZipFile(archive) as payload:
+                        assert payload.read("cve-report.json") == report.read_bytes()
+                        assert payload.read("sbom.spdx") == (saved / "sbom.spdx").read_bytes()
+                        assert "release-evidence.json" in payload.namelist()
+                        assert bool(json.loads(payload.read("package-info.json")).get("cve_report_only")) == pilot
 
         options = dict(project_dir=project, profile="release", supla_device_dir=dependency,
                        idf_path=idf.parent.parent, toolkit_root=toolkit)

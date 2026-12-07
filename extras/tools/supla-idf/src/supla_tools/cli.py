@@ -15,6 +15,7 @@ from . import __version__
 from .build import BuildError, BuildExecution, BuildPlan, plan_build, plan_pinned_build, run_build
 from .cve_assess import assess_cves
 from .development import debug, monitor, provision_device_data
+from .release_review import CVE_REPORT
 from .sbom import DEFAULT_CVE_TIMEOUT, SbomError, check_cves
 from .command import CommandResult, CommandRunner
 from .checks import ChecksError, ChecksReport, run_checks
@@ -191,8 +192,8 @@ def build_parser() -> argparse.ArgumentParser:
             "                          Add --profile if the build used a profile other than release.\n"
             "  Find product names     supla-idf list\n\n"
             "Pinned release workflow:\n"
-            "  build --pinned-release -> cve-check -> cve-assess\n"
-            "  -> package --pinned-release -> verify-package --pinned-release\n\n"
+            "  build --pinned-release --package builds, scans and verifies ZIPs.\n"
+            "  If review is required, run cve-assess and package on the saved build.\n\n"
             "Run supla-idf help <command> for options and examples."
         ),
     )
@@ -490,9 +491,9 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "Examples (use a product name shown by supla-idf list):\n"
             "  supla-idf build abc_board --profile release --package\n"
-            "  supla-idf build abc_board --profile release --pinned-release --output-dir \"$OUT\"\n\n"
-            "For a pinned release, choose an output directory to keep through CVE\n"
-            "scanning, assessment and packaging. Next run supla-idf help cve-check."
+            "  supla-idf build abc_board --profile release --pinned-release --package\n"
+            "  supla-idf build abc_board --profile release --pinned-release --package --cve-report-only\n\n"
+            "Keep the build workspace if you need to review the CVE report and resume packaging."
         ),
     )
     build_parser.add_argument("product", help="Product key from the manifest (see supla-idf list).")
@@ -518,17 +519,21 @@ def build_parser() -> argparse.ArgumentParser:
         "--pinned-release", action="store_true",
         help="Build from the producer's committed HEAD, ignoring local changes, and create the SBOM "
              "and release evidence. Requires a clean committed toolkit, a manifest SDK pin "
-             "and a release profile. "
-             "Run package separately after CVE review.",
+             "and a release profile.",
     )
     pinned_build.add_argument(
         "--sbom-tool", default="esp-idf-sbom",
-        help="Program used for pinned-build SBOMs and fresh scans when packaging an ordinary build.",
+        help="Espressif executable used to generate SBOMs and scan for CVEs.",
     )
-    zip_options = build_parser.add_argument_group("ordinary firmware ZIPs")
+    pinned_build.add_argument(
+        "--cve-report-only", action="store_true",
+        help="Create pilot ZIPs after a completed scan (requires --pinned-release and --package).",
+    )
+    zip_options = build_parser.add_argument_group("firmware ZIPs")
     zip_options.add_argument(
         "--package", action="store_true",
-        help="Write and verify two ZIPs in firmware/. Generate an SBOM and CVE report for the build.",
+        help="Generate an SBOM and CVE report and write and verify two ZIPs in firmware/. "
+             "Final pinned ZIPs require a scan that needs no assessment.",
     )
     zip_options.add_argument(
         "--version", help="ZIP filename version label (requires --package, defaults to auto).",
@@ -1898,8 +1903,8 @@ def main(
                     raise BuildError("--version requires --package")
                 if (args.ota_beta or args.ota_security or args.ota_targets is not None) and not args.package:
                     raise BuildError("--ota-beta, --ota-security and --ota-targets require --package")
-                if args.package and args.pinned_release:
-                    raise BuildError("pinned releases require CVE review before running supla-idf package")
+                if args.cve_report_only and not (pinned_build and args.package):
+                    raise BuildError("--cve-report-only requires --pinned-release and --package")
                 ota_publication = load_ota_publication(
                     beta=args.ota_beta, security=args.ota_security, targets_path=args.ota_targets,
                 )
@@ -1936,9 +1941,10 @@ def main(
                         ).package_version
                     check_archive_paths(package_archive_paths(
                         firmware_output(producer_dir), source.binary, version, source.profile,
+                        cve_report_only=args.cve_report_only,
                     ))
 
-                if args.package:
+                if args.package and not pinned_build:
                     check_package_destination(plan)
                 if output_format == "text" and not args.dry_run:
                     output.write(f"Build workspace: {plan.output_dir}\n")
@@ -1955,10 +1961,47 @@ def main(
                     private_targets_file=ota_publication.targets_source,
                 )
                 if args.package and not args.dry_run and execution.result.returncode == 0:
+                    if pinned_build:
+                        report_path = plan.output_dir / CVE_REPORT
+                        _, cve_report = check_cves(
+                            plan.output_dir / "sbom.spdx", tool=args.sbom_tool, local_db=False,
+                            release_evidence=plan.output_dir / "release-evidence.json",
+                        )
+                        with report_path.open("x", encoding="utf-8") as report_file:
+                            _write_json(cve_report, report_file)
+                        if cve_report["review_required"] and not args.cve_report_only:
+                            resume_package = [
+                                "supla-idf", "package", plan.product, "--pinned-release",
+                                "--profile", plan.profile, "--project-dir", str(producer_dir),
+                                "--build-output-dir", str(plan.output_dir),
+                            ]
+                            if args.version is not None:
+                                resume_package.extend(("--version", args.version))
+                            if args.ota_beta:
+                                resume_package.append("--ota-beta")
+                            if args.ota_security:
+                                resume_package.append("--ota-security")
+                            if ota_publication.targets_source is not None:
+                                resume_package.extend(("--ota-targets", str(ota_publication.targets_source)))
+                            commands = [
+                                shlex.join(("supla-idf", "cve-assess", str(plan.output_dir))),
+                                shlex.join(resume_package),
+                            ]
+                            message = "CVE report requires assessment before packaging"
+                            if output_format == "json":
+                                _write_json({
+                                    **execution.to_dict(), "ok": False, "errors": [message],
+                                    "cve_report": str(report_path), "resume_commands": commands,
+                                }, output)
+                            else:
+                                write_diagnostic(errors, "error", f"supla-idf build: {message}. Saved report at {report_path}\n")
+                                errors.write("Resume without rebuilding:\n" + "\n".join(commands) + "\n")
+                            return 2
                     package_plan = plan_package(
-                        plan.manifest, plan.product, plan.project_dir, plan.output_dir,
+                        plan.manifest, plan.product, producer_dir, plan.output_dir,
                         None, args.version, profile=plan.profile,
                         supla_device_dir=plan.environment["SUPLA_DEVICE_PATH"],
+                        pinned_release=pinned_build, cve_report_only=args.cve_report_only,
                         ota_publication=ota_publication,
                     )
                     package_execution = run_package(package_plan, scan_tool=args.sbom_tool)
@@ -1966,10 +2009,11 @@ def main(
                         report = verify_package(
                             archive, product=plan.product, profile=plan.profile,
                             package_version=package_plan.package_version,
+                            pinned_release=pinned_build and not args.cve_report_only,
                         )
                         if not report.ok:
                             raise PackageError(f"{archive}: {'; '.join(report.errors)}")
-        except (ManifestError, BuildError, PackageError, VersionError, OSError) as error:
+        except (ManifestError, BuildError, PackageError, SbomError, VersionError, OSError) as error:
             if output_format == "json":
                 _write_json({"ok": False, "errors": [str(error)]}, output)
             else:
@@ -1980,6 +2024,8 @@ def main(
         else:
             _write_build(execution, output_format, output)
             if package_execution is not None:
+                if args.cve_report_only:
+                    write_diagnostic(output, "warning", f"WARNING: {CVE_REPORT_ONLY_WARNING}\n")
                 for warning in package_execution.plan.warnings:
                     if warning not in execution.warnings:
                         write_diagnostic(output, "warning", f"WARNING: {warning}\n")

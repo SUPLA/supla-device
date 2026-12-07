@@ -608,7 +608,8 @@ def plan_pinned_build(
                 supla_device_dir=sdk_snapshot, idf_path=idf_path, toolkit_root=toolkit_snapshot,
                 dry_run=dry_run,
             )
-            validate_board_review(producer, producer_commit, source, plan.board_dir, pin, profile)
+            version = resolve_package_version(committed_manifest, product_name, source, supla_device_dir=sdk_snapshot)
+            validate_board_review(source, plan.board_dir, version, profile)
             lock = plan.board_dir / "dependencies.lock"
             return replace(plan, pinned_provenance={
                 "producer": {

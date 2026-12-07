@@ -73,14 +73,13 @@ Bit-for-bit reproduction requires a separate comparison of independent builds.
 
 ### Board-local Data Act review
 
-For boards using a Data Act firmware review, commit the exported review as
-`docs/data-act/firmware-review.json` inside the board directory. Pinned builds
-read the file from the producer snapshot and check the build profile, SDK pin,
-and the reviewed Git contents for the board and any declared extra paths. The
-review file itself is excluded so adding it can preserve the reviewed contents.
-A stale or invalid file stops build planning. Boards without the file retain
-the normal pinned build workflow. The review is self-contained and CI needs only
-the producer commit and its usual build dependencies.
+Commit the exported Data Act review as `docs/data-act/firmware-review.json`
+inside the board directory. Pinned builds and packaging require its
+`firmware_version` to match the release, for example `26.12 v38`. The toolkit
+resolves the version from the pinned SDK and the committed board revision. It
+also checks the board and build profile in the review. The review remains valid
+across commits for the same firmware version. Missing or mismatched reviews
+stop the release.
 
 ## Build, scan and package in one command
 

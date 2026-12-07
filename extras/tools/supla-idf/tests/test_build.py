@@ -655,6 +655,11 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
         data_act_member = "docs/data-act/data-act_en.csv"
         data_act_report = project / "board" / data_act_member
         committed_data_act = data_act_report.read_bytes()
+        board_review = data_act_report.with_name("firmware-review.json")
+        board_review.write_text(json.dumps({
+            "version": 1, "board_path": "board", "build_variant": "release",
+            "firmware_version": "0.0.1 v3", "firmware_commit": "a" * 40, "sdk_commit": "b" * 40,
+        }))
         producer_sha = commit(project)
         device_data_archive.unlink()
         data_act_report.unlink()
@@ -857,7 +862,8 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
         manifest_path.write_text(json.dumps(data))
         (manifest_path.parent / "untracked.json").unlink()
         subprocess.run(
-            ["git", "-C", str(project), "restore", "board/sdkconfig.defaults", "board/dependencies.lock"],
+            ["git", "-C", str(project), "restore", "board/sdkconfig.defaults", "board/dependencies.lock",
+             "board/version.txt"],
             check=True,
         )
         (project / "board/untracked.c").unlink()
@@ -866,6 +872,20 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
         with pytest.raises(BuildError, match="does not set a normal, literal OTA version"):
             run_build(rejected, sbom_tool=str(sbom))
         assert not (rejected.output_dir / "release-evidence.json").exists()
+
+        board_version = project / "board/version.txt"
+        board_version.write_text("fixture_sw_v4\n")
+        commit(project)
+        with pytest.raises(BuildError, match="expected Data Act firmware version 0.0.1 v4, found '0.0.1 v3'"):
+            plan_pinned_build("board", root / "stale-data-act", **options)
+        board_version.write_text("fixture_sw_v3\n")
+
+        review_contents = board_review.read_text()
+        board_review.unlink()
+        commit(project)
+        with pytest.raises(BuildError, match="missing Data Act review for 0.0.1 v3"):
+            plan_pinned_build("board", root / "missing-data-act", **options)
+        board_review.write_text(review_contents)
 
         source_file.write_text(registration.replace('setName("ABC " "Switch")', 'setName("Other")'))
         commit(project)

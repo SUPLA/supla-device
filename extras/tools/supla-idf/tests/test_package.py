@@ -344,6 +344,10 @@ class PackageTests(unittest.TestCase):
             snapshot_board.mkdir(parents=True)
             write_required_board_artifacts(snapshot_board)
             (snapshot_board / "version.txt").write_text("board_v3\n")
+            board_review = snapshot_board / "docs/data-act/firmware-review.json"
+            review = {"version": 1, "board_path": "board", "build_variant": "release",
+                      "firmware_version": "1.0.0 v2"}
+            board_review.write_text(json.dumps(review))
             (project / "board/version.txt").write_text("board_v4\n")
             snapshot_version = build / "supla-device-checkout/src/supla/version.h"
             snapshot_version.parent.mkdir(parents=True)
@@ -365,6 +369,9 @@ class PackageTests(unittest.TestCase):
             }
             plan_path.write_text(json.dumps(build_metadata))
             (build / "build/sdkconfig").rename(build / "sdkconfig")
+            with self.assertRaisesRegex(PackageError, "expected Data Act firmware version 1.0.0 v3"):
+                plan_package(manifest, "board", project, build, root / "packages", "1")
+            board_review.write_text(json.dumps({**review, "firmware_version": "1.0.0 v3"}))
             with self.assertRaisesRegex(PackageError, "no matching validated OTA identity"):
                 plan_package(manifest, "board", project, build, root / "packages", "1")
             version_resolution = resolve_package_version(

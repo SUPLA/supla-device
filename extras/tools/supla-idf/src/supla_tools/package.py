@@ -15,6 +15,7 @@ from typing import Mapping
 from uuid import UUID
 import zipfile
 
+from .build_runtime import validate_board_review
 from .manifest import Manifest, OtaIdentity, Product, load_manifest
 from .ota_metadata import is_normal_ota_version, release_description
 from .paths import (
@@ -618,9 +619,12 @@ def plan_package(
         raise PackageError(f"board directory does not exist: {board}")
     artifact_board = shared_root / package_product.directory
     try:
+        if pinned_build:
+            assert source_version is not None
+            validate_board_review(shared_root, artifact_board, source_version, profile)
         device_data_path, device_data = read_device_data_archive(artifact_board, product_name)
         data_act_reports = read_data_act_reports(artifact_board, product_name)
-    except PathSafetyError as error:
+    except ValueError as error:
         raise PackageError(str(error)) from error
     sdkconfig_path = build_dir / "sdkconfig"
     if not sdkconfig_path.is_file():

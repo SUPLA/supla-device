@@ -632,7 +632,12 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
         (project / "board/version.txt").write_text("fixture_sw_v3\n")
         (project / "board/partitions.csv").write_text("ota_0,app,ota_0,0x10000,1M,\n")
         source_file = project / "board/main.cpp"
-        source_file.write_text('void app_main() { SuplaDevice.setSwVersion("0.0.1" ""); }\n')
+        registration = (
+            'void app_main() { SuplaDevice.setSwVersion("0.0.1" ""); '
+            'SuplaDevice.setManufacturerId(121); SuplaDevice.setProductId(0x1C8u); '
+            'SuplaDevice.setName("ABC " "Switch"); }\n'
+        )
+        source_file.write_text(registration)
         data = _manifest().to_dict()
         data["defaults"] = {"sdkconfig": {"defaults": ["sdkconfig.defaults"], "production": ["sdkconfig.prod"]}}
         data["products"]["board"]["supla_device_commit"] = sha
@@ -861,6 +866,20 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
         with pytest.raises(BuildError, match="does not set a normal, literal OTA version"):
             run_build(rejected, sbom_tool=str(sbom))
         assert not (rejected.output_dir / "release-evidence.json").exists()
+
+        source_file.write_text(registration.replace('setName("ABC " "Switch")', 'setName("Other")'))
+        commit(project)
+        rejected = plan_pinned_build("board", root / "incorrect-ota-name", **options)
+        with pytest.raises(BuildError, match="OTA identity mismatch for product_name"):
+            run_build(rejected, sbom_tool=str(sbom))
+        assert not (rejected.output_dir / "release-evidence.json").exists()
+
+        ota = data["products"]["board"].pop("ota")
+        manifest_path.write_text(json.dumps(data))
+        commit(project)
+        with pytest.raises(BuildError, match="set ota in the producer HEAD manifest"):
+            plan_pinned_build("board", root / "missing-ota", **options)
+        data["products"]["board"]["ota"] = ota
 
         data["products"]["board"]["supla_device_commit"] = "a" * 40
         manifest_path.write_text(json.dumps(data))

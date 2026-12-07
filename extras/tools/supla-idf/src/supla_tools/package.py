@@ -696,6 +696,12 @@ def plan_package(
         )
     except ValueError as error:
         raise PackageError(str(error)) from error
+    if pinned_build:
+        expected_ota = package_product.ota
+        if expected_ota is None:
+            raise PackageError(f"{product_name}: set ota in the producer manifest and rebuild with supla-idf")
+        if ota != expected_ota or captured is None or captured.get("validated_identity") != expected_ota.to_dict():
+            raise PackageError("pinned build has no matching validated OTA identity; rebuild with supla-idf")
     version = build_version = description = None
     if source_version is not None:
         version = source_version.supla_version

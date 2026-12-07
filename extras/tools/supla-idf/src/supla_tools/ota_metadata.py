@@ -8,12 +8,20 @@ import shlex
 from typing import Mapping
 
 from .command import CommandRunner
+from .manifest import OtaIdentity
 from .versioning import VersionError
 
 
 _NORMAL_VERSION = re.compile(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?")
 _VERSION_CALL = re.compile(r"(?:\.|->)\s*setSwVersion\s*\(")
 _VERSION_STRINGS = re.compile(r'(?:\s*"[0-9.]*")+\s*\)')
+_IDENTITY_CALL = re.compile(
+    r'"(?:[^"\\\n]|\\.)*"|'
+    r"\bSuplaDevice\s*\.\s*(setManufacturerId|setProductId|setName)\s*\("
+)
+_IDENTITY_NUMBER = re.compile(r"\s*(0[xX][0-9a-fA-F]+|0|[1-9][0-9]*)[uUlL]*\s*\)")
+_NAME_STRING = r'"(?:[^"\\\n]|\\["\\])*"'
+_NAME_STRINGS = re.compile(rf"(?:\s*{_NAME_STRING})+\s*\)")
 
 
 def is_normal_ota_version(version: str) -> bool:
@@ -33,8 +41,12 @@ def _preprocessor_command(command: list[str]) -> list[str]:
 
 def verify_ota_version(
     build_dir: Path, project: Path, version: str, environment: Mapping[str, str],
+    *, identity: OtaIdentity | None = None,
 ) -> None:
-    """Confirm that producer code sets the normal version in this build's active configuration."""
+    """Confirm OTA registration values in this build's active configuration."""
+    identity_values: dict[str, set[int | str]] = {
+        "setManufacturerId": set(), "setProductId": set(), "setName": set(),
+    }
     try:
         commands = json.loads((build_dir / "compile_commands.json").read_text(encoding="utf-8"))
         if not isinstance(commands, list):
@@ -58,6 +70,23 @@ def verify_ota_version(
                         f"{source.relative_to(project)} does not set a normal, literal OTA version"
                     )
                 versions.add("".join(re.findall(r'"([^"]*)"', strings.group())))
+            if identity is not None:
+                for match in _IDENTITY_CALL.finditer(result.stdout):
+                    method = match[1]
+                    if method is None:
+                        continue
+                    pattern = _NAME_STRINGS if method == "setName" else _IDENTITY_NUMBER
+                    argument = pattern.match(result.stdout, match.end())
+                    if argument is None:
+                        raise VersionError(
+                            f"{source.relative_to(project)}: cannot confirm OTA identity from {method}; "
+                            "expected a literal argument"
+                        )
+                    if method == "setName":
+                        value = "".join(json.loads(part) for part in re.findall(_NAME_STRING, argument[0]))
+                    else:
+                        value = int(argument[1], 0)
+                    identity_values[method].add(value)
     except VersionError:
         raise
     except (OSError, ValueError, TypeError, KeyError, StopIteration) as error:
@@ -65,6 +94,17 @@ def verify_ota_version(
     if versions != {version}:
         found = ", ".join(sorted(versions)) if versions else "no explicit version"
         raise VersionError(f"expected firmware OTA version {version}, found {found}")
+    if identity is not None:
+        for field, method in (
+            ("manufacturer_id", "setManufacturerId"),
+            ("product_id", "setProductId"),
+            ("product_name", "setName"),
+        ):
+            expected = getattr(identity, field)
+            values = identity_values[method]
+            if values != {expected}:
+                found = ", ".join(repr(value) for value in sorted(values)) or "no explicit value"
+                raise VersionError(f"OTA identity mismatch for {field}: manifest has {expected!r}, {method} found {found}")
 
 
 def release_description(board: Path, version: str, build_version: str) -> tuple[str | None, str | None]:

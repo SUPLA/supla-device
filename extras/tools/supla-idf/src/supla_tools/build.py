@@ -597,6 +597,8 @@ def plan_pinned_build(
                 raise BuildError("SUPLA_DEVICE_PATH is required; pass --supla-device-dir")
             dependency = existing_directory(configured_sdk, label="supla-device directory")
             pin = _validate_sdk_pin(committed_manifest, product_name, dependency)
+            if committed_manifest.products[product_name].ota is None:
+                raise BuildError(f"{product_name}: set ota in the producer HEAD manifest for a pinned release")
             sdk_snapshot = root / "supla-device-checkout"
             toolkit_snapshot = root / "toolkit-checkout"
             snapshot_git_commit(dependency, sdk_snapshot, pin)
@@ -803,14 +805,21 @@ def run_build(
             version = version_resolution.supla_version
             if not is_normal_ota_version(version):
                 raise VersionError(f"expected a normal numeric OTA version, got {version}")
-            verify_ota_version(plan.build_dir, source_project, version, process_environment)
+            verify_ota_version(
+                plan.build_dir, source_project, version, process_environment,
+                identity=ota_product.ota if pinned_release else None,
+            )
             ota_metadata["firmware_sha256"] = _file_sha256(plan.build_dir / f"{plan.binary}.bin")
         except (VersionError, OSError) as error:
-            warning = f"firmware OTA version could not be validated: {error}"
+            warning = f"firmware OTA validation failed: {error}" if pinned_release else (
+                f"firmware OTA version could not be validated: {error}"
+            )
             ota_metadata["version_warning"] = warning
             warnings = (warning,)
         else:
             ota_metadata["validated_version"] = version
+            if pinned_release:
+                ota_metadata["validated_identity"] = ota_product.ota.to_dict()
         _write_json(plan_metadata, plan_metadata_value)
     result_metadata = plan.output_dir / "build-result.json"
     _write_json(

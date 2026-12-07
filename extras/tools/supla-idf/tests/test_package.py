@@ -16,6 +16,7 @@ from supla_tools.cli import main
 from supla_tools.manifest import Manifest
 from supla_tools.paths import DATA_ACT_REPORTS, DEVICE_DATA_ARCHIVE
 from supla_tools.package import PackageError, load_ota_publication, plan_package, run_package, verify_package
+from supla_tools.versioning import resolve_package_version
 
 
 def _partition_image(*rows: tuple[int, int, int, int, bytes, int]) -> bytes:
@@ -337,7 +338,8 @@ class PackageTests(unittest.TestCase):
             root = Path(temporary)
             project, build = _inputs(root)
             commit = "a" * 40
-            manifest = _manifest(supla_device_commit=commit, version_file="version.txt")
+            ota = {"manufacturer_id": 121, "product_id": 456, "product_name": "ABC Switch"}
+            manifest = _manifest(supla_device_commit=commit, version_file="version.txt", ota=ota)
             snapshot_board = build / "source-checkout/board"
             snapshot_board.mkdir(parents=True)
             write_required_board_artifacts(snapshot_board)
@@ -356,19 +358,31 @@ class PackageTests(unittest.TestCase):
                 "product": "board", "profile": "release", "target": "esp32",
                 "supla_device_commit": commit, "supla_device_version": "1.0.0",
             }
-            (build / "build-plan.json").write_text(json.dumps({
+            plan_path = build / "build-plan.json"
+            build_metadata = {
                 **identity, "pinned_release": True, "binary": "fixture", "build_dir": str(build / "build"),
                 "provenance": {**provenance, "toolkit": {**provenance["toolkit"], "directory": "/private/tools"}},
-            }))
+            }
+            plan_path.write_text(json.dumps(build_metadata))
             (build / "build/sdkconfig").rename(build / "sdkconfig")
-            (project / "board/CHANGELOG.md").write_text("## 1.0.0 v3\n\n- Live checkout entry.\n")
-            with self.assertRaisesRegex(PackageError, "missing changelog entry '## 1.0.0 v3'"):
+            with self.assertRaisesRegex(PackageError, "no matching validated OTA identity"):
                 plan_package(manifest, "board", project, build, root / "packages", "1")
-            changelog = snapshot_board / "CHANGELOG.md"
-            changelog.write_text("## 1.0.0 v3 (2026-2-01)\n\n- Pinned entry.\n")
-            with self.assertRaisesRegex(PackageError, "invalid changelog date"):
+            version_resolution = resolve_package_version(
+                manifest, "board", snapshot_board.parent, supla_device_dir=snapshot_version.parents[2],
+            )
+            build_metadata["ota_metadata"] = {
+                "identity": ota,
+                "validated_identity": {**ota, "product_id": 457},
+                "validated_version": "1.0.0",
+                "firmware_sha256": hashlib.sha256(b"firmware").hexdigest(),
+                "version_resolution": version_resolution.to_dict(),
+                "description": "- Pinned entry.",
+            }
+            plan_path.write_text(json.dumps(build_metadata))
+            with self.assertRaisesRegex(PackageError, "no matching validated OTA identity"):
                 plan_package(manifest, "board", project, build, root / "packages", "1")
-            changelog.write_text("## 1.0.0 v3 (2026-02-01)\n\n- Pinned entry.\n")
+            build_metadata["ota_metadata"]["validated_identity"] = ota
+            plan_path.write_text(json.dumps(build_metadata))
             with self.assertRaisesRegex(PackageError, "sbom.spdx"):
                 plan_package(manifest, "board", project, build, root / "packages", "1")
 

@@ -100,13 +100,18 @@ and 8.
 
 The `manufacturerId`, `productId`, and `productName` fields come from the
 [product's `ota` entry](manifests.md#supla-firmware-update-identity).
-For pinned builds this entry comes from the source snapshot. Packages for
-products without the entry have `status: "unconfigured"` and null identity
-fields. The build records the OTA identity, source versions and changelog in
+Pinned builds require this entry in the committed producer manifest.
+Ordinary packages for products without the entry have
+`status: "unconfigured"` and null identity fields.
+The build records the OTA identity, source versions and changelog in
 `build-plan.json` for later packaging. For configured OTA products, the toolkit
 checks the preprocessed producer code for a `setSwVersion` call that resolves
 to the pinned or selected `SUPLA_SHORT_VERSION`. Supported versions are numeric,
-such as `26.11` or `26.11.1`. Pinned releases require this check to pass.
+such as `26.11` or `26.11.1`. For pinned releases the same check also
+compares the literal arguments of `SuplaDevice.setManufacturerId`,
+`SuplaDevice.setProductId`, and `SuplaDevice.setName` after preprocessing
+with the manifest values. Missing or conflicting values stop the release.
+Pinned packaging requires the matching validation recorded by the build.
 Ordinary packages warn and leave the OTA `version` unset if the firmware
 version cannot be confirmed, including when packaging an older build without
 the recorded validation. `buildVersion` is the board revision and

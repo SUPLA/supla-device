@@ -1,5 +1,52 @@
 # CHANGELOG.md
 
+# 26.12 (SupLAN, MQTT lighting and platform improvements)
+
+### Breaking changes
+
+- Custom configuration backends must implement `bool Config::commit()` and return whether the write succeeded. State-storage backends still use `void Storage::commit()`.
+- Custom `MqttChannelHandler` implementations must update their callbacks to accept the selected `Channel`. Firmware that builds channels directly with `Channel::setType()` may also need to register the corresponding MQTT handler explicitly. See [MQTT handler registration](extras/docs/mqtt/README.md#linking-channel-handlers-in-custom-firmware).
+- Existing HVAC, valve and container settings migrate to a new storage format on startup, including with SupLAN disabled. Older firmware may require those settings to be restored after a downgrade.
+- Exclude the SDK Modbus components from Arduino AVR builds.
+
+### SupLAN & SUPLA protocol
+
+SupLAN is experimental in this release. Its wire format is still subject to change, so interoperability with future releases is not guaranteed.
+
+- Add opt-in SupLAN support for direct device-to-device reads, control and action triggers over the local network. Once provisioned, devices can communicate while disconnected from SUPLA Server.
+- Add read-only Server Stream for remote channels reachable through SUPLA Server, including sources on other networks. Add SDK examples for reading remote thermometers and controlling remote relays. See [Reading remote channels](docs/howto/remote-channels.md).
+- Support SUPLA protocol 30 for SupLAN and Server Stream. Both use TLS registration and server-managed access grants. `SuplaDevice.begin()` still defaults to protocol 23.
+- Allow supported HVAC, valve, container and ActionTrigger configurations to reference remote channels. Preserve remote assignments when editing other settings in the local web interface.
+- Add relay and ActionTrigger parameter actions and preserve the numeric IDs of the renamed program and manual mode actions.
+
+### MQTT & Home Assistant
+
+- Select dimmer, RGB and tunable-white controls from the active channel function. Publish white-temperature commands and state, with configurable Kelvin conversion for Home Assistant.
+- Refresh lighting subscriptions when the channel function changes. Clear obsolete retained state and discovery entries after function changes and reconnects.
+- Escape device names, units and topic strings in Home Assistant Discovery payloads. Route MQTT operations through channel handlers and use the selected channel for state and Discovery IDs on elements with two channels. See [MQTT topics](docs/mqtt/topics.md).
+- Publish impulse-counter values and Home Assistant Discovery configurations, including custom units and expiry for sleeping channels.
+
+### Devices, Storage & Networking
+
+- Add persistent runtime settings and local web configuration for impulse counters. Route web resets through channel actions and preserve the owning MultiDS handler when resolving channel conflicts.
+- Publish significant electricity-meter power changes after a configurable minimum interval. Keep the regular refresh limit and evaluate local conditions using each new measurement.
+- Emit ActionTrigger lock events after the effective state settles and dispatch weekly schedule actions when the schedule flag changes.
+- Keep unavailable flood sensors from triggering valve decisions and rearm change detection when they recover.
+- Check factory reset writes and retry once on failure. Preserve device credentials and prevent pre-reset state from being saved while awaiting restart.
+- Use cooperative DNS, TCP and TLS connection setup for SRPC on supported ESP and Linux targets. Keep the device loop responsive during connection attempts and start reconnect backoff after a failed attempt.
+- Support custom firmware updater factories and preserve pending subdevice pairing results across reconnects.
+
+### ESP-IDF
+
+- Add the [`supla-idf` firmware toolkit](extras/tools/supla-idf/README.md) for manifest-driven builds, checksummed release packages, OTA metadata, SPDX SBOMs and factory flash preparation.
+- Require CSRF validation on login and setup requests. Normalize device names used in HTTPS certificate common names and reject mismatches when validating embedded certificates.
+- Report unknown products as up to date during ESP-IDF OTA checks.
+
+### Linux / sd4linux
+
+- Add `HvacRemote` for remote thermostat feedback, mode and setpoint synchronization, and output-state reporting. Support parser-driven channel availability overrides.
+- Add SupLAN configuration and runtime diagnostics. Preserve the previous YAML configuration if serialization or a write fails, and fix command execution builds on macOS.
+
 # 26.11 (2026-11-18 weekly schedules, ActionTrigger and platform improvements)
 
 ### Breaking changes

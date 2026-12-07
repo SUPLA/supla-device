@@ -403,6 +403,56 @@ TEST_F(MqttChannelDispatchTests, ImpulseCounterDiscoveryEncodesJsonStrings) {
   mqtt.publishHADiscovery(channel);
 }
 
+TEST_F(MqttChannelDispatchTests, DiscoveryEscapesSharedDeviceAndTopicFields) {
+  SuplaDeviceClass sd;
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt, "site\"\\");
+  const char name[] = "Światło \"salon\"\\\t";
+  const char version[] = "1\\\n";
+  sd.setName(name);
+  sd.setSwVersion(version);
+  mqtt.test_setChannelsCount(255);
+
+  ChannelElementMock light;
+  light.getChannel()->setType(SUPLA_CHANNELTYPE_DIMMERANDRGBLED);
+  light.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_DIMMER_CCT);
+  const int number = light.getChannelNumber();
+  const std::string prefix = mqtt.getPrefix();
+  const auto channelPath = prefix + "/channels/" + std::to_string(number);
+  const auto topic = expectedDiscoveryTopic("light", number, 0);
+
+  Supla::RegisterDevice::removeFlags(SUPLA_DEVICE_FLAG_SLEEP_MODE_ENABLED);
+  for (bool sleeping : {false, true}) {
+    if (sleeping) {
+      Supla::RegisterDevice::addFlags(SUPLA_DEVICE_FLAG_SLEEP_MODE_ENABLED);
+    }
+    EXPECT_CALL(mqtt, publishTest(StrEq(topic), _, 0, true))
+        .WillOnce([&](const std::string &,
+                      const std::string &value,
+                      int, bool) {
+          auto payload = nlohmann::json::parse(value, nullptr, false);
+          ASSERT_FALSE(payload.is_discarded());
+          EXPECT_EQ(payload.at("dev").at("name"), name);
+          EXPECT_EQ(payload.at("dev").at("sw"), version);
+          EXPECT_EQ(payload.at("~").get<std::string>(), channelPath);
+          auto availability = payload.at("avty");
+          ASSERT_EQ(availability.size(), sleeping ? 1U : 2U);
+          EXPECT_EQ(availability.back().at("t").get<std::string>(),
+                    channelPath + "/state/available");
+          EXPECT_EQ(payload.contains("avty_mode"), !sleeping);
+          if (!sleeping) {
+            EXPECT_EQ(availability.front().at("t").get<std::string>(),
+                      prefix + "/state/connected");
+            EXPECT_EQ(payload.at("avty_mode"), "all");
+          }
+          EXPECT_FALSE(payload.contains("expire_after"));
+          EXPECT_EQ(payload.at("color_temp_kelvin"), true);
+        });
+    mqtt.publishHADiscovery(number);
+  }
+  Supla::RegisterDevice::removeFlags(SUPLA_DEVICE_FLAG_SLEEP_MODE_ENABLED);
+}
+
 TEST_F(MqttChannelDispatchTests, publishDeviceStatusCoversDeviceStateTopics) {
   SuplaDeviceClass sd;
   StrictMock<MqttTestMock> mqtt(&sd);

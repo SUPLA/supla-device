@@ -9,6 +9,7 @@
 #include <supla-common/proto.h>
 #include <supla/uptime.h>
 #include <supla/protocol/mqtt_topic.h>
+#include <supla/protocol/mqtt/discovery_json.h>
 #include <supla/protocol/mqtt_channel_handler.h>
 #include <supla/element.h>
 
@@ -18,57 +19,9 @@
 #define MQTT_CLIENTID_MAX_SIZE 23
 #define MQTT_MAX_PAYLOAD_LEN 50
 
-// Home Assistant discovery templates are kept in flash on ESP8266
-#if defined(ARDUINO_ARCH_ESP8266)
-#include <pgmspace.h>
-#define SUPLA_MQTT_PROGMEM PROGMEM
-#define SUPLA_MQTT_SNPRINTF snprintf_P
-#else
-#define SUPLA_MQTT_PROGMEM
-#define SUPLA_MQTT_SNPRINTF snprintf
-#endif
-
 namespace Supla {
 
 namespace Protocol {
-
-// https://developers.home-assistant.io/docs/core/entity/sensor/
-enum HAStateClass {
-  HAStateClass_None,
-  HAStateClass_Measurement,
-  HAStateClass_Total,
-  HAStateClass_TotalIncreasing
-};
-
-// https://www.home-assistant.io/integrations/sensor/#device-class
-// Not all devices classes are implemented here. Only those which we use are
-// present. Add more if needed.
-// Also not all parameters used in Supla have corresponding device class in
-// HA, so in such case we don't set the device class.
-enum HADeviceClass {
-  HADeviceClass_None,
-  HADeviceClass_ApparentPower,
-  HADeviceClass_Current,
-  HADeviceClass_Energy,
-  HADeviceClass_ReactiveEnergy,
-  HADeviceClass_Frequency,
-  HADeviceClass_PowerFactor,
-  HADeviceClass_Power,
-  HADeviceClass_ReactivePower,
-  HADeviceClass_Voltage,
-  HADeviceClass_Outlet,
-  HADeviceClass_Gate,
-  HADeviceClass_Door,
-  HADeviceClass_Garage,
-  HADeviceClass_Moisture,
-  HADeviceClass_Window,
-  HADeviceClass_Awning,
-  HADeviceClass_Blind,
-  HADeviceClass_Curtain,
-  HADeviceClass_Shutter,
-  HADeviceClass_Shade,
-  HADeviceClass_GarageDoor,
-};
 
 class HvacMqttHandler;
 
@@ -152,10 +105,6 @@ class Mqtt : public ProtocolLayer {
   bool isChannelAvailableForHa(const Supla::Channel *channel) const;
   void publishChannelAvailability(int channelNumber, bool force = false);
   void resetChannelAvailabilityCache();
-  const char *getHAAvailability(const Supla::Channel *channel);
-  void getHAExpireAfter(const Supla::Channel *channel,
-                        char *result,
-                        size_t resultSize) const;
   void processConfigChanges();
   void publishHADiscovery(int channel);
   void publishHADiscoveryRelay(Supla::Element *);
@@ -191,8 +140,6 @@ class Mqtt : public ProtocolLayer {
                           bool retain) = 0;
   virtual void subscribeImp(const char *topic, int qos) = 0;
   virtual void unsubscribeImp(const char *topic) = 0;
-  const char *getStateClassStr(Supla::Protocol::HAStateClass stateClass);
-  const char *getDeviceClassStr(Supla::Protocol::HADeviceClass deviceClass);
 
   const char *getRelayChannelName(int channelFunction) const;
   const char *getBinarySensorChannelName(int channelFunction) const;
@@ -203,6 +150,7 @@ class Mqtt : public ProtocolLayer {
 
   MqttChannelHandler *findChannelHandler(int channelType) const;
 
+  friend class DiscoveryJson;
   friend class HvacMqttHandler;
   friend class ImpulseCounterMqttHandler;
   friend class LightingMqttHandler;
@@ -242,8 +190,6 @@ class Mqtt : public ProtocolLayer {
   uint8_t channelAvailabilityKnownBit[CHANNEL_AVAILABILITY_BIT_SIZE] = {};
   uint8_t channelAvailabilityValueBit[CHANNEL_AVAILABILITY_BIT_SIZE] = {};
   uint8_t channelOnlineButNotAvailableBit[CHANNEL_AVAILABILITY_BIT_SIZE] = {};
-  static constexpr size_t HA_AVAILABILITY_BUFFER_SIZE = 400;
-  char haAvailability[HA_AVAILABILITY_BUFFER_SIZE] = {};
   Supla::Uptime uptime;
 };
 }  // namespace Protocol

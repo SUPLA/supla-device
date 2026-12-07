@@ -5,17 +5,14 @@
 
 #include "lighting_mqtt.h"
 
-#include <stdio.h>
 #include <string.h>
 #include <supla/channels/channel.h>
-#include <supla/device/register_device.h>
 #include <supla/element.h>
 #include <supla/protocol/mqtt.h>
 #include <supla/protocol/mqtt_handler_registry.h>
 #include <supla/tools.h>
 
 #include <initializer_list>
-#include <new>
 
 namespace Supla {
 namespace Protocol {
@@ -294,109 +291,61 @@ class LightingMqttHandler : public MqttChannelHandler {
     static_assert(minKelvin > 0 && maxKelvin > minKelvin,
                   "Invalid MQTT color temperature range");
 
-    static const char cfg[] SUPLA_MQTT_PROGMEM =
-        "{"
-        "%s"
-        "\"~\":\"%s/channels/%i\","
-        "\"dev\":{"
-        "\"ids\":\"%s\","
-        "\"mf\":\"%s\","
-        "\"name\":\"%s\","
-        "\"sw\":\"%s\""
-        "},"
-        "\"name\":\"%s\","
-        "\"uniq_id\":\"supla_%s\","
-        "\"qos\":0,"
-        "\"ret\":false,"
-        "\"opt\":false,"
-        "\"stat_t\":\"~/state/%s\","
-        "\"cmd_t\":\"~/%s\","
-        "\"pl_on\":\"TURN_ON\","
-        "\"pl_off\":\"TURN_OFF\","
-        "\"stat_val_tpl\":\"{%% if value == \\\"true\\\" %%}TURN_ON{%% else "
-        "%%}TURN_OFF{%% endif %%}\","
-        "\"on_cmd_type\":\"last\","
-        "\"bri_cmd_t\":\"~/set/%s\","
-        "\"bri_scl\":100,"
-        "\"bri_stat_t\":\"~/state/%s\"";
-    static const char rgbCfg[] SUPLA_MQTT_PROGMEM =
-        ",\"rgb_stat_t\":\"~/state/color\","
-        "\"rgb_cmd_t\":\"~/set/color\"}";
-    static const char cctCfg[] SUPLA_MQTT_PROGMEM =
-        ",\"color_temp_kelvin\":true,"
-        "\"min_kelvin\":%d,"
-        "\"max_kelvin\":%d,"
-        "\"color_temp_state_topic\":\"~/state/white_temperature\","
-        "\"color_temp_command_topic\":\"~/set/white_temperature\","
-        "\"color_temp_value_template\":"
-        "\"{{ (%d + (value | int) * %d / 100) | round(0) | int "
-        "if value != '' else '' }}\","
-        "\"color_temp_command_template\":"
-        "\"{{ [0, [100, (((value | int) - %d) * 100 / %d) "
-        "| round(0) | int] | min] | max }}\"}";
+    DiscoveryJson::publish(
+        *mqtt, *channel, "light", getSubId(channel, rgb),
+        DiscoveryJson::Kind::Entity, [&](DiscoveryJson &json) {
+          json.literal(SUPLA_DISCOVERY_FLASH(",\"name\":\""));
+          json.literal(rgb ? SUPLA_DISCOVERY_FLASH("RGB Lighting")
+                           : (cct ? SUPLA_DISCOVERY_FLASH("CCT")
+                                  : SUPLA_DISCOVERY_FLASH("Dimmer")));
+          json.character('"');
+          json.commandAndState(actionTopic(channel, rgb),
+                               onTopic(channel, rgb));
+          json.onOffPayloads(SUPLA_DISCOVERY_FLASH("TURN_ON"),
+                             SUPLA_DISCOVERY_FLASH("TURN_OFF"));
+          json.literal(SUPLA_DISCOVERY_FLASH(
+              ",\"stat_val_tpl\":\"{% if value == \\\"true\\\" %}TURN_ON"
+              "{% else %}TURN_OFF{% endif %}\",\"on_cmd_type\":\"last\""));
 
-    char objectId[30] = {};
-    mqtt->generateObjectId(
-        objectId, channel->getChannelNumber(), getSubId(channel, rgb));
-    const char *availability = mqtt->getHAAvailability(channel);
-    const char *manufacturer =
-        getManufacturer(RegisterDevice::getManufacturerId());
-    const char *brightness = rgb ? "color_brightness" : "brightness";
-    auto writeBase = [&](char *payload, size_t size) {
-      return SUPLA_MQTT_SNPRINTF(payload,
-                                size,
-                                cfg,
-                                availability,
-                                mqtt->getPrefix(),
-                                channel->getChannelNumber(),
-                                mqtt->getHostname(),
-                                manufacturer,
-                                RegisterDevice::getName(),
-                                RegisterDevice::getSoftVer(),
-                                rgb ? "RGB Lighting" : (cct ? "CCT" : "Dimmer"),
-                                objectId,
-                                onTopic(channel, rgb),
-                                actionTopic(channel, rgb),
-                                brightness,
-                                brightness);
-    };
-    auto writeCct = [&](char *payload, size_t size) {
-      return SUPLA_MQTT_SNPRINTF(payload,
-                                size,
-                                cctCfg,
-                                minKelvin,
-                                maxKelvin,
-                                minKelvin,
-                                maxKelvin - minKelvin,
-                                minKelvin,
-                                maxKelvin - minKelvin);
-    };
+          const char *brightness =
+              rgb ? SUPLA_DISCOVERY_FLASH("color_brightness")
+                  : SUPLA_DISCOVERY_FLASH("brightness");
+          json.literal(SUPLA_DISCOVERY_FLASH(",\"bri_cmd_t\":\"~/set/"));
+          json.literal(brightness);
+          json.literal(SUPLA_DISCOVERY_FLASH(
+              "\",\"bri_scl\":100,\"bri_stat_t\":\"~/state/"));
+          json.literal(brightness);
+          json.character('"');
 
-    const int baseSize = writeBase(nullptr, 0);
-    const int suffixSize = rgb ? static_cast<int>(sizeof(rgbCfg) - 1)
-                               : (cct ? writeCct(nullptr, 0) : 1);
-    if (baseSize < 0 || suffixSize < 0) {
-      return;
-    }
-    const size_t size = baseSize + suffixSize + 1U;
-    auto payload = new (std::nothrow) char[size];
-    if (payload == nullptr) {
-      return;
-    }
-    if (writeBase(payload, baseSize + 1U) == baseSize) {
-      char *suffix = payload + baseSize;
-      if (rgb) {
-        SUPLA_MQTT_SNPRINTF(suffix, suffixSize + 1U, rgbCfg);
-      } else if (cct) {
-        writeCct(suffix, suffixSize + 1U);
-      } else {
-        suffix[0] = '}';
-        suffix[1] = '\0';
-      }
-      auto topic = mqtt->getHADiscoveryTopic("light", objectId);
-      mqtt->publish(topic.c_str(), payload, -1, 1, true);
-    }
-    delete[] payload;
+          if (rgb) {
+            json.literal(SUPLA_DISCOVERY_FLASH(
+                ",\"rgb_stat_t\":\"~/state/color\","
+                "\"rgb_cmd_t\":\"~/set/color\""));
+          }
+          if (cct) {
+            json.literal(SUPLA_DISCOVERY_FLASH(
+                ",\"color_temp_kelvin\":true,\"min_kelvin\":"));
+            json.number(minKelvin);
+            json.literal(SUPLA_DISCOVERY_FLASH(",\"max_kelvin\":"));
+            json.number(maxKelvin);
+            json.literal(SUPLA_DISCOVERY_FLASH(
+                ",\"color_temp_state_topic\":\"~/state/white_temperature\","
+                "\"color_temp_command_topic\":\"~/set/white_temperature\","
+                "\"color_temp_value_template\":\"{{ ("));
+            json.number(minKelvin);
+            json.literal(SUPLA_DISCOVERY_FLASH(" + (value | int) * "));
+            json.number(maxKelvin - minKelvin);
+            json.literal(SUPLA_DISCOVERY_FLASH(
+                " / 100) | round(0) | int if value != '' else '' }}\","
+                "\"color_temp_command_template\":\""
+                "{{ [0, [100, (((value | int) - "));
+            json.number(minKelvin);
+            json.literal(SUPLA_DISCOVERY_FLASH(") * 100 / "));
+            json.number(maxKelvin - minKelvin);
+            json.literal(SUPLA_DISCOVERY_FLASH(
+                ") | round(0) | int] | min] | max }}\""));
+          }
+        });
   }
 };
 

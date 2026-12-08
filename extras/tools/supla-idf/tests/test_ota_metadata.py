@@ -1,0 +1,83 @@
+import json
+import os
+import shutil
+
+import pytest
+
+from supla_tools.manifest import OtaIdentity
+from supla_tools.ota_metadata import verify_ota_version
+from supla_tools.versioning import VersionError
+
+
+@pytest.fixture
+def ota_build(tmp_path):
+    compiler = shutil.which(os.environ.get("CXX", "g++"))
+    if compiler is None:
+        pytest.skip("requires a C++ compiler")
+    project = tmp_path / "source"
+    project.mkdir()
+    build = tmp_path / "build"
+    build.mkdir()
+    source = project / "main.cpp"
+    (build / "compile_commands.json").write_text(json.dumps([{
+        "directory": str(build),
+        "file": str(source),
+        "arguments": [
+            compiler, "-std=c++17", "-DENABLE_OTA=1", "-Werror",
+            "-c", "../source/main.cpp", "-o", "main.o",
+            "-MMD", "-MF", "main.d",
+        ],
+    }]))
+
+    def verify(product_setup: str) -> None:
+        source.write_text(
+            "struct Device {\n"
+            "  void setProductId(short); void setManufacturerId(short);\n"
+            "  void setName(const char*); void setSwVersion(const char*);\n"
+            "} SuplaDevice;\n"
+            "enum class Product : short { Mew = 9610 };\n"
+            "void init() {\n"
+            "  SuplaDevice.setSwVersion(\"26.12\");\n"
+            "  SuplaDevice.setName(\"ZAMEL MEW-02 MODBUS\");\n"
+            "  constexpr short manufacturer = 23;\n"
+            "  SuplaDevice.setManufacturerId(manufacturer);\n"
+            "}\n"
+            + product_setup,
+        )
+        verify_ota_version(
+            build, project, "26.12", os.environ,
+            identity=OtaIdentity(23, 9610, "ZAMEL MEW-02 MODBUS"),
+        )
+        assert sorted(path.name for path in build.iterdir()) == ["compile_commands.json"]
+
+    return verify
+
+
+def test_ota_identity_resolves_constant_expressions_in_their_original_scope(ota_build):
+    ota_build(
+        'const char *unused = R"tag(SuplaDevice.setProductId(9))tag";\n'
+        "void product() {\n"
+        "#if ENABLE_OTA\n"
+        "  constexpr short productId = static_cast<short>(Product::Mew);\n"
+        "  SuplaDevice.setProductId((productId + (L')' == ')') - 1));\n"
+        "#else\n"
+        "  SuplaDevice.setProductId(9);\n"
+        "#endif\n"
+        "}\n"
+    )
+
+
+@pytest.mark.parametrize(("product_setup", "error"), [
+    ("void product() { SuplaDevice.setProductId(static_cast<short>(Product::Mew) + 1); }",
+     "OTA identity differs from manifest"),
+    ("void product(short id) { SuplaDevice.setProductId(id); }",
+     "cannot confirm OTA identity.*setProductId"),
+    ("template <typename T> void product(T id) { SuplaDevice.setProductId(id); }",
+     "cannot confirm OTA identity.*setProductId"),
+    ("void product() { SuplaDevice.setProductId(9610); SuplaDevice.setProductId(9); }",
+     "OTA identity mismatch for product_id"),
+    ("", "no explicit value"),
+])
+def test_ota_identity_rejects_unconfirmed_product(ota_build, product_setup, error):
+    with pytest.raises(VersionError, match=error):
+        ota_build(product_setup)

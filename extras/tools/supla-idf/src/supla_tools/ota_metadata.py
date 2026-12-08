@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import shlex
+from tempfile import TemporaryDirectory
 from typing import Mapping
 
 from .command import CommandRunner
@@ -15,9 +16,19 @@ from .versioning import VersionError
 _NORMAL_VERSION = re.compile(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?")
 _VERSION_CALL = re.compile(r"(?:\.|->)\s*setSwVersion\s*\(")
 _VERSION_STRINGS = re.compile(r'(?:\s*"[0-9.]*")+\s*\)')
+_CPP_LITERAL = (
+    r'R"(?P<delimiter>[^\s()\\]{0,16})\(.*?\)(?P=delimiter)"'
+    r'|"(?:[^"\\\n]|\\.)*"'
+    r"|(?<![\w'])(?:u8|[uUL])?'(?:[^'\\\n]|\\.)+'"
+)
 _IDENTITY_CALL = re.compile(
-    r'"(?:[^"\\\n]|\\.)*"|'
-    r"\bSuplaDevice\s*\.\s*(setManufacturerId|setProductId|setName)\s*\("
+    _CPP_LITERAL + r"|\bSuplaDevice\s*\.\s*(?P<method>"
+    r"setManufacturerId|setProductId|setName)\s*\(",
+    re.DOTALL,
+)
+_ARGUMENT_TOKEN = re.compile(_CPP_LITERAL + r"|(?P<paren>[()])", re.DOTALL)
+_COMPILER_PROOF = re.compile(
+    r"warning:[^\n]*SUPLA OTA checked ([0-9]+);[^\n]*\[-Wdeprecated-declarations\]"
 )
 _IDENTITY_NUMBER = re.compile(r"\s*(0[xX][0-9a-fA-F]+|0|[1-9][0-9]*)[uUlL]*\s*\)")
 _NAME_STRING = r'"(?:[^"\\\n]|\\["\\])*"'
@@ -28,7 +39,7 @@ def is_normal_ota_version(version: str) -> bool:
     return _NORMAL_VERSION.fullmatch(version) is not None
 
 
-def _preprocessor_command(command: list[str]) -> list[str]:
+def _without_compile_outputs(command: list[str]) -> list[str]:
     args = iter(command)
     result = []
     for arg in args:
@@ -36,7 +47,76 @@ def _preprocessor_command(command: list[str]) -> list[str]:
             next(args)
         elif arg not in {"-c", "-MD", "-MMD", "-MP"}:
             result.append(arg)
-    return [*result, "-E", "-P"]
+    return result
+
+
+def _argument_end(text: str, start: int) -> int:
+    depth = 1
+    for token in _ARGUMENT_TOKEN.finditer(text, start):
+        if token["paren"] == "(":
+            depth += 1
+        elif token["paren"] == ")":
+            depth -= 1
+            if depth == 0:
+                return token.start()
+    raise VersionError("cannot find the end of the OTA identity argument")
+
+
+def _verify_cpp_identity(
+    text: str, checks: list[tuple[int, int, str, int]],
+    command: list[str], directory: Path, source: Path, project: Path,
+    build_dir: Path, environment: Mapping[str, str],
+) -> None:
+    # Instantiate a check at each original call, including calls inside local scopes.
+    # The setter accepts int16_t (short on ESP-IDF targets).
+    parts = []
+    cursor = 0
+    rewritten = []
+    for number, (start, end, _, expected) in enumerate(checks):
+        helper = f"SuplaOtaIdentityCheck{number}"
+        # A dependent expression in an unused template may never be checked.
+        # Require a compiler diagnostic proving that each probe was resolved.
+        parts.append(
+            f"template <short Actual> struct {helper} {{\n"
+            f'  static_assert(Actual == {expected}, "OTA identity differs from manifest");\n'
+            f'  __attribute__((deprecated("SUPLA OTA checked {number};")))\n'
+            "  static constexpr short value = Actual;\n"
+            "};\n"
+        )
+        rewritten.extend((
+            text[cursor:start], f"::{helper}<static_cast<short>((",
+            text[start:end], "))>::value",
+        ))
+        cursor = end
+    rewritten.append(text[cursor:])
+    command = [arg for arg in command if arg != "-w"]
+    inputs = [
+        i for i, arg in enumerate(command)
+        if not arg.startswith("-") and (directory / arg).resolve() == source
+    ]
+    label = source.relative_to(project)
+    if len(inputs) != 1:
+        raise VersionError(f"{label}: cannot identify the compiler input for OTA identity")
+    index = inputs[0]
+    with TemporaryDirectory(prefix="ota-check-", dir=build_dir) as work_dir:
+        probe = Path(work_dir) / "identity.ii"
+        probe.write_text("".join(parts + rewritten), encoding="utf-8")
+        verify_command = [
+            *command[:index], "-x", "c++-cpp-output", str(probe),
+            *command[index + 1:], "-fsyntax-only",
+            "-Wdeprecated-declarations", "-Wno-error=deprecated-declarations",
+            "-fdiagnostics-show-option", "-fdiagnostics-color=never",
+        ]
+        result = CommandRunner().run(
+            verify_command, cwd=directory, env={**environment, "LC_ALL": "C"},
+        )
+    confirmed = {int(number) for number in _COMPILER_PROOF.findall(result.stderr)}
+    if result.returncode or confirmed != set(range(len(checks))):
+        fields = ", ".join(sorted({method for _, _, method, _ in checks}))
+        raise VersionError(
+            f"{label}: cannot confirm OTA identity from {fields}; "
+            f"expected constant arguments matching the manifest\n{result.stderr.strip()[:4000]}"
+        )
 
 
 def verify_ota_version(
@@ -59,8 +139,10 @@ def verify_ota_version(
                 continue
             if source.suffix not in {".c", ".cc", ".cpp", ".cxx", ".C"}:
                 continue
-            command = item.get("arguments") or shlex.split(item["command"])
-            result = CommandRunner().run(_preprocessor_command(command), cwd=directory, env=environment)
+            command = _without_compile_outputs(
+                item.get("arguments") or shlex.split(item["command"])
+            )
+            result = CommandRunner().run([*command, "-E", "-P"], cwd=directory, env=environment)
             if result.returncode:
                 raise VersionError(f"unable to preprocess {source.relative_to(project)} for OTA version validation")
             for match in _VERSION_CALL.finditer(result.stdout):
@@ -71,22 +153,40 @@ def verify_ota_version(
                     )
                 versions.add("".join(re.findall(r'"([^"]*)"', strings.group())))
             if identity is not None:
+                checks = []
                 for match in _IDENTITY_CALL.finditer(result.stdout):
-                    method = match[1]
+                    method = match["method"]
                     if method is None:
                         continue
                     pattern = _NAME_STRINGS if method == "setName" else _IDENTITY_NUMBER
                     argument = pattern.match(result.stdout, match.end())
                     if argument is None:
-                        raise VersionError(
-                            f"{source.relative_to(project)}: cannot confirm OTA identity from {method}; "
-                            "expected a literal argument"
+                        if method == "setName" or source.suffix == ".c":
+                            raise VersionError(
+                                f"{source.relative_to(project)}: cannot confirm OTA identity from {method}; "
+                                "expected a literal argument"
+                            )
+                        expected = (
+                            identity.product_id if method == "setProductId"
+                            else identity.manufacturer_id
                         )
+                        end = _argument_end(result.stdout, match.end())
+                        if checks and match.start() < checks[-1][1]:
+                            raise VersionError("nested OTA identity calls cannot be validated")
+                        checks.append((match.end(), end, method, expected))
+                        continue
                     if method == "setName":
                         value = "".join(json.loads(part) for part in re.findall(_NAME_STRING, argument[0]))
                     else:
                         value = int(argument[1], 0)
                     identity_values[method].add(value)
+                if checks:
+                    _verify_cpp_identity(
+                        result.stdout, checks, command, directory,
+                        source, project, build_dir, environment,
+                    )
+                    for _, _, method, expected in checks:
+                        identity_values[method].add(expected)
     except VersionError:
         raise
     except (OSError, ValueError, TypeError, KeyError, StopIteration) as error:

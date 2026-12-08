@@ -16,6 +16,10 @@ from .versioning import VersionError
 _NORMAL_VERSION = re.compile(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?")
 _VERSION_CALL = re.compile(r"(?:\.|->)\s*setSwVersion\s*\(")
 _VERSION_STRINGS = re.compile(r'(?:\s*"[0-9.]*")+\s*\)')
+_CPP_LINE_MARKER = re.compile(
+    r'^#[ \t]+[0-9]+[ \t]+"(?:[^"\\\n]|\\.)*"(?:[ \t]+[0-9]+)*[ \t]*$',
+    re.MULTILINE,
+)
 _CPP_LITERAL = (
     r'R"(?P<delimiter>[^\s()\\]{0,16})\(.*?\)(?P=delimiter)"'
     r'|"(?:[^"\\\n]|\\.)*"'
@@ -142,11 +146,14 @@ def verify_ota_version(
             command = _without_compile_outputs(
                 item.get("arguments") or shlex.split(item["command"])
             )
-            result = CommandRunner().run([*command, "-E", "-P"], cwd=directory, env=environment)
+            result = CommandRunner().run([*command, "-E"], cwd=directory, env=environment)
             if result.returncode:
                 raise VersionError(f"unable to preprocess {source.relative_to(project)} for OTA version validation")
-            for match in _VERSION_CALL.finditer(result.stdout):
-                strings = _VERSION_STRINGS.match(result.stdout, match.end())
+            # Keep GCC's system header flags for the compiler probe. Treat the
+            # markers as whitespace while scanning, without shifting offsets.
+            scan = _CPP_LINE_MARKER.sub(lambda marker: " " * len(marker[0]), result.stdout)
+            for match in _VERSION_CALL.finditer(scan):
+                strings = _VERSION_STRINGS.match(scan, match.end())
                 if strings is None:
                     raise VersionError(
                         f"{source.relative_to(project)} does not set a normal, literal OTA version"
@@ -154,12 +161,12 @@ def verify_ota_version(
                 versions.add("".join(re.findall(r'"([^"]*)"', strings.group())))
             if identity is not None:
                 checks = []
-                for match in _IDENTITY_CALL.finditer(result.stdout):
+                for match in _IDENTITY_CALL.finditer(scan):
                     method = match["method"]
                     if method is None:
                         continue
                     pattern = _NAME_STRINGS if method == "setName" else _IDENTITY_NUMBER
-                    argument = pattern.match(result.stdout, match.end())
+                    argument = pattern.match(scan, match.end())
                     if argument is None:
                         if method == "setName" or source.suffix == ".c":
                             raise VersionError(
@@ -170,7 +177,7 @@ def verify_ota_version(
                             identity.product_id if method == "setProductId"
                             else identity.manufacturer_id
                         )
-                        end = _argument_end(result.stdout, match.end())
+                        end = _argument_end(scan, match.end())
                         if checks and match.start() < checks[-1][1]:
                             raise VersionError("nested OTA identity calls cannot be validated")
                         checks.append((match.end(), end, method, expected))

@@ -19,11 +19,17 @@ def ota_build(tmp_path):
     build = tmp_path / "build"
     build.mkdir()
     source = project / "main.cpp"
+    system_headers = tmp_path / "system"
+    system_headers.mkdir()
+    (system_headers / "product.h").write_text(
+        "inline constexpr short systemProductId(int unused) { return 9610; }\n"
+    )
     (build / "compile_commands.json").write_text(json.dumps([{
         "directory": str(build),
         "file": str(source),
         "arguments": [
             compiler, "-std=c++17", "-DENABLE_OTA=1", "-Werror",
+            "-Wunused-parameter", "-isystem", str(system_headers),
             "-c", "../source/main.cpp", "-o", "main.o",
             "-MMD", "-MF", "main.d",
         ],
@@ -63,6 +69,17 @@ def test_ota_identity_resolves_constant_expressions_in_their_original_scope(ota_
         "#else\n"
         "  SuplaDevice.setProductId(9);\n"
         "#endif\n"
+        "}\n"
+    )
+
+
+def test_ota_identity_preserves_system_header_warning_suppression(ota_build):
+    ota_build(
+        "#include <product.h>\n"
+        "void product() {\n"
+        "  SuplaDevice.setProductId(\n"
+        '#line 100 "board-product.cpp"\n'
+        "      systemProductId(0));\n"
         "}\n"
     )
 

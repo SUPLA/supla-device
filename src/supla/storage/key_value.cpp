@@ -142,12 +142,9 @@ bool KeyValue::initFromMemory(uint8_t* input, size_t inputSize) {
         uint16_t size;
         memcpy(&size, input, sizeof(size));
         input += 2;  // size
-        if (input + size - 1 < endPtr) {
-          char* buffer = new char[size];
-          memcpy(buffer, input, size);
-          element->setString(buffer);
-          delete[] buffer;
-        } else {
+        if (size == 0 || size > static_cast<size_t>(endPtr - input) ||
+            input[size - 1] != '\0' ||
+            !element->setString(reinterpret_cast<const char*>(input))) {
           return parseError(element);
         }
         input += size;

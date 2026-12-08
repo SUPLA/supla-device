@@ -1,18 +1,19 @@
 // SPDX-FileCopyrightText: AC SOFTWARE SP. Z O.O.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include <gmock/gmock.h>
 #include <config_key_collector.h>
 #include <config_mock.h>
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
-#include <supla/storage/key_value.h>
-#include <supla/storage/canonical_config.h>
-#include <supla-common/proto.h>
 #include <stdio.h>
+#include <supla-common/proto.h>
+#include <supla/storage/canonical_config.h>
+#include <supla/storage/key_value.h>
+
 #include <array>
+#include <cstring>
 #include <string>
 #include <vector>
-#include <cstring>
 
 #include "supla/storage/config.h"
 
@@ -22,7 +23,7 @@ class KeyValueTest : public Supla::KeyValue {
     return true;
   };
   void removeAll() override {};
-  int getBlobSizeForTest(const char* key) {
+  int getBlobSizeForTest(const char *key) {
     return getBlobSize(key);
   }
 };
@@ -30,8 +31,13 @@ class KeyValueTest : public Supla::KeyValue {
 namespace {
 class CheckedRemovalConfig : public Supla::KeyValue {
  public:
-  bool init() override { return true; }
-  bool commit() override { ++commits; return true; }
+  bool init() override {
+    return true;
+  }
+  bool commit() override {
+    ++commits;
+    return true;
+  }
   void removeAll() override {
     ++removals;
     if (!failErase) removeAllMemory();
@@ -413,7 +419,7 @@ TEST(KeyValueTests, integrationTest) {
   EXPECT_EQ(dataWritten,
             15 + 1 + 2 + 13 +     // wifissid
                 15 + 1 + 2 + 7 +  // passwdf
-                15 + 1 + 2 + 4);    // suplaport
+                15 + 1 + 2 + 4);  // suplaport
 
   KeyValueTest kvStorageRestored;
   EXPECT_TRUE(kvStorageRestored.initFromMemory(buffer, dataWritten));
@@ -450,8 +456,7 @@ TEST(KeyValueTests, initFromMemoryRollsBackAfterPartialParseAndCanBeRetried) {
   ASSERT_EQ(validSize, firstRecordSize + SUPLA_STORAGE_KEY_SIZE + 1 + 2 + 4);
 
   std::array<uint8_t, 128> malformedBuffer = {};
-  const size_t malformedSize =
-      firstRecordSize + secondRecordHeaderAndOneByte;
+  const size_t malformedSize = firstRecordSize + secondRecordHeaderAndOneByte;
   std::memcpy(malformedBuffer.data(), validBuffer.data(), malformedSize);
 
   KeyValueTest storage;
@@ -467,6 +472,46 @@ TEST(KeyValueTests, initFromMemoryRollsBackAfterPartialParseAndCanBeRetried) {
   EXPECT_EQ(resultU8, 11);
   EXPECT_TRUE(storage.getUInt32("rollback_second", &resultU32));
   EXPECT_EQ(resultU32, 22);
+}
+
+TEST(KeyValueTests, initFromMemoryRejectsUnterminatedAndZeroLengthStrings) {
+  constexpr size_t firstRecordSize = SUPLA_STORAGE_KEY_SIZE + 1 + 2 + 1;
+  constexpr size_t stringSizeOffset =
+      firstRecordSize + SUPLA_STORAGE_KEY_SIZE + 1;
+
+  KeyValueTest source;
+  ASSERT_TRUE(source.setString("empty", ""));
+  ASSERT_TRUE(source.setUInt8("first", 7));
+
+  std::array<uint8_t, 128> validBuffer = {};
+  const size_t validSize =
+      source.serializeToMemory(validBuffer.data(), validBuffer.size());
+  ASSERT_EQ(validSize, firstRecordSize + SUPLA_STORAGE_KEY_SIZE + 1 + 2 + 1);
+
+  KeyValueTest storage;
+  auto malformedBuffer = validBuffer;
+  malformedBuffer[validSize - 1] = 'x';
+  EXPECT_FALSE(storage.initFromMemory(malformedBuffer.data(), validSize));
+  uint8_t firstValue = 0;
+  EXPECT_FALSE(storage.getUInt8("first", &firstValue));
+
+  malformedBuffer = validBuffer;
+  malformedBuffer[stringSizeOffset] = 0;
+  malformedBuffer[stringSizeOffset + 1] = 0;
+  EXPECT_FALSE(storage.initFromMemory(malformedBuffer.data(), validSize));
+  EXPECT_FALSE(storage.getUInt8("first", &firstValue));
+
+  malformedBuffer = validBuffer;
+  malformedBuffer[stringSizeOffset] = 2;
+  EXPECT_FALSE(storage.initFromMemory(malformedBuffer.data(), validSize));
+  EXPECT_FALSE(storage.getUInt8("first", &firstValue));
+
+  ASSERT_TRUE(storage.initFromMemory(validBuffer.data(), validSize));
+  char emptyValue[1] = {};
+  EXPECT_TRUE(storage.getString("empty", emptyValue, sizeof(emptyValue)));
+  EXPECT_STREQ(emptyValue, "");
+  EXPECT_TRUE(storage.getUInt8("first", &firstValue));
+  EXPECT_EQ(firstValue, 7);
 }
 
 TEST(KeyValueTests, blobAndStringAreLimitedByFormatSizeField) {
@@ -677,7 +722,6 @@ TEST(KeyValueTests, variousKVChecks) {
   EXPECT_STREQ(buf, "altpass");
 }
 
-
 TEST(KeyValueTests, addEraseAddTest) {
   KeyValueTest kvStorage;
 
@@ -805,9 +849,12 @@ TEST(KeyValueIterationTests, EmptyStopAndInvalidArgumentsAreDistinct) {
   EXPECT_EQ(found.visits, 1);
   EXPECT_EQ(config.forEachKey(nullptr, found.collect, &found), Result::ERROR);
   EXPECT_EQ(config.forEachKey("", nullptr, &found), Result::ERROR);
-  EXPECT_EQ(config.forEachKey("", [](const char *, Supla::ConfigValueType,
-                                   void *) { return false; }, nullptr),
-            Result::STOPPED);
+  EXPECT_EQ(
+      config.forEachKey(
+          "",
+          [](const char *, Supla::ConfigValueType, void *) { return false; },
+          nullptr),
+      Result::STOPPED);
 }
 
 TEST(KeyValueIterationTests, UnsupportedBackendCannotMasqueradeAsEmptyStorage) {
@@ -825,7 +872,9 @@ struct CommitRecord {
 };
 class CommitConfig : public Supla::KeyValue {
  public:
-  bool init() override { return true; }
+  bool init() override {
+    return true;
+  }
   bool setBlob(const char *key, const char *data, size_t size) override {
     return !failBlob && KeyValue::setBlob(key, data, size);
   }
@@ -867,14 +916,14 @@ class CommitConfig : public Supla::KeyValue {
 TEST(CanonicalConfigTests, LegacyMigrationCommitsAndConfirmsRecord) {
   CommitConfig cfg;
   CommitRecord record;
-  ASSERT_TRUE(Supla::StorageDetail::persistCanonicalConfig(
-      "record", record, 0));
+  ASSERT_TRUE(
+      Supla::StorageDetail::persistCanonicalConfig("record", record, 0));
   EXPECT_EQ(cfg.reads, 2);
   EXPECT_EQ(cfg.commits, 1);
   cfg.reboot();
   CommitRecord restored;
-  ASSERT_TRUE(cfg.getBlob("record", reinterpret_cast<char *>(&restored),
-                          sizeof(restored)));
+  ASSERT_TRUE(cfg.getBlob(
+      "record", reinterpret_cast<char *>(&restored), sizeof(restored)));
   EXPECT_EQ(restored.function, record.function);
   EXPECT_EQ(restored.value, record.value);
   EXPECT_EQ(cfg.getChannelFunction(0), record.function);
@@ -887,19 +936,19 @@ TEST(CanonicalConfigTests, FailedWriteOrCommitHasNoRollbackAndRetrySavesAgain) {
     cfg.failFunction = failure == 0;
     cfg.failBlob = failure == 1;
     cfg.failCommit = failure == 2;
-    EXPECT_FALSE(Supla::StorageDetail::persistCanonicalConfig("record", record,
-                                                            0));
+    EXPECT_FALSE(
+        Supla::StorageDetail::persistCanonicalConfig("record", record, 0));
     EXPECT_EQ(cfg.reads, 0);
     cfg.failFunction = cfg.failBlob = cfg.failCommit = false;
     const int commits = cfg.commits;
-    ASSERT_TRUE(Supla::StorageDetail::persistCanonicalConfig("record", record,
-                                                           0));
+    ASSERT_TRUE(
+        Supla::StorageDetail::persistCanonicalConfig("record", record, 0));
     EXPECT_EQ(cfg.commits, commits + 1);
     EXPECT_EQ(cfg.reads, 2);
     cfg.reboot();
     CommitRecord restored;
-    ASSERT_TRUE(cfg.getBlob("record", reinterpret_cast<char *>(&restored),
-                            sizeof(restored)));
+    ASSERT_TRUE(cfg.getBlob(
+        "record", reinterpret_cast<char *>(&restored), sizeof(restored)));
     EXPECT_EQ(restored.value, record.value);
     EXPECT_EQ(cfg.getChannelFunction(0), record.function);
   }
@@ -909,15 +958,15 @@ TEST(CanonicalConfigTests, LaterCommitCanPersistPreviouslyRejectedCandidate) {
   CommitConfig cfg;
   CommitRecord record;
   cfg.failCommit = true;
-  EXPECT_FALSE(Supla::StorageDetail::persistCanonicalConfig(
-      "record", record, 0));
+  EXPECT_FALSE(
+      Supla::StorageDetail::persistCanonicalConfig("record", record, 0));
   cfg.failCommit = false;
   ASSERT_TRUE(cfg.setUInt32("other", 7));
   ASSERT_TRUE(cfg.commit());
   cfg.reboot();
   CommitRecord restored;
-  ASSERT_TRUE(cfg.getBlob("record", reinterpret_cast<char *>(&restored),
-                          sizeof(restored)));
+  ASSERT_TRUE(cfg.getBlob(
+      "record", reinterpret_cast<char *>(&restored), sizeof(restored)));
   EXPECT_EQ(restored.value, record.value);
 }
 

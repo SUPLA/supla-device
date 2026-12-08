@@ -67,30 +67,49 @@ def _argument_end(text: str, start: int) -> int:
 
 
 def _verify_cpp_identity(
-    text: str, checks: list[tuple[int, int, str, int]],
+    text: str, checks: list[tuple[int, int, str, int | str]],
     command: list[str], directory: Path, source: Path, project: Path,
     build_dir: Path, environment: Mapping[str, str],
 ) -> None:
     # Instantiate a check at each original call, including calls inside local scopes.
-    # The setter accepts int16_t (short on ESP-IDF targets).
     parts = []
+    if any(isinstance(expected, str) for _, _, _, expected in checks):
+        parts.append(
+            "constexpr bool SuplaOtaNameMatches(const char *actual, const char *expected) {\n"
+            "  return actual && *actual == *expected &&\n"
+            "      (!*expected || SuplaOtaNameMatches(actual + 1, expected + 1));\n"
+            "}\n"
+        )
     cursor = 0
     rewritten = []
     for number, (start, end, _, expected) in enumerate(checks):
         helper = f"SuplaOtaIdentityCheck{number}"
+        if isinstance(expected, str):
+            if "\0" in expected:
+                raise VersionError("manifest OTA product name contains a NUL character")
+            literal = '"' + "".join(f"\\{byte:03o}" for byte in expected.encode("utf-8")) + '"'
+            parameter = "bool Matches"
+            assertion = "Matches"
+            value = f"const char *value = {literal}"
+            prefix = f"::{helper}<::SuplaOtaNameMatches(("
+            suffix = f"), {literal})>::value"
+        else:
+            # The numeric setters accept int16_t (short on ESP-IDF targets).
+            parameter = "short Actual"
+            assertion = f"Actual == {expected}"
+            value = "short value = Actual"
+            prefix = f"::{helper}<static_cast<short>(("
+            suffix = "))>::value"
         # A dependent expression in an unused template may never be checked.
         # Require a compiler diagnostic proving that each probe was resolved.
         parts.append(
-            f"template <short Actual> struct {helper} {{\n"
-            f'  static_assert(Actual == {expected}, "OTA identity differs from manifest");\n'
+            f"template <{parameter}> struct {helper} {{\n"
+            f'  static_assert({assertion}, "OTA identity differs from manifest");\n'
             f'  __attribute__((deprecated("SUPLA OTA checked {number};")))\n'
-            "  static constexpr short value = Actual;\n"
+            f"  static constexpr {value};\n"
             "};\n"
         )
-        rewritten.extend((
-            text[cursor:start], f"::{helper}<static_cast<short>((",
-            text[start:end], "))>::value",
-        ))
+        rewritten.extend((text[cursor:start], prefix, text[start:end], suffix))
         cursor = end
     rewritten.append(text[cursor:])
     command = [arg for arg in command if arg != "-w"]
@@ -168,15 +187,16 @@ def verify_ota_version(
                     pattern = _NAME_STRINGS if method == "setName" else _IDENTITY_NUMBER
                     argument = pattern.match(scan, match.end())
                     if argument is None:
-                        if method == "setName" or source.suffix == ".c":
+                        if source.suffix == ".c":
                             raise VersionError(
                                 f"{source.relative_to(project)}: cannot confirm OTA identity from {method}; "
                                 "expected a literal argument"
                             )
-                        expected = (
-                            identity.product_id if method == "setProductId"
-                            else identity.manufacturer_id
-                        )
+                        expected = {
+                            "setProductId": identity.product_id,
+                            "setManufacturerId": identity.manufacturer_id,
+                            "setName": identity.product_name,
+                        }[method]
                         end = _argument_end(scan, match.end())
                         if checks and match.start() < checks[-1][1]:
                             raise VersionError("nested OTA identity calls cannot be validated")

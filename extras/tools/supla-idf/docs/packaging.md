@@ -110,10 +110,10 @@ to the pinned or selected `SUPLA_SHORT_VERSION`. Supported versions are numeric,
 such as `26.11` or `26.11.1`. For pinned releases the same check also
 compares the arguments of `SuplaDevice.setManufacturerId`,
 `SuplaDevice.setProductId`, and `SuplaDevice.setName` in the active configuration
-with the manifest values. The name must be a string literal after preprocessing.
-For numeric IDs, the build's C++ compiler also verifies constant expressions
-such as `constexpr` variables and enum conversions. Missing, conflicting,
-or unconfirmed values stop the release.
+with the manifest values. The build's C++ compiler can also verify constant
+expressions, including enum conversions for numeric IDs and `constexpr`
+character arrays for the name. Missing, conflicting, or unconfirmed values
+stop the release.
 Pinned packaging requires the matching validation recorded by the build.
 Ordinary packages warn and leave the OTA `version` unset if the firmware
 version cannot be confirmed, including when packaging an older build without

@@ -35,7 +35,11 @@ def ota_build(tmp_path):
         ],
     }]))
 
-    def verify(product_setup: str) -> None:
+    def verify(
+        product_setup: str,
+        name_setup: str = 'SuplaDevice.setName("ZAMEL MEW-02 MODBUS");',
+        expected_name: str = "ZAMEL MEW-02 MODBUS",
+    ) -> None:
         source.write_text(
             "struct Device {\n"
             "  void setProductId(short); void setManufacturerId(short);\n"
@@ -44,7 +48,7 @@ def ota_build(tmp_path):
             "enum class Product : short { Mew = 9610 };\n"
             "void init() {\n"
             "  SuplaDevice.setSwVersion(\"26.12\");\n"
-            "  SuplaDevice.setName(\"ZAMEL MEW-02 MODBUS\");\n"
+            f"  {name_setup}\n"
             "  constexpr short manufacturer = 23;\n"
             "  SuplaDevice.setManufacturerId(manufacturer);\n"
             "}\n"
@@ -52,7 +56,7 @@ def ota_build(tmp_path):
         )
         verify_ota_version(
             build, project, "26.12", os.environ,
-            identity=OtaIdentity(23, 9610, "ZAMEL MEW-02 MODBUS"),
+            identity=OtaIdentity(23, 9610, expected_name),
         )
         assert sorted(path.name for path in build.iterdir()) == ["compile_commands.json"]
 
@@ -82,6 +86,27 @@ def test_ota_identity_preserves_system_header_warning_suppression(ota_build):
         "      systemProductId(0));\n"
         "}\n"
     )
+
+
+def test_ota_identity_confirms_constexpr_product_name(ota_build):
+    ota_build(
+        "void product() { SuplaDevice.setProductId(9610); }",
+        'constexpr const char PRODUCT_NAME[] = "ZAMEL ROW-02m";\n'
+        "  SuplaDevice.setName(PRODUCT_NAME);",
+        "ZAMEL ROW-02m",
+    )
+
+
+@pytest.mark.parametrize("name_setup", [
+    'constexpr char name[] = "ZAMEL ROW-02m extra"; SuplaDevice.setName(name);',
+    'char name[] = "ZAMEL ROW-02m"; SuplaDevice.setName(name);',
+    'constexpr char name[] = "ZAMEL ROW"; SuplaDevice.setName(name);',
+    'SuplaDevice.setName(nullptr);',
+])
+def test_ota_identity_rejects_unconfirmed_product_name(ota_build, name_setup):
+    with pytest.raises(VersionError, match="cannot confirm OTA identity.*setName"):
+        ota_build("void product() { SuplaDevice.setProductId(9610); }",
+                  name_setup, "ZAMEL ROW-02m")
 
 
 @pytest.mark.parametrize(("product_setup", "error"), [

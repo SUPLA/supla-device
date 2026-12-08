@@ -127,35 +127,17 @@ class HvacMqttHandler : public MqttChannelHandler {
     element->fillSuplaChannelNewValue(&newValue);
     THVACValue *hvacValue = reinterpret_cast<THVACValue *>(newValue.value);
 
-    if (strcmp(topic_part, "set/temperature_setpoint_heat") == 0) {
-      int32_t value = floatStringToInt(payload, 2);
-      if (value < INT16_MIN || value > INT16_MAX) {
+    const bool heat = strcmp(topic_part, "set/temperature_setpoint_heat") == 0;
+    const bool cool = strcmp(topic_part, "set/temperature_setpoint_cool") == 0;
+    const bool setpoint = strcmp(topic_part, "set/temperature_setpoint") == 0;
+    if (heat || cool || setpoint) {
+      int32_t value = 0;
+      if (!parseFixedPoint(payload, 2, &value) ||
+          value < INT16_MIN || value > INT16_MAX) {
         return true;
       }
-      hvacValue->SetpointTemperatureHeat = value;
-      hvacValue->Flags |= SUPLA_HVAC_VALUE_FLAG_SETPOINT_TEMP_HEAT_SET;
-      element->handleNewValueFromServer(&newValue);
-      return true;
-    }
-
-    if (strcmp(topic_part, "set/temperature_setpoint_cool") == 0) {
-      int32_t value = floatStringToInt(payload, 2);
-      if (value < INT16_MIN || value > INT16_MAX) {
-        return true;
-      }
-      hvacValue->SetpointTemperatureCool = value;
-      hvacValue->Flags |= SUPLA_HVAC_VALUE_FLAG_SETPOINT_TEMP_COOL_SET;
-      element->handleNewValueFromServer(&newValue);
-      return true;
-    }
-
-    if (strcmp(topic_part, "set/temperature_setpoint") == 0) {
-      int32_t value = floatStringToInt(payload, 2);
-      if (value < INT16_MIN || value > INT16_MAX) {
-        return true;
-      }
-      if (ch->getHvacFlagCoolSubfunction() ==
-          HvacCoolSubfunctionFlag::CoolSubfunction) {
+      if (cool || (setpoint && ch->getHvacFlagCoolSubfunction() ==
+                                   HvacCoolSubfunctionFlag::CoolSubfunction)) {
         hvacValue->SetpointTemperatureCool = value;
         hvacValue->Flags |= SUPLA_HVAC_VALUE_FLAG_SETPOINT_TEMP_COOL_SET;
       } else {
@@ -263,13 +245,13 @@ class HvacMqttHandler : public MqttChannelHandler {
           if (heatCool) {
             json.literal(SUPLA_DISCOVERY_FLASH(
                 ",\"temperature_high_command_topic\":\"~/set/"
-                "temperature_setpoint_cool/\","
+                "temperature_setpoint_cool\","
                 "\"temperature_high_state_topic\":\"~/state/"
-                "temperature_setpoint_cool/\","
+                "temperature_setpoint_cool\","
                 "\"temperature_low_command_topic\":\"~/set/"
-                "temperature_setpoint_heat/\","
+                "temperature_setpoint_heat\","
                 "\"temperature_low_state_topic\":\"~/state/"
-                "temperature_setpoint_heat/\""));
+                "temperature_setpoint_heat\""));
           } else {
             json.literal(SUPLA_DISCOVERY_FLASH(
                 ",\"temperature_command_topic\":\"~/set/"

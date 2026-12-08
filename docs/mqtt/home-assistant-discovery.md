@@ -1321,10 +1321,10 @@ Example 2:
   "payload_on": "turn_on",
   "temperature_unit": "C",
   "temp_step": "0.1",
-  "temperature_high_command_topic": "~/set/temperature_setpoint_cool/",
-  "temperature_high_state_topic": "~/state/temperature_setpoint_cool/",
-  "temperature_low_command_topic": "~/set/temperature_setpoint_heat/",
-  "temperature_low_state_topic": "~/state/temperature_setpoint_heat/"
+  "temperature_high_command_topic": "~/set/temperature_setpoint_cool",
+  "temperature_high_state_topic": "~/state/temperature_setpoint_cool",
+  "temperature_low_command_topic": "~/set/temperature_setpoint_heat",
+  "temperature_low_state_topic": "~/state/temperature_setpoint_heat"
 }
 ```
 

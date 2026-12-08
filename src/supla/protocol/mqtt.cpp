@@ -8,6 +8,7 @@
 #include <SuplaDevice.h>
 #include <ctype.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <supla/auto_lock.h>
@@ -45,20 +46,11 @@ void RegisterElectricityMeterMqttIfLinked() __attribute__((weak));
 using Supla::Protocol::Mqtt;
 
 bool Mqtt::parsePercentage(const char *payload, int *percentage) {
-  if (payload == nullptr || percentage == nullptr || payload[0] == 0) {
+  uint32_t value = 0;
+  if (percentage == nullptr || !parseUInt32(payload, &value) || value > 100) {
     return false;
   }
-  int result = 0;
-  for (const char *current = payload; *current != 0; current++) {
-    if (*current < '0' || *current > '9') {
-      return false;
-    }
-    result = result * 10 + (*current - '0');
-    if (result > 100) {
-      return false;
-    }
-  }
-  *percentage = result;
+  *percentage = static_cast<int>(value);
   return true;
 }
 
@@ -689,22 +681,16 @@ bool Supla::Protocol::Mqtt::processData(const char *topic,
     return false;
   }
 
-  char topicCopy[MAX_TOPIC_LEN] = {};
-  memcpy(topicCopy, topic, topicLen);
-  topicCopy[topicLen] = '\0';
-
-  char *savePtr;
-  char *part =
-      strtok_r(topicCopy + prefixLen + channelsStringLen, "/", &savePtr);
-  int channel = -1;
-  if (part == nullptr) {
+  const char *channelStart = topic + prefixLen + channelsStringLen;
+  const char *separator = strchr(channelStart, '/');
+  uint32_t channelNumber = 0;
+  if (separator == nullptr || separator[1] == '\0' ||
+      !parseUInt32(channelStart, &channelNumber, separator - channelStart) ||
+      channelNumber > INT_MAX) {
     return false;
   }
-  channel = stringToInt(part);
-  part = strtok_r(nullptr, "", &savePtr);
-  if (part == nullptr) {
-    return false;
-  }
+  const int channel = static_cast<int>(channelNumber);
+  const char *part = separator + 1;
 
   Supla::Element *element = nullptr;
   auto ch = getChannel(channel, &element);

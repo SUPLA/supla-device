@@ -38,27 +38,6 @@ bool isTiltFunction(uint32_t function) {
          function == SUPLA_CHANNELFNC_VERTICAL_BLIND;
 }
 
-bool isPayloadOn(const char *payload) {
-  if (payload == nullptr) {
-    return false;
-  }
-
-  // compare 2 bytes, i.e. it has to match "1\0"
-  if (strncmpInsensitive(payload, "1", 2) == 0) {
-    return true;
-  }
-
-  if (strncmpInsensitive(payload, "yes", 4) == 0) {
-    return true;
-  }
-
-  if (strncmpInsensitive(payload, "true", 5) == 0) {
-    return true;
-  }
-
-  return false;
-}
-
 }  // namespace
 
 class RelayMqttHandler : public MqttChannelHandler {
@@ -348,7 +327,10 @@ void Mqtt::processRelayRequest(const char *part,
   element->fillSuplaChannelNewValue(&newValue);
 
   if (strcmp(part, "set/on") == 0) {
-    if (isPayloadOn(payload)) {
+    if (payload != nullptr &&
+        (strcmp(payload, "1") == 0 ||
+         strncmpInsensitive(payload, "yes", sizeof("yes")) == 0 ||
+         strncmpInsensitive(payload, "true", sizeof("true")) == 0)) {
       newValue.value[0] = 1;
     } else {
       newValue.value[0] = 0;
@@ -384,10 +366,11 @@ void Mqtt::processRollerShutterRequest(const char *part,
   newValue.value[1] = -1;  // tilt setting (-1 ignores it)
 
   if (strcmp(part, "set/closing_percentage") == 0) {
-    int closingPercentage = stringToInt(payload);
-    if (closingPercentage >= 0 && closingPercentage <= 100) {
-      newValue.value[0] = closingPercentage + 10;
+    int closingPercentage = 0;
+    if (!parsePercentage(payload, &closingPercentage)) {
+      return;
     }
+    newValue.value[0] = closingPercentage + 10;
     element->handleNewValueFromServer(&newValue);
   } else if (strcmp(part, "set/tilt") == 0) {
     int tilt = 0;

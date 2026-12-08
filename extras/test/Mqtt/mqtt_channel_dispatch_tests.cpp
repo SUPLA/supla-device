@@ -3141,10 +3141,10 @@ TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversHvacHeatCoolVariant) {
       {"payload_on", "turn_on"},
       {"temperature_unit", "C"},
       {"temp_step", "0.1"},
-      {"temperature_high_command_topic", "~/set/temperature_setpoint_cool/"},
-      {"temperature_high_state_topic", "~/state/temperature_setpoint_cool/"},
-      {"temperature_low_command_topic", "~/set/temperature_setpoint_heat/"},
-      {"temperature_low_state_topic", "~/state/temperature_setpoint_heat/"},
+      {"temperature_high_command_topic", "~/set/temperature_setpoint_cool"},
+      {"temperature_high_state_topic", "~/state/temperature_setpoint_cool"},
+      {"temperature_low_command_topic", "~/set/temperature_setpoint_heat"},
+      {"temperature_low_state_topic", "~/state/temperature_setpoint_heat"},
   };
   EXPECT_CALL(mqtt,
               publishTest(StrEq(expectedDiscoveryTopic(
@@ -3694,15 +3694,18 @@ TEST_F(MqttChannelDispatchTests, processDataCoversControlTypes) {
 
   mqtt.test_setChannelsCount(255);
 
-  EXPECT_CALL(roller, handleNewValueFromServer(_))
-      .WillOnce([](TSD_SuplaChannelNewValue *value) {
-        EXPECT_EQ(20, value->value[0]);
-        return 0;
-      });
-  EXPECT_TRUE(mqtt.processData((expectedChannelTopic(roller.getChannelNumber(),
-                                                     "set/closing_percentage"))
-                                   .c_str(),
-                               "10"));
+  const auto closingTopic =
+      expectedChannelTopic(roller.getChannelNumber(), "set/closing_percentage");
+  const std::pair<const char *, int> positions[] = {
+      {"0", 10}, {"10", 20}, {"100", 110}};
+  for (const auto &[payload, expected] : positions) {
+    EXPECT_CALL(roller, handleNewValueFromServer(_))
+        .WillOnce([expected](TSD_SuplaChannelNewValue *value) {
+          EXPECT_EQ(expected, value->value[0]);
+          return 0;
+        });
+    EXPECT_TRUE(mqtt.processData(closingTopic.c_str(), payload));
+  }
 
   EXPECT_CALL(roller, handleNewValueFromServer(_))
       .WillOnce([](TSD_SuplaChannelNewValue *value) {
@@ -3732,6 +3735,10 @@ TEST_F(MqttChannelDispatchTests, processDataCoversControlTypes) {
       "100"));
 
   EXPECT_CALL(roller, handleNewValueFromServer(_)).Times(0);
+  for (const char *payload : {"", "2X3", "101", "-1", "2147483648"}) {
+    SCOPED_TRACE(payload);
+    EXPECT_TRUE(mqtt.processData(closingTopic.c_str(), payload));
+  }
   EXPECT_TRUE(mqtt.processData(
       (expectedChannelTopic(roller.getChannelNumber(), "set/tilt")).c_str(),
       "malformed"));
@@ -3770,6 +3777,14 @@ TEST_F(MqttChannelDispatchTests, processDataCoversControlTypes) {
       (expectedChannelTopic(rgb.getChannelNumber(), "set/color_brightness"))
           .c_str(),
       "44"));
+
+  EXPECT_CALL(rgb, handleNewValueFromServer(_)).Times(0);
+  const auto colorTopic =
+      expectedChannelTopic(rgb.getChannelNumber(), "set/color");
+  for (const char *payload : {",2,3", "1,,3", "1,2,", "4294967296,2,3"}) {
+    SCOPED_TRACE(payload);
+    EXPECT_FALSE(mqtt.processData(colorTopic.c_str(), payload));
+  }
 
   EXPECT_CALL(dimmerAndRgb, handleNewValueFromServer(_))
       .WillOnce([](TSD_SuplaChannelNewValue *value) {
@@ -3845,7 +3860,7 @@ TEST_F(MqttChannelDispatchTests, processDataCoversControlTypes) {
       mqtt.processData((expectedChannelTopic(hvac.getChannelNumber(),
                                              "set/temperature_setpoint_heat"))
                            .c_str(),
-                       "18.5"));
+                       "18,509"));
 
   EXPECT_CALL(hvac, handleNewValueFromServer(_))
       .WillOnce([](TSD_SuplaChannelNewValue *value) {
@@ -3860,6 +3875,20 @@ TEST_F(MqttChannelDispatchTests, processDataCoversControlTypes) {
                                              "set/temperature_setpoint_cool"))
                            .c_str(),
                        "22.5"));
+
+  EXPECT_CALL(hvac, handleNewValueFromServer(_)).Times(0);
+  for (const char *suffix : {"set/temperature_setpoint",
+                             "set/temperature_setpoint_heat",
+                             "set/temperature_setpoint_cool"}) {
+    SCOPED_TRACE(suffix);
+    const auto topic = expectedChannelTopic(hvac.getChannelNumber(), suffix);
+    for (const char *payload :
+         {"", "abc", "2X3", "+", ".", "20.12X", "20.1.2",
+          "327.68", "-327.69", "99999999999999"}) {
+      SCOPED_TRACE(payload);
+      EXPECT_TRUE(mqtt.processData(topic.c_str(), payload));
+    }
+  }
 }
 
 TEST_F(MqttChannelDispatchTests, processDataDispatchesDimmerActionsOnce) {

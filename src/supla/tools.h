@@ -38,13 +38,18 @@ bool hexByteToInt(const char *str, uint8_t *result);
 // Returns false when input contains invalid hex characters.
 bool hexStringToArray(const char *input, char *output, int outputLength);
 
-// Converts decimal string value to unsigned integer
-uint32_t stringToUInt(const char *str, int len = -1);
+// Strict decimal parsers. On failure, leave the output unchanged.
+// Length -1 means a null-terminated string.
+bool parseUInt32(const char *str, uint32_t *value, int len = -1);
+bool parseInt32(const char *str, int32_t *value, int len = -1);
+// Accepts '.' or ',' and truncates excess fractional digits.
+bool parseFixedPoint(const char *str, int precision, int32_t *value);
 
-// Converts decimal string value to signed integer
+// Legacy decimal conversions return zero on error.
+uint32_t stringToUInt(const char *str, int len = -1);
 int32_t stringToInt(const char *str, int len = -1);
 
-// Convers float value from string to integer with given precision
+// Legacy, permissive conversion to fixed point.
 int32_t floatStringToInt(const char *str, int precision);
 
 // Converts "230,12,43" string to RGB values. Returns false on error

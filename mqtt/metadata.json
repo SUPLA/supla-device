@@ -169,6 +169,13 @@
       "availability": "Cover functions and impulse relay functions.",
       "optional": false
     },
+    "homeassistant/button/supla/000000000000_{channel}_{sub_id}/config": {
+      "title": "Impulse relay button discovery",
+      "payload_type": "json",
+      "description": "Adds an SBS or Open button alongside the cover. Pressing the button publishes OPEN_CLOSE without retaining the command.",
+      "availability": "Impulse relays for gates, garage doors, wickets and door locks.",
+      "optional": false
+    },
     "homeassistant/switch/supla/000000000000_{channel}_{sub_id}/config": {
       "title": "Switch discovery configuration",
       "payload_type": "json",
@@ -284,17 +291,20 @@
           "allowed_values": [
             "turn_on",
             "turn_off",
-            "toggle"
+            "toggle",
+            "open_close"
           ],
-          "description": "Switches the relay on, off, or toggles its current state. Matching is case-insensitive.",
-          "availability": "Power-switch relay channels.",
+          "description": "Switches the relay on, off, or toggles its current state. On an impulse relay, OPEN_CLOSE triggers a pulse using the configured duration. Matching is case-insensitive.",
+          "availability": "Relay channels. OPEN_CLOSE is available only for impulse relay functions for gates, garage doors, wickets and door locks.",
           "tested_payloads": [
             "turn_on",
             "turn_off",
-            "toggle"
+            "toggle",
+            "OPEN_CLOSE"
           ],
           "confirmed_by_tests": [
-            "MqttProcessDataTests.executeActionTests"
+            "MqttProcessDataTests.executeActionTests",
+            "MqttChannelDispatchTests.impulseRelayOpenCloseUsesOnCommand"
           ]
         },
         "roller_shutter.commands": {

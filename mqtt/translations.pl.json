@@ -144,6 +144,11 @@
         "description": "Konfiguracja MQTT Discovery Home Assistanta dla kanału osłony lub przekaźnika impulsowego.",
         "availability": "Funkcje osłon i przekaźników impulsowych."
       },
+      "homeassistant/button/supla/000000000000_{channel}_{sub_id}/config": {
+        "title": "Discovery przycisku przekaźnika impulsowego",
+        "description": "Dodaje przycisk SBS lub Open obok encji osłony. Naciśnięcie wysyła OPEN_CLOSE bez flagi retain.",
+        "availability": "Przekaźniki impulsowe bram, bram garażowych, furtek i zamków drzwi."
+      },
       "homeassistant/switch/supla/000000000000_{channel}_{sub_id}/config": {
         "title": "Konfiguracja discovery przełącznika",
         "description": "Konfiguracja MQTT Discovery Home Assistanta dla kanału przekaźnika przełączającego.",
@@ -221,8 +226,8 @@
         "overrides": {
           "relay.power_switch.commands": {
             "title": "Wykonaj akcję przekaźnika",
-            "description": "Włącza, wyłącza lub przełącza bieżący stan przekaźnika. Wielkość liter nie ma znaczenia.",
-            "availability": "Kanały przekaźnikowe z funkcją wyłącznika zasilania."
+            "description": "Włącza, wyłącza lub przełącza bieżący stan przekaźnika. Dla przekaźnika impulsowego OPEN_CLOSE wyzwala impuls o skonfigurowanym czasie trwania. Wielkość liter nie ma znaczenia.",
+            "availability": "Kanały przekaźnikowe. OPEN_CLOSE jest dostępne dla funkcji impulsowych bram, bram garażowych, furtek i zamków drzwi."
           },
           "roller_shutter.commands": {
             "title": "Wykonaj akcję rolety",

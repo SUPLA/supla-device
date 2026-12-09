@@ -247,12 +247,12 @@ const char *&#160;</td><td class="memItemRight" valign="bottom"><b>getPrefix</b>
 <tr class="memitem:a7e136adad24c8ea297eebd1c8f6f7968" id="r_a7e136adad24c8ea297eebd1c8f6f7968"><td class="memItemLeft" align="right" valign="top"><a id="a7e136adad24c8ea297eebd1c8f6f7968" name="a7e136adad24c8ea297eebd1c8f6f7968"></a>
 const char *&#160;</td><td class="memItemRight" valign="bottom"><b>getHostname</b> () const</td></tr>
 <tr class="separator:a7e136adad24c8ea297eebd1c8f6f7968"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a5f495d0c1668a4f0c8ee6b8b1796ca3f" id="r_a5f495d0c1668a4f0c8ee6b8b1796ca3f"><td class="memItemLeft" align="right" valign="top"><a id="a5f495d0c1668a4f0c8ee6b8b1796ca3f" name="a5f495d0c1668a4f0c8ee6b8b1796ca3f"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>subscribe</b> (const char *topic, int qos=-1)</td></tr>
-<tr class="separator:a5f495d0c1668a4f0c8ee6b8b1796ca3f"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a4d521b89484b9a7c4a4db9b2588c6c98" id="r_a4d521b89484b9a7c4a4db9b2588c6c98"><td class="memItemLeft" align="right" valign="top"><a id="a4d521b89484b9a7c4a4db9b2588c6c98" name="a4d521b89484b9a7c4a4db9b2588c6c98"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>unsubscribe</b> (const char *topic)</td></tr>
-<tr class="separator:a4d521b89484b9a7c4a4db9b2588c6c98"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac2fd1c66c617aff85e893a8474983096" id="r_ac2fd1c66c617aff85e893a8474983096"><td class="memItemLeft" align="right" valign="top"><a id="ac2fd1c66c617aff85e893a8474983096" name="ac2fd1c66c617aff85e893a8474983096"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>subscribe</b> (const char *topic, int qos=-1)</td></tr>
+<tr class="separator:ac2fd1c66c617aff85e893a8474983096"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a9018c51ff1b7327757d3a18ab56f4605" id="r_a9018c51ff1b7327757d3a18ab56f4605"><td class="memItemLeft" align="right" valign="top"><a id="a9018c51ff1b7327757d3a18ab56f4605" name="a9018c51ff1b7327757d3a18ab56f4605"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>unsubscribe</b> (const char *topic)</td></tr>
+<tr class="separator:a9018c51ff1b7327757d3a18ab56f4605"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:acf3c9d2d94f5778555c609b90f0b9fef" id="r_acf3c9d2d94f5778555c609b90f0b9fef"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#acf3c9d2d94f5778555c609b90f0b9fef">isUpdatePending</a> () override</td></tr>
 <tr class="separator:acf3c9d2d94f5778555c609b90f0b9fef"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a72cea8db5ee91acddce8339528c6dec5" id="r_a72cea8db5ee91acddce8339528c6dec5"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a72cea8db5ee91acddce8339528c6dec5">isRegisteredAndReady</a> () override</td></tr>
@@ -453,12 +453,12 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>clearStateForChannel<
 <tr class="memitem:ad4555529d1efa62e743607220aa267e8" id="r_ad4555529d1efa62e743607220aa267e8"><td class="memItemLeft" align="right" valign="top"><a id="ad4555529d1efa62e743607220aa267e8" name="ad4555529d1efa62e743607220aa267e8"></a>
 virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>publishImp</b> (const char *topic, const char *payload, int qos, bool retain)=0</td></tr>
 <tr class="separator:ad4555529d1efa62e743607220aa267e8"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ab8e97d3282dc6ed3b55cc2cfeb296408" id="r_ab8e97d3282dc6ed3b55cc2cfeb296408"><td class="memItemLeft" align="right" valign="top"><a id="ab8e97d3282dc6ed3b55cc2cfeb296408" name="ab8e97d3282dc6ed3b55cc2cfeb296408"></a>
-virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>subscribeImp</b> (const char *topic, int qos)=0</td></tr>
-<tr class="separator:ab8e97d3282dc6ed3b55cc2cfeb296408"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:adfdbc93c1f796fda0d52ce6cab84607f" id="r_adfdbc93c1f796fda0d52ce6cab84607f"><td class="memItemLeft" align="right" valign="top"><a id="adfdbc93c1f796fda0d52ce6cab84607f" name="adfdbc93c1f796fda0d52ce6cab84607f"></a>
-virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>unsubscribeImp</b> (const char *topic)=0</td></tr>
-<tr class="separator:adfdbc93c1f796fda0d52ce6cab84607f"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a08dc295c54f8c1354fd888c0f4c4b400" id="r_a08dc295c54f8c1354fd888c0f4c4b400"><td class="memItemLeft" align="right" valign="top"><a id="a08dc295c54f8c1354fd888c0f4c4b400" name="a08dc295c54f8c1354fd888c0f4c4b400"></a>
+virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>subscribeImp</b> (const char *topic, int qos)=0</td></tr>
+<tr class="separator:a08dc295c54f8c1354fd888c0f4c4b400"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a0040678cc34f992729b59e8fd256c756" id="r_a0040678cc34f992729b59e8fd256c756"><td class="memItemLeft" align="right" valign="top"><a id="a0040678cc34f992729b59e8fd256c756" name="a0040678cc34f992729b59e8fd256c756"></a>
+virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>unsubscribeImp</b> (const char *topic)=0</td></tr>
+<tr class="separator:a0040678cc34f992729b59e8fd256c756"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a108f0ffc711059bd2f5fa4f8688051f9" id="r_a108f0ffc711059bd2f5fa4f8688051f9"><td class="memItemLeft" align="right" valign="top"><a id="a108f0ffc711059bd2f5fa4f8688051f9" name="a108f0ffc711059bd2f5fa4f8688051f9"></a>
 <a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> *&#160;</td><td class="memItemRight" valign="bottom"><b>getChannel</b> (int number, <a class="el" href="classSupla_1_1Element.html">Supla::Element</a> **owner=nullptr) const</td></tr>
 <tr class="separator:a108f0ffc711059bd2f5fa4f8688051f9"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -537,6 +537,9 @@ uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>channelAvailabilit
 <tr class="memitem:a9876dcbca8bdad16cab6c7c605d8b8f0" id="r_a9876dcbca8bdad16cab6c7c605d8b8f0"><td class="memItemLeft" align="right" valign="top"><a id="a9876dcbca8bdad16cab6c7c605d8b8f0" name="a9876dcbca8bdad16cab6c7c605d8b8f0"></a>
 uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>channelOnlineButNotAvailableBit</b> [CHANNEL_AVAILABILITY_BIT_SIZE] = {}</td></tr>
 <tr class="separator:a9876dcbca8bdad16cab6c7c605d8b8f0"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a1db36b6de9565978bc972413b74e1564" id="r_a1db36b6de9565978bc972413b74e1564"><td class="memItemLeft" align="right" valign="top"><a id="a1db36b6de9565978bc972413b74e1564" name="a1db36b6de9565978bc972413b74e1564"></a>
+uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>relaySubscriptions</b> [(SUPLA_CHANNELMAXCOUNT+1)/2] = {}</td></tr>
+<tr class="separator:a1db36b6de9565978bc972413b74e1564"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a0903353d02185eb21cd1b1a3815bd9ed" id="r_a0903353d02185eb21cd1b1a3815bd9ed"><td class="memItemLeft" align="right" valign="top"><a id="a0903353d02185eb21cd1b1a3815bd9ed" name="a0903353d02185eb21cd1b1a3815bd9ed"></a>
 <a class="el" href="classSupla_1_1Uptime.html">Supla::Uptime</a>&#160;</td><td class="memItemRight" valign="bottom"><b>uptime</b></td></tr>
 <tr class="separator:a0903353d02185eb21cd1b1a3815bd9ed"><td class="memSeparator" colspan="2">&#160;</td></tr>

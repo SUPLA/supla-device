@@ -308,6 +308,7 @@ void Supla::Protocol::Mqtt::publishDeviceStatus(bool onRegistration) {
 
   if (onRegistration) {
     resetChannelAvailabilityCache();
+    memset(relaySubscriptions, 0, sizeof(relaySubscriptions));
   }
 
   // TODO(klew): esp-idf MQTT currently doesn't provide interface to obtain
@@ -504,10 +505,10 @@ void Mqtt::publishColor(const char *topic,
   publish(topic, buf, qos, retain);
 }
 
-void Supla::Protocol::Mqtt::subscribe(const char *topic, int qos) {
+bool Supla::Protocol::Mqtt::subscribe(const char *topic, int qos) {
   if (prefix == nullptr) {
     SUPLA_LOG_ERROR("Mqtt: publish error, prefix not initialized");
-    return;
+    return false;
   }
 
   if (qos == -1) {
@@ -517,19 +518,19 @@ void Supla::Protocol::Mqtt::subscribe(const char *topic, int qos) {
   MqttTopic mqttTopic(prefix);
   mqttTopic = mqttTopic / topic;
   SUPLA_LOG_DEBUG("MQTT subscribe(qos: %d): \"%s\"", qos, mqttTopic.c_str());
-  subscribeImp(mqttTopic.c_str(), qos);
+  return subscribeImp(mqttTopic.c_str(), qos);
 }
 
-void Supla::Protocol::Mqtt::unsubscribe(const char *topic) {
+bool Supla::Protocol::Mqtt::unsubscribe(const char *topic) {
   if (prefix == nullptr) {
     SUPLA_LOG_ERROR("Mqtt: unsubscribe error, prefix not initialized");
-    return;
+    return false;
   }
 
   MqttTopic mqttTopic(prefix);
   mqttTopic = mqttTopic / topic;
   SUPLA_LOG_DEBUG("MQTT unsubscribe: \"%s\"", mqttTopic.c_str());
-  unsubscribeImp(mqttTopic.c_str());
+  return unsubscribeImp(mqttTopic.c_str());
 }
 
 Supla::Channel *Mqtt::getChannel(int number, Supla::Element **owner) const {

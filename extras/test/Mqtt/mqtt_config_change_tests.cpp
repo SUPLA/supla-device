@@ -12,8 +12,8 @@ class MqttConfigChangeTest : public Supla::Protocol::Mqtt {
   void disconnect() override {}
   bool iterate(uint32_t) override { return false; }
   void publishImp(const char *, const char *, int, bool) override {}
-  void subscribeImp(const char *, int) override {}
-  void unsubscribeImp(const char *) override {}
+  bool subscribeImp(const char *, int) override { return true; }
+  bool unsubscribeImp(const char *) override { return true; }
 
   bool isConfigChanged(int channelNumber) const {
     if (channelNumber < 0 || channelNumber >= SUPLA_CHANNELMAXCOUNT) {

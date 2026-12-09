@@ -493,24 +493,26 @@ void Supla::Protocol::EspMqtt::publishImp(const char *topic,
   mutex->lock();
 }
 
-void Supla::Protocol::EspMqtt::subscribeImp(const char *topic, int qos) {
+bool Supla::Protocol::EspMqtt::subscribeImp(const char *topic, int qos) {
   if (!connected) {
-    return;
+    return false;
   }
 
   mutex->unlock();
-  esp_mqtt_client_subscribe(client, topic, qos);
+  const int result = esp_mqtt_client_subscribe(client, topic, qos);
   mutex->lock();
+  return result >= 0;
 }
 
-void Supla::Protocol::EspMqtt::unsubscribeImp(const char *topic) {
+bool Supla::Protocol::EspMqtt::unsubscribeImp(const char *topic) {
   if (!connected) {
-    return;
+    return false;
   }
 
   mutex->unlock();
-  esp_mqtt_client_unsubscribe(client, topic);
+  const int result = esp_mqtt_client_unsubscribe(client, topic);
   mutex->lock();
+  return result >= 0;
 }
 
 #endif  // SUPLA_ESP_MQTT_AVAILABLE

@@ -21,13 +21,15 @@ void MqttInterface::publishImp(const char *topic,
   publishTest(std::string(topic), std::string(payload), qos, retain);
 }
 
-void MqttInterface::subscribeImp(const char *topic, int qos) {
+bool MqttInterface::subscribeImp(const char *topic, int qos) {
   documentationRecorder_->recordSubscribe(topic, qos);
   subscribeTest(std::string(topic), qos);
+  return true;
 }
 
-void MqttInterface::unsubscribeImp(const char *topic) {
+bool MqttInterface::unsubscribeImp(const char *topic) {
   unsubscribeTest(std::string(topic));
+  return true;
 }
 
 MqttDocumentationRecorder &MqttInterface::documentationRecorder() {

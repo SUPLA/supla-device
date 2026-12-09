@@ -29,8 +29,8 @@ class ArduinoMqtt : public Mqtt {
                   const char *payload,
                   int qos,
                   bool retain) override;
-  void subscribeImp(const char *topic, int qos) override;
-  void unsubscribeImp(const char *topic) override;
+  bool subscribeImp(const char *topic, int qos) override;
+  bool unsubscribeImp(const char *topic) override;
 
  private:
   enum class State : uint8_t { Idle, WaitConnAck, Connected };

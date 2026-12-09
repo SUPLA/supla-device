@@ -100,24 +100,15 @@ class RelayMqttHandler : public MqttChannelHandler {
   }
 
   void mqttSubscribeChannel(Mqtt *mqtt, Channel *ch) override {
-    auto topic = MqttTopic("channels") / ch->getChannelNumber();
-    if (isRollerShutterFunction(ch->getDefaultFunction())) {
-      mqtt->subscribe((topic / "set" / "closing_percentage").c_str());
-      if (isTiltFunction(ch->getDefaultFunction())) {
-        mqtt->subscribe((topic / "set" / "tilt").c_str());
-      }
-    } else {
-      mqtt->subscribe((topic / "set" / "on").c_str());
-    }
-    mqtt->subscribe((topic / "execute_action").c_str());
+    const auto function = ch->getDefaultFunction();
+    const uint8_t commands = isRollerShutterFunction(function)
+        ? kClosingCommand | (isTiltFunction(function) ? kTiltCommand : 0)
+        : kOnCommand;
+    updateSubscriptions(mqtt, ch, commands | kActionCommand);
   }
 
   void mqttUnsubscribeChannel(Mqtt *mqtt, Channel *ch) override {
-    auto topic = MqttTopic("channels") / ch->getChannelNumber();
-    mqtt->unsubscribe((topic / "set" / "on").c_str());
-    mqtt->unsubscribe((topic / "set" / "closing_percentage").c_str());
-    mqtt->unsubscribe((topic / "set" / "tilt").c_str());
-    mqtt->unsubscribe((topic / "execute_action").c_str());
+    updateSubscriptions(mqtt, ch, 0);
   }
 
   bool mqttProcessData(Mqtt *mqtt,
@@ -170,6 +161,42 @@ class RelayMqttHandler : public MqttChannelHandler {
   }
 
  private:
+  static constexpr uint8_t kOnCommand = 1U << 0;
+  static constexpr uint8_t kClosingCommand = 1U << 1;
+  static constexpr uint8_t kTiltCommand = 1U << 2;
+  static constexpr uint8_t kActionCommand = 1U << 3;
+
+  static void updateSubscriptions(Mqtt *mqtt, Channel *ch, uint8_t desired) {
+    const int number = ch->getChannelNumber();
+    auto &subscriptions = mqtt->relaySubscriptions[number / 2];
+    const int shift = 4 * (number % 2);
+    const uint8_t previous = (subscriptions >> shift) & 0x0F;
+    // On channel removal, also clear topics from earlier broker sessions.
+    const uint8_t changed = desired == 0 ? 0x0F : previous ^ desired;
+    if (changed == 0) {
+      return;
+    }
+
+    auto topic = MqttTopic("channels") / number;
+    const char *const commands[] = {
+        "set/on", "set/closing_percentage", "set/tilt", "execute_action"};
+    for (unsigned int i = 0; i < sizeof(commands) / sizeof(commands[0]); ++i) {
+      const uint8_t bit = 1U << i;
+      if (!(changed & bit)) {
+        continue;
+      }
+
+      auto command = topic / commands[i];
+      if (desired & bit) {
+        if (mqtt->subscribe(command.c_str())) {
+          subscriptions |= bit << shift;
+        }
+      } else if (mqtt->unsubscribe(command.c_str())) {
+        subscriptions &= ~(bit << shift);
+      }
+    }
+  }
+
   static void clearRelayDiscovery(Mqtt *mqtt,
                                   Channel *ch,
                                   const char *currentType) {

@@ -31,6 +31,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -2508,16 +2509,68 @@ TEST_F(MqttChannelDispatchTests, relayFunctionChangeRemovesObsoleteDiscovery) {
   mqtt.test_setChannelsCount(channel + 1);
   const auto button = expectedDiscoveryTopic("button", channel, 1);
 
+  relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_POWERSWITCH);
+  mqtt.processConfigChanges();
+
+  EXPECT_CALL(mqtt, subscribeTest(_, _)).Times(0);
+  EXPECT_CALL(mqtt, unsubscribeTest(_)).Times(0);
   EXPECT_CALL(mqtt, publishTest(_, _, _, _)).Times(testing::AnyNumber());
   EXPECT_CALL(mqtt, publishTest(StrEq(button), Not(StrEq("")), 0, true));
   relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_CONTROLLINGTHEGATE);
   mqtt.processConfigChanges();
   ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(&mqtt));
 
+  EXPECT_CALL(mqtt, subscribeTest(_, _)).Times(0);
+  EXPECT_CALL(mqtt, unsubscribeTest(_)).Times(0);
   EXPECT_CALL(mqtt, publishTest(_, _, _, _)).Times(testing::AnyNumber());
   expectEmptyDiscovery(mqtt, "button", channel, 1);
   expectEmptyDiscovery(mqtt, "cover", channel);
   relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_POWERSWITCH);
+  mqtt.processConfigChanges();
+  ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(&mqtt));
+
+  EXPECT_CALL(mqtt, subscribeTest(
+      StrEq(expectedChannelTopic(channel, "set/on")), 0));
+  EXPECT_CALL(mqtt, subscribeTest(
+      StrEq(expectedChannelTopic(channel, "execute_action")), 0));
+  mqtt.publishDeviceStatus(true);
+  mqtt.publishChannelSetup(channel);
+}
+
+TEST_F(MqttChannelDispatchTests, relaySetupRetriesOnlyFailedSubscription) {
+  class FailingMqtt : public MqttTestMock {
+   public:
+    using MqttTestMock::MqttTestMock;
+
+    bool subscribeImp(const char *topic, int qos) override {
+      MqttTestMock::subscribeImp(topic, qos);
+      return !failAction ||
+             !std::string_view(topic).ends_with("/execute_action");
+    }
+
+    bool failAction = true;
+  };
+
+  SuplaDeviceClass sd;
+  NiceMock<FailingMqtt> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  ChannelElementMock relay;
+  relay.getChannel()->setType(SUPLA_CHANNELTYPE_RELAY);
+  relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_POWERSWITCH);
+  const int channel = relay.getChannelNumber();
+  mqtt.test_setChannelsCount(channel + 1);
+  const auto on = expectedChannelTopic(channel, "set/on");
+  const auto action = expectedChannelTopic(channel, "execute_action");
+
+  EXPECT_CALL(mqtt, subscribeTest(StrEq(on), 0));
+  EXPECT_CALL(mqtt, subscribeTest(StrEq(action), 0));
+  mqtt.processConfigChanges();
+  ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(&mqtt));
+
+  mqtt.failAction = false;
+  EXPECT_CALL(mqtt, subscribeTest(_, _)).Times(0);
+  EXPECT_CALL(mqtt, subscribeTest(StrEq(action), 0));
+  relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_CONTROLLINGTHEGATE);
   mqtt.processConfigChanges();
 }
 
@@ -2683,6 +2736,8 @@ TEST_F(MqttChannelDispatchTests,
               unsubscribeTest(HasSubstr("/channels/" +
                                         std::to_string(primaryChannel) + "/")))
       .Times(0);
+  EXPECT_CALL(mqtt, unsubscribeTest(StrEq(
+      expectedChannelTopic(primaryChannel, "set/on"))));
   EXPECT_CALL(mqtt,
               subscribeTest(StrEq(expectedChannelTopic(
                                 primaryChannel, "set/closing_percentage")),
@@ -2690,7 +2745,8 @@ TEST_F(MqttChannelDispatchTests,
   EXPECT_CALL(
       mqtt,
       subscribeTest(
-          StrEq(expectedChannelTopic(primaryChannel, "execute_action")), _));
+          StrEq(expectedChannelTopic(primaryChannel, "execute_action")), _))
+      .Times(0);
   EXPECT_CALL(
       mqtt,
       unsubscribeTest(StrEq(expectedChannelTopic(secondaryChannel, "set/on"))));

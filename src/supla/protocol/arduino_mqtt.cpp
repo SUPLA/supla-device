@@ -526,9 +526,9 @@ void Supla::Protocol::ArduinoMqtt::publishImp(const char *topic,
   }
 }
 
-void Supla::Protocol::ArduinoMqtt::subscribeImp(const char *topic, int qos) {
+bool Supla::Protocol::ArduinoMqtt::subscribeImp(const char *topic, int qos) {
   if (state != State::Connected) {
-    return;
+    return false;
   }
   // incoming QoS 2 messages are not supported
   uint8_t requestedQos = qos > 0 ? 1 : 0;
@@ -540,11 +540,12 @@ void Supla::Protocol::ArduinoMqtt::subscribeImp(const char *topic, int qos) {
     closeConnection();
     setConnectionError(ConnectionError::CONNECTION_LOST, kConnectionLost);
   }
+  return ok;
 }
 
-void Supla::Protocol::ArduinoMqtt::unsubscribeImp(const char *topic) {
+bool Supla::Protocol::ArduinoMqtt::unsubscribeImp(const char *topic) {
   if (state != State::Connected) {
-    return;
+    return false;
   }
   uint16_t topicLen = strlen(topic);
   bool ok = writeFixedHeader(MQTT_UNSUBSCRIBE, 2 + 2 + topicLen) &&
@@ -553,6 +554,7 @@ void Supla::Protocol::ArduinoMqtt::unsubscribeImp(const char *topic) {
     closeConnection();
     setConnectionError(ConnectionError::CONNECTION_LOST, kConnectionLost);
   }
+  return ok;
 }
 
 #endif  // ARDUINO_ARCH_ESP8266

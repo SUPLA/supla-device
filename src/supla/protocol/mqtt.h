@@ -74,8 +74,9 @@ class Mqtt : public ProtocolLayer {
   void unsubscribeChannel(int channel);
   const char *getPrefix() const;
   const char *getHostname() const;
-  void subscribe(const char *topic, int qos = -1);
-  void unsubscribe(const char *topic);
+  // Reports whether the transport accepted the request.
+  bool subscribe(const char *topic, int qos = -1);
+  bool unsubscribe(const char *topic);
   bool isUpdatePending() override;
   bool isRegisteredAndReady() override;
   void notifyConfigChange(int channelNumber) override;
@@ -114,8 +115,8 @@ class Mqtt : public ProtocolLayer {
                           const char *payload,
                           int qos,
                           bool retain) = 0;
-  virtual void subscribeImp(const char *topic, int qos) = 0;
-  virtual void unsubscribeImp(const char *topic) = 0;
+  virtual bool subscribeImp(const char *topic, int qos) = 0;
+  virtual bool unsubscribeImp(const char *topic) = 0;
 
   static bool parsePercentage(const char *payload, int *percentage);
 
@@ -163,6 +164,8 @@ class Mqtt : public ProtocolLayer {
   uint8_t channelAvailabilityKnownBit[CHANNEL_AVAILABILITY_BIT_SIZE] = {};
   uint8_t channelAvailabilityValueBit[CHANNEL_AVAILABILITY_BIT_SIZE] = {};
   uint8_t channelOnlineButNotAvailableBit[CHANNEL_AVAILABILITY_BIT_SIZE] = {};
+  // Four bits per channel for relay commands accepted by the transport.
+  uint8_t relaySubscriptions[(SUPLA_CHANNELMAXCOUNT + 1) / 2] = {};
   Supla::Uptime uptime;
 };
 }  // namespace Protocol

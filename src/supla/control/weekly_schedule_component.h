@@ -108,7 +108,9 @@ class WeeklyScheduleController {
  private:
   friend class WeeklyScheduleComponents;
   WeeklyScheduleProgramSource *programSource_ = nullptr;
+  WeeklyScheduleConfigHandler *configHandler_ = nullptr;
   int currentProgramId_ = -1;
+  bool started_ = false;
 };
 
 class WeeklyScheduleConfigHandler {
@@ -137,6 +139,7 @@ class WeeklyScheduleComponents {
 
   // Ownership of the controller is transferred only when true is returned.
   // The config handler and program source are not owned.
+  // Before loadConfig(), passing nullptr alone removes the controller.
   bool set(WeeklyScheduleController *controller,
            WeeklyScheduleConfigHandler *configHandler = nullptr,
            WeeklyScheduleProgramSource *programSource = nullptr);
@@ -148,8 +151,7 @@ class WeeklyScheduleComponents {
   WeeklyScheduleProgramSource *getProgramSource() const;
 
  private:
-  struct State;
-  State *state_ = nullptr;
+  WeeklyScheduleController *controller_ = nullptr;
 };
 
 class ExternalManagedWeeklySchedule : public WeeklyScheduleController {

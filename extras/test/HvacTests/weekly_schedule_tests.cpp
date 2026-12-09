@@ -349,6 +349,8 @@ TEST(WeeklyScheduleInfrastructureTests,
 
   components.loadConfig();
   EXPECT_FALSE(components.set(controller, nullptr, &source));
+  EXPECT_FALSE(components.set(nullptr));
+  EXPECT_EQ(components.getController(), controller);
   EXPECT_EQ(components.getProgramSource(), &replacementSource);
 }
 
@@ -733,6 +735,14 @@ TEST_F(HvacWeeklyScheduleTestsF, ZeroProgramIsResolvedAsHvacOff) {
 
   EXPECT_EQ(hvac->getCurrentProgramId(), 0);
   EXPECT_EQ(hvac->getCurrentProgram().Mode, SUPLA_HVAC_MODE_OFF);
+}
+
+TEST_F(HvacWeeklyScheduleTestsF,
+       DefaultWeeklyScheduleCanBeRemovedBeforeConfigLoad) {
+  ASSERT_TRUE(hvac->getChannel()->isWeeklyScheduleAvailable());
+  ASSERT_TRUE(hvac->setWeeklyScheduleController(nullptr));
+  EXPECT_FALSE(hvac->getChannel()->isWeeklyScheduleAvailable());
+  EXPECT_FALSE(hvac->setProgram(1, SUPLA_HVAC_MODE_HEAT, 2100, 0));
 }
 
 TEST_F(HvacWeeklyScheduleTestsF,

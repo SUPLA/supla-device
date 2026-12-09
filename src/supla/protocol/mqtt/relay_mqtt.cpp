@@ -38,6 +38,21 @@ bool isTiltFunction(uint32_t function) {
          function == SUPLA_CHANNELFNC_VERTICAL_BLIND;
 }
 
+constexpr int kImpulseButtonSubId = 1;
+
+const char *impulseButtonName(uint32_t function) {
+  switch (function) {
+    case SUPLA_CHANNELFNC_CONTROLLINGTHEGATE:
+    case SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR:
+      return "SBS";
+    case SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK:
+    case SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK:
+      return "Open";
+    default:
+      return nullptr;
+  }
+}
+
 }  // namespace
 
 class RelayMqttHandler : public MqttChannelHandler {
@@ -45,8 +60,6 @@ class RelayMqttHandler : public MqttChannelHandler {
   int mqttHandledChannelType() const override {
     return SUPLA_CHANNELTYPE_RELAY;
   }
-
-  bool mqttRefreshOnFunctionChange() const override { return false; }
 
   void mqttPublishChannelState(Mqtt *mqtt, Element *, Channel *ch) override {
     auto topic = MqttTopic("channels") / ch->getChannelNumber() / "state";
@@ -122,6 +135,20 @@ class RelayMqttHandler : public MqttChannelHandler {
   }
 
   void mqttPublishHADiscovery(Mqtt *mqtt, Element *, Channel *ch) override {
+    if (const char *name = impulseButtonName(ch->getDefaultFunction())) {
+      publishHADiscoveryRelayImpulse(mqtt, ch);
+      DiscoveryJson::publish(
+          *mqtt, *ch, "button", kImpulseButtonSubId,
+          DiscoveryJson::Kind::Entity,
+          [&](DiscoveryJson &json) {
+            json.numberedName(ch->getChannelNumber(), name);
+            json.literal(SUPLA_DISCOVERY_FLASH(
+                ",\"cmd_t\":\"~/execute_action\",\"pl_prs\":\"OPEN_CLOSE\""));
+          });
+      return;
+    }
+
+    DiscoveryJson::clear(*mqtt, *ch, "button", kImpulseButtonSubId);
     if (isRollerShutterFunction(ch->getDefaultFunction())) {
       publishHADiscoveryRollerShutter(mqtt, ch);
     } else {
@@ -131,6 +158,7 @@ class RelayMqttHandler : public MqttChannelHandler {
 
   void mqttClearHADiscovery(Mqtt *mqtt, Channel *ch) override {
     clearRelayDiscovery(mqtt, ch, nullptr);
+    DiscoveryJson::clear(*mqtt, *ch, "button", kImpulseButtonSubId);
   }
 
   void mqttClearChannelState(Mqtt *mqtt, Channel *ch) override {
@@ -145,10 +173,6 @@ class RelayMqttHandler : public MqttChannelHandler {
   static void clearRelayDiscovery(Mqtt *mqtt,
                                   Channel *ch,
                                   const char *currentType) {
-    if (currentType != nullptr && !ch->isRollerShutterRelayType()) {
-      return;
-    }
-
     char objectId[30] = {};
     mqtt->generateObjectId(objectId, ch->getChannelNumber(), 0);
     const char *types[] = {"cover", "light", "switch"};
@@ -223,12 +247,6 @@ class RelayMqttHandler : public MqttChannelHandler {
     const auto chFunction = ch->getDefaultFunction();
     const char *component = "light";
     switch (chFunction) {
-      case SUPLA_CHANNELFNC_CONTROLLINGTHEGATE:
-      case SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR:
-      case SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK:
-      case SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK:
-        publishHADiscoveryRelayImpulse(mqtt, ch);
-        return;
       case SUPLA_CHANNELFNC_HEATORCOLDSOURCESWITCH:
       case SUPLA_CHANNELFNC_PUMPSWITCH:
       case SUPLA_CHANNELFNC_POWERSWITCH:
@@ -337,7 +355,10 @@ void Mqtt::processRelayRequest(const char *part,
     }
     element->handleNewValueFromServer(&newValue);
   } else if (strcmp(part, "execute_action") == 0) {
-    if (strncmpInsensitive(payload, "turn_on", 8) == 0) {
+    const bool openClose = channel != nullptr &&
+        impulseButtonName(channel->getDefaultFunction()) != nullptr &&
+        strncmpInsensitive(payload, "open_close", sizeof("open_close")) == 0;
+    if (strncmpInsensitive(payload, "turn_on", 8) == 0 || openClose) {
       newValue.value[0] = 1;
       element->handleNewValueFromServer(&newValue);
     } else if (strncmpInsensitive(payload, "turn_off", 9) == 0) {

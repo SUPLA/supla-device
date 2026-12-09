@@ -155,11 +155,26 @@ std::string expectedDiscoveryTopic(const char *type,
          std::to_string(subId) + "/config";
 }
 
-void expectEmptyDiscovery(MqttTestMock &mqtt, const char *type, int channel) {
+void expectEmptyDiscovery(MqttTestMock &mqtt, const char *type, int channel,
+                          int subId = 0) {
   EXPECT_CALL(
       mqtt,
       publishTest(
-          StrEq(expectedDiscoveryTopic(type, channel, 0)), StrEq(""), 0, true));
+          StrEq(expectedDiscoveryTopic(type, channel, subId)), StrEq(""), 0,
+          true));
+}
+
+void expectRelayDiscoveryCleanup(MqttTestMock &mqtt, int channel,
+                                 const char *currentType,
+                                 bool keepButton = false) {
+  for (const char *type : {"cover", "light", "switch"}) {
+    if (currentType == nullptr || strcmp(type, currentType) != 0) {
+      expectEmptyDiscovery(mqtt, type, channel);
+    }
+  }
+  if (!keepButton) {
+    expectEmptyDiscovery(mqtt, "button", channel, 1);
+  }
 }
 
 void expectEmptyState(MqttTestMock &mqtt, int channel, const char *suffix) {
@@ -909,6 +924,7 @@ TEST_F(MqttChannelDispatchTests,
   testing::Mock::VerifyAndClearExpectations(&mqtt);
 
   pair.getSecondaryChannel()->setStateOnline();
+  expectRelayDiscoveryCleanup(mqtt, channelNumber, "switch");
   EXPECT_CALL(
       mqtt,
       publishTest(StrEq(expectedChannelTopic(channelNumber, "state/available")),
@@ -2041,6 +2057,7 @@ TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversChannelTypes) {
                           JsonEq(jsonToString(relayPayload)),
                           0,
                           true));
+  expectRelayDiscoveryCleanup(mqtt, relay.getChannelNumber(), "switch");
   mqtt.publishHADiscovery(relay.getChannelNumber());
 
   auto rollerPayload = baseDiscovery(roller.getChannelNumber());
@@ -2071,8 +2088,7 @@ TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversChannelTypes) {
                           JsonEq(jsonToString(rollerPayload)),
                           0,
                           true));
-  expectEmptyDiscovery(mqtt, "light", roller.getChannelNumber());
-  expectEmptyDiscovery(mqtt, "switch", roller.getChannelNumber());
+  expectRelayDiscoveryCleanup(mqtt, roller.getChannelNumber(), "cover");
   mqtt.publishHADiscovery(roller.getChannelNumber());
 
   auto thermometerPayload = baseDiscovery(thermometer.getChannelNumber());
@@ -2367,13 +2383,14 @@ TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversRelayImpulseVariants) {
   struct Case {
     int function;
     const char *device_class;
+    const char *button_name;
   };
 
   const std::vector<Case> cases = {
-      {SUPLA_CHANNELFNC_CONTROLLINGTHEGATE, "gate"},
-      {SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR, "garage"},
-      {SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK, "door"},
-      {SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK, "door"},
+      {SUPLA_CHANNELFNC_CONTROLLINGTHEGATE, "gate", "SBS"},
+      {SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR, "garage", "SBS"},
+      {SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK, "door", "Open"},
+      {SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK, "door", "Open"},
   };
 
   ChannelElementMock relay;
@@ -2416,8 +2433,92 @@ TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversRelayImpulseVariants) {
                             JsonEq(payloadText),
                             0,
                             true));
+    auto button = baseDiscoveryPayload(relay.getChannelNumber());
+    button["name"] = "#" + std::to_string(relay.getChannelNumber()) + " " +
+                     item.button_name;
+    button["uniq_id"] = std::string("supla_") + kExpectedObjectPrefix + "_" +
+                        std::to_string(relay.getChannelNumber()) + "_1";
+    button["qos"] = 0;
+    button["ret"] = false;
+    button["opt"] = false;
+    button["cmd_t"] = "~/execute_action";
+    button["pl_prs"] = "OPEN_CLOSE";
+    EXPECT_CALL(mqtt,
+                publishTest(StrEq(expectedDiscoveryTopic(
+                                "button", relay.getChannelNumber(), 1)),
+                            JsonEq(jsonToString(button)), 0, true));
+    expectRelayDiscoveryCleanup(mqtt, relay.getChannelNumber(), "cover", true);
     mqtt.publishHADiscovery(relay.getChannelNumber());
   }
+}
+
+TEST_F(MqttChannelDispatchTests, impulseRelayOpenCloseUsesOnCommand) {
+  SuplaDeviceClass sd;
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  StrictMock<ChannelElementMock> relay;
+  relay.getChannel()->setType(SUPLA_CHANNELTYPE_RELAY);
+  const int channel = relay.getChannelNumber();
+  mqtt.test_setChannelsCount(channel + 1);
+  const auto command = expectedChannelTopic(channel, "execute_action");
+
+  for (const auto function : {SUPLA_CHANNELFNC_CONTROLLINGTHEGATE,
+                              SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR,
+                              SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK,
+                              SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK}) {
+    SCOPED_TRACE(function);
+    relay.getChannel()->setDefaultFunction(function);
+    EXPECT_CALL(relay, handleNewValueFromServer(_))
+        .WillOnce([channel](TSD_SuplaChannelNewValue *value) {
+          EXPECT_EQ(value->ChannelNumber, channel);
+          EXPECT_EQ(value->value[0], 1);
+          return 1;
+        });
+    EXPECT_TRUE(mqtt.processData(command.c_str(), "OPEN_CLOSE"));
+    EXPECT_TRUE(mqtt.processData(command.c_str(), "OPEN_CLOSE_EXTRA"));
+    EXPECT_TRUE(testing::Mock::VerifyAndClearExpectations(&relay));
+  }
+  relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_POWERSWITCH);
+  EXPECT_TRUE(mqtt.processData(command.c_str(), "OPEN_CLOSE"));
+
+  relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_CONTROLLINGTHEGATE);
+  EXPECT_CALL(mqtt, subscribeTest(
+      StrEq(expectedChannelTopic(channel, "set/on")), 0));
+  EXPECT_CALL(mqtt, subscribeTest(StrEq(command), 0));
+  {
+    MQTT_DOC_SCENARIO(mqtt.documentationRecorder(),
+                      "relay.impulse_gate.commands",
+                      "Command topics for an impulse relay",
+                      SUPLA_CHANNELTYPE_RELAY,
+                      SUPLA_CHANNELFNC_CONTROLLINGTHEGATE,
+                      channel,
+                      "public",
+                      kExpectedPrefix);
+    mqtt.subscribeChannel(channel);
+  }
+}
+
+TEST_F(MqttChannelDispatchTests, relayFunctionChangeRemovesObsoleteDiscovery) {
+  SuplaDeviceClass sd;
+  NiceMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  ChannelElementMock relay;
+  relay.getChannel()->setType(SUPLA_CHANNELTYPE_RELAY);
+  const int channel = relay.getChannelNumber();
+  mqtt.test_setChannelsCount(channel + 1);
+  const auto button = expectedDiscoveryTopic("button", channel, 1);
+
+  EXPECT_CALL(mqtt, publishTest(_, _, _, _)).Times(testing::AnyNumber());
+  EXPECT_CALL(mqtt, publishTest(StrEq(button), Not(StrEq("")), 0, true));
+  relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_CONTROLLINGTHEGATE);
+  mqtt.processConfigChanges();
+  ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(&mqtt));
+
+  EXPECT_CALL(mqtt, publishTest(_, _, _, _)).Times(testing::AnyNumber());
+  expectEmptyDiscovery(mqtt, "button", channel, 1);
+  expectEmptyDiscovery(mqtt, "cover", channel);
+  relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_POWERSWITCH);
+  mqtt.processConfigChanges();
 }
 
 TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversRelaySwitchVariants) {
@@ -2472,6 +2573,8 @@ TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversRelaySwitchVariants) {
                             JsonEq(jsonToString(payload)),
                             0,
                             true));
+    expectRelayDiscoveryCleanup(
+        mqtt, relay.getChannelNumber(), item.topic_type);
     mqtt.publishHADiscovery(relay.getChannelNumber());
   }
 }
@@ -2506,6 +2609,7 @@ TEST_F(MqttChannelDispatchTests,
                   JsonEq(jsonToString(payload)),
                   0,
                   true));
+  expectRelayDiscoveryCleanup(mqtt, channelNumber, "switch");
   mqtt.publishHADiscovery(channelNumber);
 }
 
@@ -2520,9 +2624,7 @@ TEST_F(MqttChannelDispatchTests,
   mqtt.test_setChannelsCount(255);
 
   const int channelNumber = pair.getSecondaryChannelNumber();
-  expectEmptyDiscovery(mqtt, "cover", channelNumber);
-  expectEmptyDiscovery(mqtt, "light", channelNumber);
-  expectEmptyDiscovery(mqtt, "switch", channelNumber);
+  expectRelayDiscoveryCleanup(mqtt, channelNumber, nullptr);
 
   mqtt.publishHADiscovery(channelNumber);
 }
@@ -2641,8 +2743,7 @@ TEST_F(MqttChannelDispatchTests,
                   JsonEq(jsonToString(payload)),
                   0,
                   true));
-  expectEmptyDiscovery(mqtt, "cover", channelNumber);
-  expectEmptyDiscovery(mqtt, "switch", channelNumber);
+  expectRelayDiscoveryCleanup(mqtt, channelNumber, "light");
   mqtt.publishHADiscovery(channelNumber);
 }
 
@@ -2746,8 +2847,7 @@ TEST_F(MqttChannelDispatchTests,
                             JsonEq(jsonToString(payload)),
                             0,
                             true));
-    expectEmptyDiscovery(mqtt, "light", roller.getChannelNumber());
-    expectEmptyDiscovery(mqtt, "switch", roller.getChannelNumber());
+    expectRelayDiscoveryCleanup(mqtt, roller.getChannelNumber(), "cover");
     mqtt.publishHADiscovery(roller.getChannelNumber());
   }
 }

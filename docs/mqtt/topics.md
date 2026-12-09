@@ -126,12 +126,12 @@ Channel functions: `SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND`, `SUPLA_CHANNELF
 
 - Topic: `{prefix}/channels/{channel}/execute_action`
 - Payload type: `string`
-- Allowed values: `turn_on`, `turn_off`, `toggle`
+- Allowed values: `turn_on`, `turn_off`, `toggle`, `open_close`
 - QoS: `0`
 - Retain: `false`
-- Availability: Power-switch relay channels.
+- Availability: Relay channels. OPEN_CLOSE is available only for impulse relay functions for gates, garage doors, wickets and door locks.
 
-Switches the relay on, off, or toggles its current state. Matching is case-insensitive.
+Switches the relay on, off, or toggles its current state. On an impulse relay, OPEN_CLOSE triggers a pulse using the configured duration. Matching is case-insensitive.
 
 Example: `turn_on`
 

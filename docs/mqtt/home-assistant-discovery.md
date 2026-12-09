@@ -10,6 +10,84 @@ Channel functions: `SUPLA_CHANNELFNC_CONTROLLINGTHEGATE`, `SUPLA_CHANNELFNC_POWE
 
 ### Published topics
 
+#### Impulse relay button discovery
+
+- Topic: `homeassistant/button/supla/000000000000_{channel}_{sub_id}/config`
+- Payload type: `json`
+- QoS: `0`
+- Retain: `true`
+- Availability: Impulse relays for gates, garage doors, wickets and door locks.
+
+Adds an SBS or Open button alongside the cover. Pressing the button publishes OPEN_CLOSE without retaining the command.
+
+Example 1:
+
+```json
+{
+  "dev": {
+    "ids": "my-device-0405ab",
+    "mf": "Unknown",
+    "name": "My Device",
+    "sw": ""
+  },
+  "avty": [
+    {
+      "t": "prefix/supla/devices/my-device-0405ab/state/connected",
+      "pl_avail": "true",
+      "pl_not_avail": "false"
+    },
+    {
+      "t": "prefix/supla/devices/my-device-0405ab/channels/0/state/available",
+      "pl_avail": "true",
+      "pl_not_avail": "false"
+    }
+  ],
+  "avty_mode": "all",
+  "~": "prefix/supla/devices/my-device-0405ab/channels/0",
+  "uniq_id": "supla_000000000000_0_1",
+  "qos": 0,
+  "ret": false,
+  "opt": false,
+  "name": "#0 Open",
+  "cmd_t": "~/execute_action",
+  "pl_prs": "OPEN_CLOSE"
+}
+```
+
+Example 2:
+
+```json
+{
+  "dev": {
+    "ids": "my-device-0405ab",
+    "mf": "Unknown",
+    "name": "My Device",
+    "sw": ""
+  },
+  "avty": [
+    {
+      "t": "prefix/supla/devices/my-device-0405ab/state/connected",
+      "pl_avail": "true",
+      "pl_not_avail": "false"
+    },
+    {
+      "t": "prefix/supla/devices/my-device-0405ab/channels/0/state/available",
+      "pl_avail": "true",
+      "pl_not_avail": "false"
+    }
+  ],
+  "avty_mode": "all",
+  "~": "prefix/supla/devices/my-device-0405ab/channels/0",
+  "uniq_id": "supla_000000000000_0_1",
+  "qos": 0,
+  "ret": false,
+  "opt": false,
+  "name": "#0 SBS",
+  "cmd_t": "~/execute_action",
+  "pl_prs": "OPEN_CLOSE"
+}
+```
+
 #### Cover discovery configuration
 
 - Topic: `homeassistant/cover/supla/000000000000_{channel}_{sub_id}/config`

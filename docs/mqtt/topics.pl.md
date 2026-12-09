@@ -125,12 +125,12 @@ Funkcje kanału: `SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND`, `SUPLA_CHANNELFNC
 
 - Topik: `{prefix}/channels/{channel}/execute_action`
 - Typ payloadu: `string`
-- Dozwolone wartości: `turn_on`, `turn_off`, `toggle`
+- Dozwolone wartości: `turn_on`, `turn_off`, `toggle`, `open_close`
 - QoS: `0`
 - Retain: `false`
-- Dostępność: Kanały przekaźnikowe z funkcją wyłącznika zasilania.
+- Dostępność: Kanały przekaźnikowe. OPEN_CLOSE jest dostępne dla funkcji impulsowych bram, bram garażowych, furtek i zamków drzwi.
 
-Włącza, wyłącza lub przełącza bieżący stan przekaźnika. Wielkość liter nie ma znaczenia.
+Włącza, wyłącza lub przełącza bieżący stan przekaźnika. Dla przekaźnika impulsowego OPEN_CLOSE wyzwala impuls o skonfigurowanym czasie trwania. Wielkość liter nie ma znaczenia.
 
 Przykład: `turn_on`
 

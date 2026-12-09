@@ -1808,6 +1808,28 @@
         {
           "direction": "device_to_broker",
           "operation": "publish",
+          "payload_example": "{\"dev\":{\"ids\":\"my-device-0405ab\",\"mf\":\"Unknown\",\"name\":\"My Device\",\"sw\":\"\"},\"avty\":[{\"t\":\"prefix/supla/devices/my-device-0405ab/state/connected\",\"pl_avail\":\"true\",\"pl_not_avail\":\"false\"},{\"t\":\"prefix/supla/devices/my-device-0405ab/channels/0/state/available\",\"pl_avail\":\"true\",\"pl_not_avail\":\"false\"}],\"avty_mode\":\"all\",\"~\":\"prefix/supla/devices/my-device-0405ab/channels/0\",\"uniq_id\":\"supla_000000000000_0_1\",\"qos\":0,\"ret\":false,\"opt\":false,\"name\":\"#0 Open\",\"cmd_t\":\"~/execute_action\",\"pl_prs\":\"OPEN_CLOSE\"}",
+          "qos": 0,
+          "retain": true,
+          "topic": "homeassistant/button/supla/000000000000_{channel}_{sub_id}/config",
+          "variables": {
+            "sub_id": 1
+          }
+        },
+        {
+          "direction": "device_to_broker",
+          "operation": "publish",
+          "payload_example": "{\"dev\":{\"ids\":\"my-device-0405ab\",\"mf\":\"Unknown\",\"name\":\"My Device\",\"sw\":\"\"},\"avty\":[{\"t\":\"prefix/supla/devices/my-device-0405ab/state/connected\",\"pl_avail\":\"true\",\"pl_not_avail\":\"false\"},{\"t\":\"prefix/supla/devices/my-device-0405ab/channels/0/state/available\",\"pl_avail\":\"true\",\"pl_not_avail\":\"false\"}],\"avty_mode\":\"all\",\"~\":\"prefix/supla/devices/my-device-0405ab/channels/0\",\"uniq_id\":\"supla_000000000000_0_1\",\"qos\":0,\"ret\":false,\"opt\":false,\"name\":\"#0 SBS\",\"cmd_t\":\"~/execute_action\",\"pl_prs\":\"OPEN_CLOSE\"}",
+          "qos": 0,
+          "retain": true,
+          "topic": "homeassistant/button/supla/000000000000_{channel}_{sub_id}/config",
+          "variables": {
+            "sub_id": 1
+          }
+        },
+        {
+          "direction": "device_to_broker",
+          "operation": "publish",
           "payload_example": "{\"dev\":{\"ids\":\"my-device-0405ab\",\"mf\":\"Unknown\",\"name\":\"My Device\",\"sw\":\"\"},\"avty\":[{\"t\":\"prefix/supla/devices/my-device-0405ab/state/connected\",\"pl_avail\":\"true\",\"pl_not_avail\":\"false\"},{\"t\":\"prefix/supla/devices/my-device-0405ab/channels/0/state/available\",\"pl_avail\":\"true\",\"pl_not_avail\":\"false\"}],\"avty_mode\":\"all\",\"~\":\"prefix/supla/devices/my-device-0405ab/channels/0\",\"uniq_id\":\"supla_000000000000_0_0\",\"qos\":0,\"ret\":false,\"opt\":false,\"name\":\"#0 Door lock\",\"stat_t\":\"~/state/on\",\"cmd_t\":\"~/set/on\",\"payload_open\":\"true\",\"payload_close\":null,\"payload_stop\":null,\"dev_cla\":\"door\"}",
           "qos": 0,
           "retain": true,
@@ -1848,6 +1870,30 @@
           "variables": {
             "sub_id": 0
           }
+        },
+        {
+          "category": "cleanup",
+          "direction": "device_to_broker",
+          "operation": "publish",
+          "payload_example": "",
+          "qos": 0,
+          "retain": true,
+          "topic": "homeassistant/light/supla/000000000000_{channel}_{sub_id}/config",
+          "variables": {
+            "sub_id": 0
+          }
+        },
+        {
+          "category": "cleanup",
+          "direction": "device_to_broker",
+          "operation": "publish",
+          "payload_example": "",
+          "qos": 0,
+          "retain": true,
+          "topic": "homeassistant/switch/supla/000000000000_{channel}_{sub_id}/config",
+          "variables": {
+            "sub_id": 0
+          }
         }
       ]
     },
@@ -1859,12 +1905,60 @@
       "id": "home_assistant.relay.switch_variants",
       "operations": [
         {
+          "category": "cleanup",
+          "direction": "device_to_broker",
+          "operation": "publish",
+          "payload_example": "",
+          "qos": 0,
+          "retain": true,
+          "topic": "homeassistant/button/supla/000000000000_{channel}_{sub_id}/config",
+          "variables": {
+            "sub_id": 1
+          }
+        },
+        {
+          "category": "cleanup",
+          "direction": "device_to_broker",
+          "operation": "publish",
+          "payload_example": "",
+          "qos": 0,
+          "retain": true,
+          "topic": "homeassistant/cover/supla/000000000000_{channel}_{sub_id}/config",
+          "variables": {
+            "sub_id": 0
+          }
+        },
+        {
+          "category": "cleanup",
+          "direction": "device_to_broker",
+          "operation": "publish",
+          "payload_example": "",
+          "qos": 0,
+          "retain": true,
+          "topic": "homeassistant/light/supla/000000000000_{channel}_{sub_id}/config",
+          "variables": {
+            "sub_id": 0
+          }
+        },
+        {
           "direction": "device_to_broker",
           "operation": "publish",
           "payload_example": "{\"dev\":{\"ids\":\"my-device-0405ab\",\"mf\":\"Unknown\",\"name\":\"My Device\",\"sw\":\"\"},\"avty\":[{\"t\":\"prefix/supla/devices/my-device-0405ab/state/connected\",\"pl_avail\":\"true\",\"pl_not_avail\":\"false\"},{\"t\":\"prefix/supla/devices/my-device-0405ab/channels/0/state/available\",\"pl_avail\":\"true\",\"pl_not_avail\":\"false\"}],\"avty_mode\":\"all\",\"~\":\"prefix/supla/devices/my-device-0405ab/channels/0\",\"uniq_id\":\"supla_000000000000_0_0\",\"qos\":0,\"ret\":false,\"opt\":false,\"name\":\"#0 Light switch\",\"stat_t\":\"~/state/on\",\"cmd_t\":\"~/set/on\",\"pl_on\":\"true\",\"pl_off\":\"false\"}",
           "qos": 0,
           "retain": true,
           "topic": "homeassistant/light/supla/000000000000_{channel}_{sub_id}/config",
+          "variables": {
+            "sub_id": 0
+          }
+        },
+        {
+          "category": "cleanup",
+          "direction": "device_to_broker",
+          "operation": "publish",
+          "payload_example": "",
+          "qos": 0,
+          "retain": true,
+          "topic": "homeassistant/switch/supla/000000000000_{channel}_{sub_id}/config",
           "variables": {
             "sub_id": 0
           }
@@ -1931,6 +2025,18 @@
       "description": "Home Assistant discovery for cover function variants",
       "id": "home_assistant.roller_shutter.variants",
       "operations": [
+        {
+          "category": "cleanup",
+          "direction": "device_to_broker",
+          "operation": "publish",
+          "payload_example": "",
+          "qos": 0,
+          "retain": true,
+          "topic": "homeassistant/button/supla/000000000000_{channel}_{sub_id}/config",
+          "variables": {
+            "sub_id": 1
+          }
+        },
         {
           "direction": "device_to_broker",
           "operation": "publish",
@@ -2657,6 +2763,29 @@
           "qos": 0,
           "retain": true,
           "topic": "{prefix}/channels/{channel}/state/white_temperature"
+        }
+      ]
+    },
+    {
+      "category": "public",
+      "channel_function": "SUPLA_CHANNELFNC_CONTROLLINGTHEGATE",
+      "channel_type": "SUPLA_CHANNELTYPE_RELAY",
+      "description": "Command topics for an impulse relay",
+      "id": "relay.impulse_gate.commands",
+      "operations": [
+        {
+          "direction": "broker_to_device",
+          "operation": "subscribe",
+          "qos": 0,
+          "retain": false,
+          "topic": "{prefix}/channels/{channel}/execute_action"
+        },
+        {
+          "direction": "broker_to_device",
+          "operation": "subscribe",
+          "qos": 0,
+          "retain": false,
+          "topic": "{prefix}/channels/{channel}/set/on"
         }
       ]
     },

@@ -504,54 +504,6 @@ bool looksLikeRegisterDeviceHeader(int callId,
   return packet->data_size >= sizeof(TDS_SuplaRegisterDeviceHeader);
 }
 
-bool looksLikeRegisterDeviceChannelChunk(int callId,
-                                         const uint8_t *buf,
-                                         size_t size) {
-  if (buf == nullptr) {
-    return false;
-  }
-
-  return (callId == SUPLA_DS_CALL_REGISTER_DEVICE_F &&
-          size == sizeof(TDS_SuplaDeviceChannel_D)) ||
-         (callId == SUPLA_DS_CALL_REGISTER_DEVICE_G &&
-          size == sizeof(TDS_SuplaDeviceChannel_E));
-}
-
-const char *registerDeviceChannelFuncFieldName(int callId, int channelType) {
-  if (channelType == SUPLA_CHANNELTYPE_ACTIONTRIGGER) {
-    return "ATCaps";
-  }
-
-  if (callId == SUPLA_DS_CALL_REGISTER_DEVICE_G &&
-      (channelType == SUPLA_CHANNELTYPE_DIMMER ||
-       channelType == SUPLA_CHANNELTYPE_RGBLEDCONTROLLER ||
-       channelType == SUPLA_CHANNELTYPE_DIMMERANDRGBLED)) {
-    return "RGBWFuncs";
-  }
-
-  return "Funcs";
-}
-
-#if __cplusplus >= 201703L
-[[maybe_unused]]
-#endif
-const char *offlineFlagName(unsigned char offline) {
-  switch (offline) {
-    case SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE:
-      return "online";
-    case SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE:
-      return "offline";
-    case SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE:
-      return "online (not available)";
-    case SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE_REMOTE_WAKEUP_NOT_SUPPORTED:
-      return "offline (remote wakeup not supported)";
-    case SUPLA_CHANNEL_OFFLINE_FLAG_FIRMWARE_UPDATE_ONGOING:
-      return "firmware update ongoing";
-    default:
-      return "UNKNOWN";
-  }
-}
-
 void formatChannelValueHex(const uint8_t *value, char *buffer, size_t size) {
   if (buffer == nullptr || size == 0) {
     return;
@@ -1000,96 +952,6 @@ void logSetChannelConfigRequest(int callId,
   }
 }
 
-void logRegisterDeviceChannelChunk(int callId,
-                                   const TDS_SuplaDeviceChannel_D *channel,
-                                   const char *direction,
-                                   const char *callName,
-                                   size_t size) {
-  char valueHex[3 * SUPLA_CHANNELVALUE_SIZE] = {};
-  formatChannelValueHex(reinterpret_cast<const uint8_t *>(channel->value),
-                        valueHex,
-                        sizeof(valueHex));
-
-  const char *funcFieldName =
-      registerDeviceChannelFuncFieldName(callId, channel->Type);
-  (void)funcFieldName;
-  uint32_t funcFieldValue =
-      (channel->Type == SUPLA_CHANNELTYPE_ACTIONTRIGGER)
-          ? static_cast<uint32_t>(channel->ActionTriggerCaps)
-          : static_cast<uint32_t>(channel->FuncList);
-  (void)funcFieldValue;
-
-  SUPLA_LOG_VERBOSE(
-      "SRPC %s %s(%d) size=%zu {Ch=%u, Type=%" PRId32
-      ", %s=0x%" PRIX32 ", DefFunc=%" PRId32 ", Flags=0x%" PRIX32 "%08" PRIX32
-      ", Offline=%u(%s), ValidSec=%" PRIu32 ", "
-      "Val[8]=%s, DefIcon=%u}",
-      direction,
-      callName,
-      callId,
-      size,
-      static_cast<unsigned int>(channel->Number),
-      static_cast<int32_t>(channel->Type),
-      funcFieldName,
-      funcFieldValue,
-      static_cast<int32_t>(channel->Default),
-      PRINTF_UINT64_HEX(static_cast<uint64_t>(channel->Flags)),
-      static_cast<unsigned int>(channel->Offline),
-      offlineFlagName(channel->Offline),
-      static_cast<uint32_t>(channel->ValueValidityTimeSec),
-      valueHex,
-      static_cast<unsigned int>(channel->DefaultIcon));
-}
-
-void logRegisterDeviceChannelChunk(int callId,
-                                   const TDS_SuplaDeviceChannel_E *channel,
-                                   const char *direction,
-                                   const char *callName,
-                                   size_t size) {
-  char valueHex[3 * SUPLA_CHANNELVALUE_SIZE] = {};
-  formatChannelValueHex(reinterpret_cast<const uint8_t *>(channel->value),
-                        valueHex,
-                        sizeof(valueHex));
-
-  const char *funcFieldName =
-      registerDeviceChannelFuncFieldName(callId, channel->Type);
-  (void)funcFieldName;
-  uint32_t funcFieldValue = 0;
-  (void)funcFieldValue;
-  if (channel->Type == SUPLA_CHANNELTYPE_ACTIONTRIGGER) {
-    funcFieldValue = channel->ActionTriggerCaps;
-  } else if (callId == SUPLA_DS_CALL_REGISTER_DEVICE_G &&
-             (channel->Type == SUPLA_CHANNELTYPE_DIMMER ||
-              channel->Type == SUPLA_CHANNELTYPE_RGBLEDCONTROLLER ||
-              channel->Type == SUPLA_CHANNELTYPE_DIMMERANDRGBLED)) {
-    funcFieldValue = channel->RGBW_FuncList;
-  } else {
-    funcFieldValue = channel->FuncList;
-  }
-
-  SUPLA_LOG_VERBOSE(
-      "SRPC %s %s(%d) size=%zu {Ch=%u, Type=%" PRId32
-      ", %s=0x%" PRIX32 ", DefFunc=%" PRId32 ", Flags=0x%" PRIX32 "%08" PRIX32
-      ", Offline=%u(%s), ValidSec=%" PRIu32 ", "
-      "Val[8]=%s, DefIcon=%u, SubDevId=%u}",
-      direction,
-      callName,
-      callId,
-      size,
-      static_cast<unsigned int>(channel->Number),
-      static_cast<int32_t>(channel->Type),
-      funcFieldName,
-      funcFieldValue,
-      static_cast<int32_t>(channel->Default),
-      PRINTF_UINT64_HEX(static_cast<uint64_t>(channel->Flags)),
-      static_cast<unsigned int>(channel->Offline),
-      offlineFlagName(channel->Offline),
-      static_cast<uint32_t>(channel->ValueValidityTimeSec),
-      valueHex,
-      static_cast<unsigned int>(channel->DefaultIcon),
-      static_cast<unsigned int>(channel->SubDeviceId));
-}
-
 void logDeviceChannelValueChanged(int callId,
                                   const TDS_SuplaDeviceChannelValue_C *value,
                                   const char *direction,
@@ -1324,25 +1186,30 @@ void Supla::Protocol::SuplaSrpc::logSrpcPacket(bool send,
     return;
   }
 
-  if (looksLikeRegisterDeviceChannelChunk(callId, buf, size)) {
-    if (!supla_log_is_enabled(LOG_VERBOSE)) {
-      return;
-    }
-    if (callId == SUPLA_DS_CALL_REGISTER_DEVICE_F) {
-      logRegisterDeviceChannelChunk(
-          callId,
-          reinterpret_cast<const TDS_SuplaDeviceChannel_D *>(buf),
-          direction,
-          callName,
-          size);
-    } else {
-      logRegisterDeviceChannelChunk(
-          callId,
-          reinterpret_cast<const TDS_SuplaDeviceChannel_E *>(buf),
-          direction,
-          callName,
-          size);
-    }
+  if (callId == SUPLA_DS_CALL_REGISTER_DEVICE_F && buf != nullptr &&
+      size == sizeof(TDS_SuplaDeviceChannel_D)) {
+    const auto *channel =
+        reinterpret_cast<const TDS_SuplaDeviceChannel_D *>(buf);
+    SUPLA_LOG_VERBOSE("SRPC %s %s(%d) size=%zu {Ch=%u, Type=%" PRId32
+                      ", DefFunc=%" PRId32 "}",
+                      direction, callName, callId, size,
+                      static_cast<unsigned int>(channel->Number),
+                      static_cast<int32_t>(channel->Type),
+                      static_cast<int32_t>(channel->Default));
+    return;
+  }
+
+  if (callId == SUPLA_DS_CALL_REGISTER_DEVICE_G && buf != nullptr &&
+      size == sizeof(TDS_SuplaDeviceChannel_E)) {
+    const auto *channel =
+        reinterpret_cast<const TDS_SuplaDeviceChannel_E *>(buf);
+    SUPLA_LOG_VERBOSE("SRPC %s %s(%d) size=%zu {Ch=%u, Type=%" PRId32
+                      ", DefFunc=%" PRId32 ", SubDevId=%u}",
+                      direction, callName, callId, size,
+                      static_cast<unsigned int>(channel->Number),
+                      static_cast<int32_t>(channel->Type),
+                      static_cast<int32_t>(channel->Default),
+                      static_cast<unsigned int>(channel->SubDeviceId));
     return;
   }
 

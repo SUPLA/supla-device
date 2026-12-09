@@ -90,29 +90,43 @@ TEST_F(SrpcPacketLogTests, CompactConfigReplyKeepsDirectionCallIdAndSize) {
                "{Ch=8, CfgType=0(default), Res=1(OK)}");
 }
 
-TEST_F(SrpcPacketLogTests, CompactDecodedPacketOmitsPayloadLabel) {
+TEST_F(SrpcPacketLogTests, CompactRegistrationLogsChannelAndSubdevice) {
+  supla_log_set_level(LOG_VERBOSE);
+  TDS_SuplaDeviceChannel_D channelF = {};
+  channelF.Number = 8;
+  channelF.Type = SUPLA_CHANNELTYPE_ACTIONTRIGGER;
+  channelF.Default = SUPLA_CHANNELFNC_ACTIONTRIGGER;
+  srpc->logSrpcPacket(true, SUPLA_DS_CALL_REGISTER_DEVICE_F,
+                      reinterpret_cast<const uint8_t *>(&channelF),
+                      sizeof(channelF));
+  const std::string fields = " {Ch=8, Type=" +
+      std::to_string(channelF.Type) + ", DefFunc=700";
+  const std::string expectedF = "SRPC TX REG_DEV_F(75) size=" +
+      std::to_string(sizeof(channelF)) + fields + "}";
+  EXPECT_STREQ(supla_test_get_last_log(), expectedF.c_str());
+
+  TDS_SuplaDeviceChannel_E channelG = {};
+  channelG.Number = channelF.Number;
+  channelG.Type = channelF.Type;
+  channelG.Default = channelF.Default;
+  channelG.SubDeviceId = 255;
+  srpc->logSrpcPacket(true, SUPLA_DS_CALL_REGISTER_DEVICE_G,
+                      reinterpret_cast<const uint8_t *>(&channelG),
+                      sizeof(channelG));
+  const std::string expectedG = "SRPC TX REG_DEV_G(76) size=" +
+      std::to_string(sizeof(channelG)) + fields + ", SubDevId=255}";
+  EXPECT_STREQ(supla_test_get_last_log(), expectedG.c_str());
+}
+
+TEST_F(SrpcPacketLogTests, TruncatedRegistrationChannelStaysRedacted) {
   supla_log_set_level(LOG_VERBOSE);
   TDS_SuplaDeviceChannel_E channel = {};
-  channel.Number = 8;
-  channel.Type = SUPLA_CHANNELTYPE_ACTIONTRIGGER;
-  channel.ActionTriggerCaps = 0xC;
-  channel.Default = SUPLA_CHANNELFNC_ACTIONTRIGGER;
-  channel.ValueValidityTimeSec = 30;
-  channel.DefaultIcon = 7;
-  channel.SubDeviceId = 3;
   srpc->logSrpcPacket(true, SUPLA_DS_CALL_REGISTER_DEVICE_G,
                       reinterpret_cast<const uint8_t *>(&channel),
-                      sizeof(channel));
+                      sizeof(channel) - 1);
   const std::string log = supla_test_get_last_log();
-  const std::string prefix = "SRPC TX REG_DEV_G(76) size=" +
-      std::to_string(sizeof(channel)) + " {Ch=8, ";
-  EXPECT_EQ(log.find(prefix), 0U);
-  EXPECT_EQ(log.find("call="), std::string::npos);
-  EXPECT_EQ(log.find("payload="), std::string::npos);
-  EXPECT_EQ(log.find(" s="), std::string::npos);
-  EXPECT_NE(log.find("ATCaps=0xC, DefFunc=700"), std::string::npos);
-  EXPECT_NE(log.find("ValidSec=30, Val[8]="), std::string::npos);
-  EXPECT_NE(log.find("DefIcon=7, SubDevId=3}"), std::string::npos);
+  EXPECT_NE(log.find("{<redacted>}"), std::string::npos);
+  EXPECT_EQ(log.find("raw="), std::string::npos);
 }
 
 TEST_F(SrpcPacketLogTests, ShortChannelConfigFieldsKeepRedaction) {
@@ -151,25 +165,6 @@ TEST_F(SrpcPacketLogTests, ChannelConfigRawPayloadRequiresVerboseLogging) {
   EXPECT_EQ(Supla::LogIndent::spaces(), 0);
 }
 
-TEST_F(SrpcPacketLogTests, ShortFunctionFieldsDistinguishRelayAndRgbw) {
-  supla_log_set_level(LOG_VERBOSE);
-  TDS_SuplaDeviceChannel_E channel = {};
-  channel.Type = SUPLA_CHANNELTYPE_RELAY;
-  channel.FuncList = 0x12;
-  srpc->logSrpcPacket(true, SUPLA_DS_CALL_REGISTER_DEVICE_G,
-                      reinterpret_cast<const uint8_t *>(&channel),
-                      sizeof(channel));
-  EXPECT_NE(std::string(supla_test_get_last_log()).find("Funcs=0x12"),
-            std::string::npos);
-  channel.Type = SUPLA_CHANNELTYPE_DIMMER;
-  channel.RGBW_FuncList = 0x34;
-  srpc->logSrpcPacket(true, SUPLA_DS_CALL_REGISTER_DEVICE_G,
-                      reinterpret_cast<const uint8_t *>(&channel),
-                      sizeof(channel));
-  EXPECT_NE(std::string(supla_test_get_last_log()).find("RGBWFuncs=0x34"),
-            std::string::npos);
-}
-
 TEST_F(SrpcPacketLogTests, CompactPingKeepsMetadataWithoutPayload) {
   supla_log_set_level(LOG_VERBOSE);
   srpc->logSrpcPacket(true, SUPLA_DCS_CALL_PING_SERVER, nullptr, 0);
@@ -178,7 +173,7 @@ TEST_F(SrpcPacketLogTests, CompactPingKeepsMetadataWithoutPayload) {
   EXPECT_STREQ(supla_test_get_last_log(), expected.c_str());
 }
 
-TEST_F(SrpcPacketLogTests, RegistrationChannelDetailsRequireVerboseLogging) {
+TEST_F(SrpcPacketLogTests, RegistrationChannelSummaryRequiresVerboseLogging) {
   TDS_SuplaDeviceChannel_E channel = {};
   channel.Type = SUPLA_CHANNELTYPE_ACTIONTRIGGER;
   srpc->logSrpcPacket(true, SUPLA_DS_CALL_REGISTER_DEVICE_G,
@@ -189,7 +184,7 @@ TEST_F(SrpcPacketLogTests, RegistrationChannelDetailsRequireVerboseLogging) {
   srpc->logSrpcPacket(true, SUPLA_DS_CALL_REGISTER_DEVICE_G,
                       reinterpret_cast<const uint8_t *>(&channel),
                       sizeof(channel));
-  EXPECT_NE(std::string(supla_test_get_last_log()).find("ATCaps="),
+  EXPECT_NE(std::string(supla_test_get_last_log()).find("SubDevId=0"),
             std::string::npos);
   EXPECT_EQ(Supla::LogIndent::spaces(), 0);
 }
@@ -350,22 +345,26 @@ TEST_F(SrpcPacketLogTests, SupLanAssociationLogsMetadataAndNeverKeys) {
 
   TDS_SuplaSetSuplanSourceAssociationResult sourceResult = {};
   TSDS_SuplaSetSuplanDestinationAssociation destination = {};
+  sourceResult.AclRevision = 0x12345678;
+  destination.AclRevision = 23;
   memset(sourceResult.PeerKey, 0xDB, sizeof(sourceResult.PeerKey));
   memset(destination.PeerKey, 0xDB, sizeof(destination.PeerKey));
   srpc->logSrpcPacket(true, SUPLA_DS_CALL_SET_SUPLAN_SOURCE_ASSOCIATION_RESULT,
       reinterpret_cast<const uint8_t *>(&sourceResult), sizeof(sourceResult));
   log = supla_test_get_last_log();
-  EXPECT_NE(log.find("Result=0, PeerKey=<redacted>"), std::string::npos);
+  EXPECT_NE(log.find("AclRevision=305419896, Result=0, PeerKey=<redacted>"),
+            std::string::npos);
   EXPECT_EQ(log.find("Entries="), std::string::npos);
   EXPECT_EQ(log.find("DB"), std::string::npos);
 
   TDS_SuplaSetSuplanDestinationAssociationResult destinationResult = {};
+  destinationResult.AclRevision = 42;
   srpc->logSrpcPacket(true,
       SUPLA_DS_CALL_SET_SUPLAN_DESTINATION_ASSOCIATION_RESULT,
       reinterpret_cast<const uint8_t *>(&destinationResult),
       sizeof(destinationResult));
   log = supla_test_get_last_log();
-  EXPECT_NE(log.find("Result=0"), std::string::npos);
+  EXPECT_NE(log.find("AclRevision=42, Result=0"), std::string::npos);
   EXPECT_EQ(log.find("Entries="), std::string::npos);
 
   const size_t size =
@@ -374,6 +373,9 @@ TEST_F(SrpcPacketLogTests, SupLanAssociationLogsMetadataAndNeverKeys) {
     srpc->logSrpcPacket(false, SUPLA_SD_CALL_SET_SUPLAN_DESTINATION_ASSOCIATION,
         reinterpret_cast<const uint8_t *>(&destination), length);
     log = supla_test_get_last_log();
+    EXPECT_NE(log.find(length == size ? "AclRevision=23, Entries=0"
+                                      : "InvalidSize"),
+              std::string::npos);
     EXPECT_NE(log.find("PeerKey=<redacted>"), std::string::npos);
     EXPECT_EQ(log.find("raw=["), std::string::npos);
     EXPECT_EQ(log.find("DB"), std::string::npos);

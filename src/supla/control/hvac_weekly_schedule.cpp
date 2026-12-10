@@ -147,7 +147,7 @@ void HvacWeeklySchedule::saveWeeklySchedule(bool requestResend) {
 bool HvacWeeklySchedule::isWeeklyScheduleValid(
     const TChannelConfig_WeeklySchedule *newSchedule,
     bool isAltWeeklySchedule) const {
-  bool programIsUsed[SUPLA_WEEKLY_SCHEDULE_PROGRAMS_MAX_SIZE] = {};
+  uint16_t allowedProgramIds = 1;  // 0 is the off program.
 
   for (int i = 0; i < SUPLA_WEEKLY_SCHEDULE_PROGRAMS_MAX_SIZE; i++) {
     HvacBase::debugPrintProgram(&(newSchedule->Program[i]), i);
@@ -159,33 +159,12 @@ bool HvacWeeklySchedule::isWeeklyScheduleValid(
       return false;
     }
     if (newSchedule->Program[i].Mode != SUPLA_HVAC_MODE_NOT_SET) {
-      programIsUsed[i] = true;
+      allowedProgramIds |= 1U << (i + 1);
     }
   }
 
-  for (int i = 0; i < SUPLA_WEEKLY_SCHEDULE_VALUES_SIZE; i++) {
-    int programId = getWeeklyScheduleProgramId(newSchedule, i);
-    if (programId < 0 ||
-        programId > SUPLA_WEEKLY_SCHEDULE_PROGRAMS_MAX_SIZE) {
-      SUPLA_LOG_WARNING(
-          "HVAC[%d] weekly schedule validation failed: invalid program %d "
-          "used in schedule %d",
-          owner_->getChannelNumber(),
-          programId,
-          i);
-      return false;
-    }
-    if (programId != 0 && !programIsUsed[programId - 1]) {
-      SUPLA_LOG_WARNING(
-          "HVAC[%d] weekly schedule validation failed: not configured program "
-          "used in schedule %d",
-          owner_->getChannelNumber(),
-          i);
-      return false;
-    }
-  }
-
-  return true;
+  return validateWeeklyScheduleProgramIds(*newSchedule, allowedProgramIds,
+                                          owner_->getChannelNumber());
 }
 
 int HvacWeeklySchedule::getWeeklyScheduleProgramId(

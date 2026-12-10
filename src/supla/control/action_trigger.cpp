@@ -102,18 +102,10 @@ class ActionTriggerWeeklySchedule : public NativeWeeklyScheduleController {
         return false;
       }
     }
-    for (int i = 0; i < SUPLA_WEEKLY_SCHEDULE_VALUES_SIZE; i++) {
-      int programId = getProgramId(schedule, i);
-      if (programId < 0 ||
-          programId > SUPLA_WEEKLY_SCHEDULE_PROGRAMS_MAX_SIZE) {
-        SUPLA_LOG_WARNING(
-            "ActionTrigger[%d] weekly schedule references invalid program %d",
-            owner_->getChannelNumber(),
-            programId);
-        return false;
-      }
-    }
-    return true;
+    constexpr uint16_t allowedProgramIds =
+        (1U << (SUPLA_WEEKLY_SCHEDULE_PROGRAMS_MAX_SIZE + 1)) - 1;
+    return validateWeeklyScheduleProgramIds(*schedule, allowedProgramIds,
+                                              owner_->getChannelNumber());
   }
 
   void fillDefaultSchedule(TChannelConfig_WeeklySchedule *schedule,

@@ -315,44 +315,33 @@ bool RelayWeeklySchedule::processProgramAt(
 
 bool RelayWeeklySchedule::isWeeklyScheduleValid(
     const TChannelConfig_WeeklySchedule *newSchedule) const {
-  if (newSchedule == nullptr) {
+  if (newSchedule == nullptr || owner_ == nullptr) {
     return false;
   }
 
+  const bool notSetAllowed =
+      owner_->isWeeklyScheduleProgramModeApplicable(SUPLA_RELAY_MODE_NOT_SET);
+  uint16_t allowedProgramIds = notSetAllowed ? 1 : 0;
   for (int i = 0; i < SUPLA_WEEKLY_SCHEDULE_PROGRAMS_MAX_SIZE; i++) {
     const auto &program = newSchedule->Program[i];
     // Empty unused definitions are valid even for a forced-only relay.
     if (program.Mode == SUPLA_RELAY_MODE_NOT_SET &&
         program.RelayModeDurationS == 0 &&
         program.RelayOppositeModeDurationS == 0) {
-      continue;
-    }
-    if (!isProgramValid(newSchedule->Program[i])) {
+      if (!notSetAllowed) {
+        continue;
+      }
+    } else if (!isProgramValid(program)) {
       SUPLA_LOG_WARNING("Relay[%d] invalid weekly schedule program %d",
                         owner_->getChannelNumber(),
                         i);
       return false;
     }
+    allowedProgramIds |= 1U << (i + 1);
   }
 
-  for (int i = 0; i < SUPLA_WEEKLY_SCHEDULE_VALUES_SIZE; i++) {
-    int programId = getProgramId(newSchedule, i);
-    if (programId < 0 || programId > SUPLA_WEEKLY_SCHEDULE_PROGRAMS_MAX_SIZE) {
-      SUPLA_LOG_WARNING(
-          "Relay[%d] weekly schedule references invalid program %d",
-          owner_->getChannelNumber(),
-          programId);
-      return false;
-    }
-    const uint8_t mode = programId == 0
-                             ? SUPLA_RELAY_MODE_NOT_SET
-                             : newSchedule->Program[programId - 1].Mode;
-    if (!owner_->isWeeklyScheduleProgramModeApplicable(mode)) {
-      return false;
-    }
-  }
-
-  return true;
+  return validateWeeklyScheduleProgramIds(*newSchedule, allowedProgramIds,
+                                          owner_->getChannelNumber());
 }
 
 void RelayWeeklySchedule::onNativeScheduleApplied(

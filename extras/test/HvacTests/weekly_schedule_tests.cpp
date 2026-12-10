@@ -29,6 +29,23 @@ using ::testing::Return;
 using ::testing::SetArgPointee;
 using ::testing::StrEq;
 
+TEST(WeeklyScheduleInfrastructureTests, RejectsDisallowedIdInEitherQuarter) {
+  TChannelConfig_WeeklySchedule schedule = {};
+  constexpr uint16_t allowedPrograms = (1U << 0) | (1U << 4);
+  const int lastByte = SUPLA_WEEKLY_SCHEDULE_VALUES_SIZE / 2 - 1;
+  schedule.Quarters[lastByte] = 0x44;
+  EXPECT_TRUE(Supla::Control::validateWeeklyScheduleProgramIds(
+      schedule, allowedPrograms, 0));
+
+  schedule.Quarters[lastByte] = 0xF4;  // 4 is allowed, 15 is invalid.
+  EXPECT_FALSE(Supla::Control::validateWeeklyScheduleProgramIds(
+      schedule, allowedPrograms, 0));
+
+  schedule.Quarters[lastByte] = 0x41;  // 1 is also absent from the mask.
+  EXPECT_FALSE(Supla::Control::validateWeeklyScheduleProgramIds(
+      schedule, allowedPrograms, 0));
+}
+
 TEST(WeeklyScheduleInfrastructureTests, CacheCanBecomeInactiveAtMillisZero) {
   Supla::Control::WeeklyScheduleCacheRuntime cache;
 

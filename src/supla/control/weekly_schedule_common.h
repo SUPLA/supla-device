@@ -4,6 +4,7 @@
 #ifndef SRC_SUPLA_CONTROL_WEEKLY_SCHEDULE_COMMON_H_
 #define SRC_SUPLA_CONTROL_WEEKLY_SCHEDULE_COMMON_H_
 
+#include <stdint.h>
 #include <supla-common/proto.h>
 
 namespace Supla {
@@ -25,6 +26,11 @@ int calculateWeeklyScheduleIndex(enum DayOfWeek dayOfWeek, int hour,
 
 int getWeeklyScheduleProgramId(const TChannelConfig_WeeklySchedule *schedule,
                                int index);
+// Bit n allows program ID n.
+bool validateWeeklyScheduleProgramIds(
+    const TChannelConfig_WeeklySchedule &schedule, uint16_t allowedProgramIds,
+    int channelNumber);
+
 bool setWeeklyScheduleProgramId(TChannelConfig_WeeklySchedule *schedule,
                                 int index,
                                 int programId);

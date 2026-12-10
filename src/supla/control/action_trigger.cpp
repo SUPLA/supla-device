@@ -986,12 +986,11 @@ void Supla::Control::ActionTrigger::rebuildForAttachedButton() {
     attachedButton->holdSend = 0;
   }
 
-  if (attachedButton && runtimeFlags.localHandlerSwitchConfigured &&
-      localHandlerClient) {
+  if (runtimeFlags.localHandlerSwitchConfigured && localHandlerClient) {
     Supla::LocalAction::DeleteAction(attachedButton,
-                                     localHandlerClient,
-                                     Supla::ON_CLICK_1,
-                                     localHandlerAction);
+                                    localHandlerClient,
+                                    Supla::ON_CLICK_1,
+                                    localHandlerAction);
   }
   Supla::LocalAction::DeleteActionsHandledByExcept(
       this, {Supla::LOCK, Supla::UNLOCK, Supla::TOGGLE_LOCK});
@@ -1003,216 +1002,131 @@ void Supla::Control::ActionTrigger::rebuildForAttachedButton() {
   disablesLocalOperation = 0;
   channel.setActionTriggerCaps(0);
 
-  // handle automatic switch from on_press, on_release, on_change
-  // events to on_click_1 for local actions on relays, roller shutters, etc.
-  if (attachedButton) {
-    if (attachedButton->isBistable()) {
-      bool isOnChangeUsed = attachedButton->isEventAlreadyUsed(
-          Supla::ON_CHANGE, false);
-      bool isConditionlOnChangeUsed = attachedButton->isEventAlreadyUsed(
-          Supla::CONDITIONAL_ON_CHANGE, false);
+  const bool bistable = attachedButton->isBistable();
+  const bool monostable = attachedButton->isMonostable();
 
-      if (isOnChangeUsed != isConditionlOnChangeUsed) {
-        // for bistable button use on_change <-> on_click_1
-        localHandlerForDisabledAt = attachedButton->getHandlerForFirstClient(
-            isOnChangeUsed ? Supla::ON_CHANGE : Supla::CONDITIONAL_ON_CHANGE);
-      }
-    } else if (attachedButton->isMonostable()) {
-      // for monostable button use on_press/on_release <-> on_click_1
-      bool isOnPressUsed =
-          attachedButton->isEventAlreadyUsed(Supla::ON_PRESS, false);
-      bool isOnReleaseUsed =
-          attachedButton->isEventAlreadyUsed(Supla::ON_RELEASE, false);
-
-      bool isConditionalOnPressUsed = attachedButton->isEventAlreadyUsed(
-          Supla::CONDITIONAL_ON_PRESS, false);
-      bool isConditionalOnReleaseUsed = attachedButton->isEventAlreadyUsed(
-          Supla::CONDITIONAL_ON_RELEASE, false);
-      // check if only one of those bool values are set to true:
-      if (isOnPressUsed && !isOnReleaseUsed && !isConditionalOnPressUsed &&
-          !isConditionalOnReleaseUsed) {
-        localHandlerForDisabledAt =
-            attachedButton->getHandlerForFirstClient(Supla::ON_PRESS);
-      } else if (isOnReleaseUsed && !isOnPressUsed &&
-                 !isConditionalOnPressUsed && !isConditionalOnReleaseUsed) {
-        localHandlerForDisabledAt =
-            attachedButton->getHandlerForFirstClient(Supla::ON_RELEASE);
-      } else if (isConditionalOnPressUsed && !isOnPressUsed &&
-                 !isOnReleaseUsed && !isConditionalOnReleaseUsed) {
-        localHandlerForDisabledAt = attachedButton->getHandlerForFirstClient(
-            Supla::CONDITIONAL_ON_PRESS);
-      } else if (isConditionalOnReleaseUsed && !isOnPressUsed &&
-                 !isOnReleaseUsed && !isConditionalOnPressUsed) {
-        localHandlerForDisabledAt = attachedButton->getHandlerForFirstClient(
-            Supla::CONDITIONAL_ON_RELEASE);
-      }
-    } else if (attachedButton->isMotionSensor() ||
-               attachedButton->isCentral()) {
-      // Nothing to do here. For motion sensor and central we always use
-      // reaction to on press and on release events. Even if AT is enabled and
-      // used. So no localHandlerFor* is configured here.
+  // A single local edge action can also run on click 1 when AT is enabled.
+  if (bistable) {
+    bool onChangeUsed = attachedButton->isEventAlreadyUsed(ON_CHANGE, false);
+    bool conditionalChangeUsed =
+        attachedButton->isEventAlreadyUsed(CONDITIONAL_ON_CHANGE, false);
+    if (onChangeUsed != conditionalChangeUsed) {
+      localHandlerForDisabledAt = attachedButton->getHandlerForFirstClient(
+          onChangeUsed ? ON_CHANGE : CONDITIONAL_ON_CHANGE);
     }
-
-    if (localHandlerForDisabledAt) {
-      localHandlerClient = localHandlerForDisabledAt->client;
-      localHandlerAction = localHandlerForDisabledAt->action;
-      attachedButton->addAction(localHandlerForDisabledAt->action,
-                                localHandlerForDisabledAt->client,
-                                Supla::ON_CLICK_1);
-      localHandlerForEnabledAt = attachedButton->getHandlerForClient(
-          localHandlerForDisabledAt->client, Supla::ON_CLICK_1);
-      if (localHandlerForEnabledAt) {
-        localHandlerForEnabledAt->disable();
-        runtimeFlags.localHandlerSwitchConfigured = true;
-      } else {
-        localHandlerClient = nullptr;
-        localHandlerAction = 0;
+  } else if (monostable) {
+    int localEvent = -1;
+    constexpr uint16_t edgeEvents[] = {
+        ON_PRESS, ON_RELEASE, CONDITIONAL_ON_PRESS, CONDITIONAL_ON_RELEASE};
+    for (auto event : edgeEvents) {
+      if (attachedButton->isEventAlreadyUsed(event, false)) {
+        if (localEvent != -1) {
+          localEvent = -1;
+          break;
+        }
+        localEvent = event;
       }
+    }
+    if (localEvent != -1) {
+      localHandlerForDisabledAt =
+          attachedButton->getHandlerForFirstClient(localEvent);
     }
   }
 
-  if (attachedButton) {
-    // Configure default actions for bistable button
-    if (attachedButton->isBistable()) {
-      for (auto handler = Supla::ActionHandlerClient::begin; handler;
-           handler = handler->next) {
-        if (handler->trigger != attachedButton || handler->isAlwaysEnabled()) {
-          continue;
-        }
-        if (isDirectionalHandler(handler)) {
-          disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x1;
-        } else if (handler->onEvent == Supla::ON_PRESS ||
-                   handler->onEvent == Supla::CONDITIONAL_ON_PRESS) {
-          disablesLocalOperation |= SUPLA_ACTION_CAP_TURN_ON;
-        } else if (handler->onEvent == Supla::ON_RELEASE ||
-                   handler->onEvent == Supla::CONDITIONAL_ON_RELEASE) {
-          disablesLocalOperation |= SUPLA_ACTION_CAP_TURN_OFF;
-        }
+  if (localHandlerForDisabledAt) {
+    localHandlerClient = localHandlerForDisabledAt->client;
+    localHandlerAction = localHandlerForDisabledAt->action;
+    attachedButton->addAction(localHandlerAction, localHandlerClient,
+                              ON_CLICK_1);
+    localHandlerForEnabledAt =
+        attachedButton->getHandlerForClient(localHandlerClient, ON_CLICK_1);
+    if (localHandlerForEnabledAt) {
+      localHandlerForEnabledAt->disable();
+      runtimeFlags.localHandlerSwitchConfigured = true;
+    } else {
+      localHandlerClient = nullptr;
+      localHandlerAction = 0;
+    }
+  }
+
+  if (bistable) {
+    for (auto handler = Supla::ActionHandlerClient::begin; handler;
+         handler = handler->next) {
+      if (handler->trigger != attachedButton || handler->isAlwaysEnabled()) {
+        continue;
       }
-      // Bistable roller shutters use conditional press/release for one
-      // directional local action pair. Preserve the old bistable behavior:
-      // TOGGLE_x1 must disable both local edges as one local operation.
-      if (attachedButton->isEventAlreadyUsed(
-              Supla::CONDITIONAL_ON_PRESS, true) &&
-          attachedButton->isEventAlreadyUsed(
-              Supla::CONDITIONAL_ON_RELEASE, true)) {
+
+      auto event = handler->onEvent;
+      if (isDirectionalHandler(handler)) {
         disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x1;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_1, true) ||
-          attachedButton->isEventAlreadyUsed(Supla::ON_CHANGE, true) ||
-          attachedButton->isEventAlreadyUsed(Supla::CONDITIONAL_ON_CHANGE,
-                                             true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x1;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_2, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x2;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_3, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x3;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_4, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x4;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_5, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x5;
-      }
-
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_ON)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TURN_ON, Supla::ON_PRESS);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_OFF)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TURN_OFF,
-                                      Supla::ON_RELEASE);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TOGGLE_x1)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TOGGLE_x1,
-                                      Supla::ON_CLICK_1);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TOGGLE_x2)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TOGGLE_x2,
-                                      Supla::ON_CLICK_2);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TOGGLE_x3)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TOGGLE_x3,
-                                      Supla::ON_CLICK_3);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TOGGLE_x4)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TOGGLE_x4,
-                                      Supla::ON_CLICK_4);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TOGGLE_x5)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TOGGLE_x5,
-                                      Supla::ON_CLICK_5);
-      }
-
-    } else if (attachedButton->isMonostable()) {
-      // Configure default actions for monostable button
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_ON)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TURN_ON, Supla::ON_PRESS);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_OFF)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TURN_OFF,
-                                      Supla::ON_RELEASE);
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_HOLD, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_HOLD;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_1, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_SHORT_PRESS_x1;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_2, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_SHORT_PRESS_x2;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_3, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_SHORT_PRESS_x3;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_4, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_SHORT_PRESS_x4;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_5, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_SHORT_PRESS_x5;
-      }
-
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_HOLD)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_HOLD, Supla::ON_HOLD);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_SHORT_PRESS_x1)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_SHORT_PRESS_x1,
-                                      Supla::ON_CLICK_1);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_SHORT_PRESS_x2)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_SHORT_PRESS_x2,
-                                      Supla::ON_CLICK_2);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_SHORT_PRESS_x3)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_SHORT_PRESS_x3,
-                                      Supla::ON_CLICK_3);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_SHORT_PRESS_x4)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_SHORT_PRESS_x4,
-                                      Supla::ON_CLICK_4);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_SHORT_PRESS_x5)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_SHORT_PRESS_x5,
-                                      Supla::ON_CLICK_5);
-      }
-
-    } else if (attachedButton->isMotionSensor() ||
-               attachedButton->isCentral()) {
-      // Configure default actions for motion sensor and central buttons
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_PRESS, true)) {
+      } else if (event == ON_PRESS || event == CONDITIONAL_ON_PRESS) {
         disablesLocalOperation |= SUPLA_ACTION_CAP_TURN_ON;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_RELEASE, true)) {
+      } else if (event == ON_RELEASE || event == CONDITIONAL_ON_RELEASE) {
         disablesLocalOperation |= SUPLA_ACTION_CAP_TURN_OFF;
       }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_ON)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TURN_ON, Supla::ON_PRESS);
+    }
+    // A bistable shutter can bind both conditional edges to one operation.
+    if ((attachedButton->isEventAlreadyUsed(CONDITIONAL_ON_PRESS, true) &&
+         attachedButton->isEventAlreadyUsed(CONDITIONAL_ON_RELEASE, true)) ||
+        attachedButton->isEventAlreadyUsed(ON_CHANGE, true) ||
+        attachedButton->isEventAlreadyUsed(CONDITIONAL_ON_CHANGE, true)) {
+      disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x1;
+    }
+  }
+
+  const bool edgeOnly =
+      attachedButton->isMotionSensor() || attachedButton->isCentral();
+  if (edgeOnly) {
+    if (attachedButton->isEventAlreadyUsed(ON_PRESS, true)) {
+      disablesLocalOperation |= SUPLA_ACTION_CAP_TURN_ON;
+    }
+    if (attachedButton->isEventAlreadyUsed(ON_RELEASE, true)) {
+      disablesLocalOperation |= SUPLA_ACTION_CAP_TURN_OFF;
+    }
+  }
+
+  // Detect existing click actions before adding the AT bindings.
+  static_assert(ON_CLICK_5 - ON_CLICK_1 == 4 &&
+                SEND_AT_TOGGLE_x5 - SEND_AT_TOGGLE_x1 == 4 &&
+                SEND_AT_SHORT_PRESS_x5 - SEND_AT_SHORT_PRESS_x1 == 4 &&
+                SUPLA_ACTION_CAP_TOGGLE_x5 ==
+                    (SUPLA_ACTION_CAP_TOGGLE_x1 << 4) &&
+                SUPLA_ACTION_CAP_SHORT_PRESS_x5 ==
+                    (SUPLA_ACTION_CAP_SHORT_PRESS_x1 << 4),
+                "Click bindings must be consecutive");
+  const auto firstClickCap = bistable ? SUPLA_ACTION_CAP_TOGGLE_x1
+                                      : SUPLA_ACTION_CAP_SHORT_PRESS_x1;
+  if (bistable || monostable) {
+    for (int event = ON_CLICK_1; event <= ON_CLICK_5; ++event) {
+      if (attachedButton->isEventAlreadyUsed(event, true)) {
+        disablesLocalOperation |= firstClickCap << (event - ON_CLICK_1);
       }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_OFF)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TURN_OFF,
-                                      Supla::ON_RELEASE);
+    }
+  }
+  if (monostable && attachedButton->isEventAlreadyUsed(ON_HOLD, true)) {
+    disablesLocalOperation |= SUPLA_ACTION_CAP_HOLD;
+  }
+
+  if (bistable || monostable || edgeOnly) {
+    if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_ON)) {
+      addActionToButtonAndDisableIt(SEND_AT_TURN_ON, ON_PRESS);
+    }
+    if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_OFF)) {
+      addActionToButtonAndDisableIt(SEND_AT_TURN_OFF, ON_RELEASE);
+    }
+  }
+  if (monostable && !(disabledCapabilities & SUPLA_ACTION_CAP_HOLD)) {
+    addActionToButtonAndDisableIt(SEND_AT_HOLD, ON_HOLD);
+  }
+  if (bistable || monostable) {
+    // The click events, actions and capability bits are consecutive.
+    int action = bistable ? SEND_AT_TOGGLE_x1 : SEND_AT_SHORT_PRESS_x1;
+    for (int event = ON_CLICK_1; event <= ON_CLICK_5; ++event) {
+      const auto capability = firstClickCap << (event - ON_CLICK_1);
+      if (!(disabledCapabilities & capability)) {
+        addActionToButtonAndDisableIt(action, event);
       }
+      ++action;
     }
   }
 

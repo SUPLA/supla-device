@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: AC SOFTWARE SP. Z O.O.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <inttypes.h>
 #include <stddef.h>
 #include <string.h>
 #include <supla/protocol/mqtt/electricity_meter_mqtt.h>
@@ -771,9 +772,9 @@ Supla::ApplyConfigResult Supla::Sensor::ElectricityMeter::applyChannelConfig(
   if (configFromServer->AvailablePhaseLedTypes != availablePhaseLedTypes ||
       configFromServer->AvailableCTTypes != availableCtTypes || !configValid) {
     SUPLA_LOG_WARNING(
-        "EM[%d] Invalid config received from server %X%08X %X%08X %X%08X "
-        "%X%08X, "
-        "configValid %d",
+        "EM[%d] Invalid config received from server "
+        "%" PRIX32 "%08" PRIX32 " %" PRIX32 "%08" PRIX32 " "
+        "%" PRIX32 "%08" PRIX32 " %" PRIX32 "%08" PRIX32 ", configValid %d",
         getChannelNumber(),
         PRINTF_UINT64_HEX(configFromServer->AvailablePhaseLedTypes),
         PRINTF_UINT64_HEX(configFromServer->AvailableCTTypes),

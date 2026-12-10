@@ -101,12 +101,12 @@ Supla::ApplyConfigResult OcrImpulseCounter::applyChannelConfig(
                       ocrConfig.AuthKey[0] == '\0' ? "not set" : "set");
       SUPLA_LOG_DEBUG("    Host: %s", ocrConfig.Host);
       SUPLA_LOG_DEBUG("    PhotoIntervalSec: %d", ocrConfig.PhotoIntervalSec);
-      SUPLA_LOG_DEBUG("    LightingMode: %X%08X",
+      SUPLA_LOG_DEBUG("    LightingMode: %" PRIX32 "%08" PRIX32,
                       PRINTF_UINT64_HEX(ocrConfig.LightingMode));
       SUPLA_LOG_DEBUG("    LightingLevel: %d", ocrConfig.LightingLevel);
-      SUPLA_LOG_DEBUG("    MaximumIncrement: %X%08X",
+      SUPLA_LOG_DEBUG("    MaximumIncrement: %" PRIX32 "%08" PRIX32,
                       PRINTF_UINT64_HEX(ocrConfig.MaximumIncrement));
-      SUPLA_LOG_DEBUG("    AvailableLightingModes: %X%08X",
+      SUPLA_LOG_DEBUG("    AvailableLightingModes: %" PRIX32 "%08" PRIX32,
                       PRINTF_UINT64_HEX(ocrConfig.AvailableLightingModes));
       if (ocrConfig.AvailableLightingModes != availableLightingModes) {
         SUPLA_LOG_DEBUG("OcrIC: invalid AvailableLightingModes");

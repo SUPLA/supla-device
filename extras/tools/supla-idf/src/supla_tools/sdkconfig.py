@@ -329,6 +329,8 @@ def lint_plan(plan: SdkconfigPlan) -> SdkconfigLint:
         debug_value = plan.resolved.get("CONFIG_SUPLA_DEBUG_BUILD")
         if debug_value != "n":
             errors.append(f"production profile must resolve CONFIG_SUPLA_DEBUG_BUILD=n, got {debug_value!r}")
+        if plan.resolved.get("CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG") == "y":
+            errors.append("production profile must disable CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG")
     return SdkconfigLint(tuple(errors), tuple(warnings), tuple(infos))
 
 

@@ -77,6 +77,41 @@ TEST_F(SrpcWriteFailureTests, FullWriteDoesNotMarkFailure) {
   EXPECT_FALSE(protocol.hasWriteFailure());
 }
 
+TEST_F(SrpcWriteFailureTests, RawTransportDumpRequiresOptInAndVerbose) {
+  SuplaDeviceClass device;
+  WriteFailureTestSrpc protocol(&device);
+  auto *client = new NiceMock<NetworkClientMock>;
+  protocol.setNetworkClient(client);
+  std::array<uint8_t, 4> buffer = {0x00, 0x11, 0x22, 0x33};
+
+  for (int level : {LOG_DEBUG, LOG_VERBOSE}) {
+#if defined(CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG) && \
+    CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG && !defined(SUPLA_DISABLE_LOGS)
+    const bool dump = level == LOG_VERBOSE;
+#else
+    const bool dump = false;
+#endif
+    SCOPED_TRACE(level);
+    supla_log_set_level(level);
+    supla_test_clear_last_log();
+    EXPECT_CALL(*client, readImp(buffer.data(), buffer.size()))
+        .WillOnce(Return(buffer.size()));
+    ASSERT_EQ(Supla::dataRead(buffer.data(), buffer.size(), &protocol),
+              buffer.size());
+    EXPECT_STREQ(supla_test_get_last_log(),
+                 dump ? "SRPC RX Data: [00 11 22 33]" : "");
+
+    supla_test_clear_last_log();
+    EXPECT_CALL(*client, connected()).WillOnce(Return(1));
+    EXPECT_CALL(*client, writeImp(buffer.data(), buffer.size()))
+        .WillOnce(Return(buffer.size()));
+    ASSERT_EQ(Supla::dataWrite(buffer.data(), buffer.size(), &protocol),
+              buffer.size());
+    EXPECT_STREQ(supla_test_get_last_log(),
+                 dump ? "SRPC TX Data: [00 11 22 33]" : "");
+  }
+}
+
 TEST_F(SrpcWriteFailureTests, ClosedConnectionMarksFailureWithoutWriting) {
   SuplaDeviceClass device;
   WriteFailureTestSrpc protocol(&device);

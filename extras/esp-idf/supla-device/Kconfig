@@ -18,3 +18,12 @@ config SUPLA_INSECURE_DEBUG_INTERFACE
     help
       Enables development-only local/network debug interfaces such as TCP log
       streaming. Do not enable in production firmware.
+
+config SUPLA_INSECURE_SRPC_RAW_LOG
+    bool "Enable insecure raw SRPC traffic logging"
+    depends on SUPLA_DEBUG_BUILD && !SUPLA_DISABLE_LOGS
+    default n
+    help
+      Logs raw SRPC bytes before decoding and after TLS decryption at the
+      verbose log level. Dumps can contain credentials and keys. Use only
+      for local debugging.

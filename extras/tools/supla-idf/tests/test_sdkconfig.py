@@ -116,6 +116,28 @@ class SdkconfigTests(unittest.TestCase):
         self.assertEqual(values["CONFIG_IDF_TARGET"], '"esp32c3"')
         self.assertIn("CONFIG_IDF_TARGET_ARCH_RISCV", values)
 
+    def test_raw_srpc_logs_are_only_allowed_in_debug(self):
+        manifest = _manifest(encryption=False)
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            board = project / "board"
+            board.mkdir()
+            (board / "sdkconfig.defaults").write_text(
+                "CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG=y\n", encoding="utf-8"
+            )
+            (board / "sdkconfig.prod").write_text("", encoding="utf-8")
+            for profile in ("debug", "release", "release_logs"):
+                with self.subTest(profile=profile):
+                    plan = resolve_plan(manifest, "board", project, profile=profile)
+                    self.assertEqual(plan.resolved["CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG"], "y")
+                    errors = lint_plan(plan).errors
+                    if profile == "debug":
+                        self.assertEqual(errors, ())
+                    else:
+                        self.assertEqual(errors, (
+                            "production profile must disable CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG",
+                        ))
+
     def test_lint_reports_duplicate_within_one_layer_but_allows_expected_override(self):
         manifest = _manifest()
         with tempfile.TemporaryDirectory() as temporary:

@@ -143,26 +143,23 @@ TEST_F(SrpcPacketLogTests, ShortChannelConfigFieldsKeepRedaction) {
   EXPECT_EQ(log.find("raw=["), std::string::npos);
 }
 
-TEST_F(SrpcPacketLogTests, ChannelConfigRawPayloadRequiresVerboseLogging) {
+TEST_F(SrpcPacketLogTests, ChannelConfigPayloadIsRedactedAtBothLogLevels) {
   TSD_ChannelConfig config = {};
   config.ChannelNumber = 8;
   config.Func = SUPLA_CHANNELFNC_ACTIONTRIGGER;
   config.ConfigType = SUPLA_CONFIG_TYPE_DEFAULT;
   config.ConfigSize = sizeof(TChannelConfig_ActionTrigger);
   const auto size = offsetof(TSD_ChannelConfig, Config) + config.ConfigSize;
-  srpc->logSrpcPacket(false, SUPLA_SD_CALL_SET_CHANNEL_CONFIG,
-                      reinterpret_cast<const uint8_t *>(&config), size);
-  std::string log = supla_test_get_last_log();
-  EXPECT_NE(log.find("{Ch=8, Func=700, CfgType=0(default), CfgSize=16}"),
-            std::string::npos);
-  EXPECT_EQ(log.find("raw=["), std::string::npos);
-
-  supla_log_set_level(LOG_VERBOSE);
-  srpc->logSrpcPacket(false, SUPLA_SD_CALL_SET_CHANNEL_CONFIG,
-                      reinterpret_cast<const uint8_t *>(&config), size);
-  log = supla_test_get_last_log();
-  EXPECT_EQ(log.find("  SRPC RX SET_CH_CFG(682) size=16 raw=["), 0U);
-  EXPECT_EQ(Supla::LogIndent::spaces(), 0);
+  for (int level : {LOG_DEBUG, LOG_VERBOSE}) {
+    SCOPED_TRACE(level);
+    supla_log_set_level(level);
+    srpc->logSrpcPacket(false, SUPLA_SD_CALL_SET_CHANNEL_CONFIG,
+                       reinterpret_cast<const uint8_t *>(&config), size);
+    const std::string expected = "SRPC RX SET_CH_CFG(682) size=" +
+        std::to_string(size) +
+        " {Ch=8, Func=700, CfgType=0(default), CfgSize=16, Cfg=<redacted>}";
+    EXPECT_STREQ(supla_test_get_last_log(), expected.c_str());
+  }
 }
 
 TEST_F(SrpcPacketLogTests, CompactPingKeepsMetadataWithoutPayload) {
@@ -226,41 +223,32 @@ TEST_F(SrpcPacketLogTests, CalcfgPasswordRedactionLogsRealMetadata) {
   EXPECT_EQ(log.find("raw=["), std::string::npos);
 }
 
-TEST_F(SrpcPacketLogTests, CalcfgRejectsOversizedDataBeforeRawDump) {
+TEST_F(SrpcPacketLogTests, CalcfgLogsHeaderAndRedactsCommandData) {
+  TSD_DeviceCalCfgRequest request = {};
+  request.SenderID = 123;
+  request.ChannelNumber = 4;
+  request.Command = SUPLA_CALCFG_CMD_RESET_COUNTERS;
+  request.SuperUserAuthorized = 1;
+  const char payload[] = "data";
+  request.DataSize = sizeof(payload) - 1;
+  memcpy(request.Data, payload, request.DataSize);
   const size_t headerSize = offsetof(TSD_DeviceCalCfgRequest, Data);
-  const size_t dataSize = SUPLA_CALCFG_DATA_MAXSIZE + 1;
-  std::vector<uint8_t> packet(headerSize + dataSize, 0xAB);
-  auto *request = reinterpret_cast<TSD_DeviceCalCfgRequest *>(packet.data());
-  request->SenderID = 123;
-  request->ChannelNumber = 4;
-  request->Command = SUPLA_CALCFG_CMD_RESET_COUNTERS;
-  request->SuperUserAuthorized = 1;
-  request->DataType = 0;
-  request->DataSize = dataSize;
 
   srpc->logSrpcPacket(false,
                       SUPLA_SD_CALL_DEVICE_CALCFG_REQUEST,
-                      packet.data(),
-                      packet.size());
-  std::string log = supla_test_get_last_log();
+                      reinterpret_cast<const uint8_t *>(&request),
+                      headerSize + request.DataSize);
+  const std::string log = supla_test_get_last_log();
 
-  EXPECT_NE(log.find("Data=<invalid-size>"), std::string::npos);
-  EXPECT_NE(log.find("DataSize=129"), std::string::npos);
+  EXPECT_NE(log.find("{SenderID=123, Ch=4,"), std::string::npos);
+  EXPECT_NE(log.find("DataSize=4, Data=<redacted>"), std::string::npos);
   EXPECT_EQ(log.find("raw=["), std::string::npos);
 }
 
-TEST_F(SrpcPacketLogTests, LongRawDumpUsesContinuationLog) {
-  constexpr size_t packetSize = 2100;
-  std::vector<uint8_t> packet(packetSize);
-  for (size_t i = 0; i < packet.size(); i++) {
-    packet[i] = static_cast<uint8_t>(i % 251);
-  }
-
-  srpc->logSrpcPacket(false, 0x7FFF, packet.data(), packet.size());
-  std::string log = supla_test_get_last_log();
-
-  EXPECT_NE(log.find("SRPC raw-cont=["), std::string::npos);
-  EXPECT_EQ(log.find("..."), std::string::npos);
+TEST_F(SrpcPacketLogTests, UnknownCallLogsMetadataOnly) {
+  const uint8_t packet[] = {0xAB, 0xCD};
+  srpc->logSrpcPacket(false, 0x7FFF, packet, sizeof(packet));
+  EXPECT_STREQ(supla_test_get_last_log(), "SRPC RX UNKNOWN(32767) size=2");
 }
 
 TEST_F(SrpcPacketLogTests, RegisterDeviceHeaderUsesContinuationLog) {

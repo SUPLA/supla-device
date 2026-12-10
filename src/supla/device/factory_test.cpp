@@ -15,6 +15,10 @@
 #include <supla/storage/storage.h>
 #include <supla/time.h>
 
+#ifdef ESP_PLATFORM
+#include <sdkconfig.h>
+#endif
+
 #ifdef ESP8266
 #define FLASH_STRLEN(p) strlen_P(p)
 #else
@@ -63,6 +67,13 @@ void FactoryTest::onInit() {
   }
 
   testStage = Supla::TestStage_Init;
+
+#if defined(CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG) && \
+    CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG && !defined(SUPLA_DISABLE_LOGS)
+  SUPLA_LOG_ERROR(
+      "INSECURE: raw SRPC logging enabled. Dumps may expose passwords and "
+      "keys.");
+#endif
 
   if (!selfTestMode) {
     if (Supla::RegisterDevice::getManufacturerId() != getManufacturerId()) {

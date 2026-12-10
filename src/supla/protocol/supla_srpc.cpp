@@ -34,6 +34,19 @@
 #include <supla/tools.h>
 #include <new>
 
+#ifdef ESP_PLATFORM
+#include <sdkconfig.h>
+#endif
+
+#ifndef CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG
+#define CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG 0
+#endif
+
+#if CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG && \
+    (!defined(CONFIG_SUPLA_DEBUG_BUILD) || !CONFIG_SUPLA_DEBUG_BUILD)
+#error "Insecure raw SRPC logging requires a debug build"
+#endif
+
 namespace Supla::Protocol {
 struct CalCfgResultPendingItem {
   int16_t channelNo = 0;
@@ -51,6 +64,24 @@ bool Supla::Protocol::SuplaSrpc::isSuplaSSLEnabled = true;
 static const char wrongCert[] = "SUPLA";
 
 namespace {
+#if CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG && !defined(SUPLA_DISABLE_LOGS)
+void logRawSrpcData(const char *direction, const void *buf, int size) {
+  if (!supla_log_is_enabled(LOG_VERBOSE)) {
+    return;
+  }
+  constexpr int kChunkSize = 48;
+  const auto *bytes = static_cast<const uint8_t *>(buf);
+  while (size > 0) {
+    const int count = size < kChunkSize ? size : kChunkSize;
+    char hex[3 * kChunkSize];
+    generateHexString(bytes, hex, count, ' ');
+    SUPLA_LOG_VERBOSE("SRPC %s Data: [%s]", direction, hex);
+    bytes += count;
+    size -= count;
+  }
+}
+#endif
+
 static_assert(sizeof(TAction_HVAC_Parameters) == 11);
 
 constexpr int kSyncDoneMinProtoVersion = 29;
@@ -233,13 +264,6 @@ bool logSupLanPacket(const char *direction, int callId, const char *callName,
   return true;
 }
 
-void logRawHexDump(const char *direction,
-                   int callId,
-                   const char *callName,
-                   const uint8_t *buf,
-                   size_t size,
-                   bool verbose);
-
 const char *safeCallName(int callId) {
   switch (callId) {
     case SUPLA_DCS_CALL_GETVERSION:
@@ -393,83 +417,6 @@ const char *channelConfigTypeName(unsigned char configType) {
   }
 }
 
-bool shouldDumpRawChannelConfig(const TSD_ChannelConfig *request) {
-  if (request == nullptr) {
-    return false;
-  }
-
-  switch (request->Func) {
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW:
-    case SUPLA_CHANNELFNC_TERRACE_AWNING:
-    case SUPLA_CHANNELFNC_PROJECTOR_SCREEN:
-    case SUPLA_CHANNELFNC_CURTAIN:
-    case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR:
-      return request->ConfigType == SUPLA_CONFIG_TYPE_DEFAULT &&
-             request->ConfigSize == sizeof(TChannelConfig_RollerShutter);
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND:
-    case SUPLA_CHANNELFNC_VERTICAL_BLIND:
-      return request->ConfigType == SUPLA_CONFIG_TYPE_DEFAULT &&
-             request->ConfigSize == sizeof(TChannelConfig_FacadeBlind);
-    case SUPLA_CHANNELFNC_STAIRCASETIMER:
-      return ((request->ConfigType == SUPLA_CONFIG_TYPE_DEFAULT &&
-               request->ConfigSize == sizeof(TChannelConfig_StaircaseTimer)) ||
-              (request->ConfigType == SUPLA_CONFIG_TYPE_EXTENDED &&
-               request->ConfigSize == sizeof(TChannelConfig_PowerSwitch)));
-    case SUPLA_CHANNELFNC_POWERSWITCH:
-    case SUPLA_CHANNELFNC_LIGHTSWITCH:
-      return (request->ConfigType == SUPLA_CONFIG_TYPE_DEFAULT ||
-              request->ConfigType == SUPLA_CONFIG_TYPE_EXTENDED) &&
-             request->ConfigSize == sizeof(TChannelConfig_PowerSwitch);
-    case SUPLA_CHANNELFNC_VALVE_OPENCLOSE:
-    case SUPLA_CHANNELFNC_VALVE_PERCENTAGE:
-      return request->ConfigType == SUPLA_CONFIG_TYPE_DEFAULT &&
-             request->ConfigSize == sizeof(TChannelConfig_Valve);
-    case SUPLA_CHANNELFNC_ACTIONTRIGGER:
-      return request->ConfigType == SUPLA_CONFIG_TYPE_DEFAULT &&
-             request->ConfigSize == sizeof(TChannelConfig_ActionTrigger);
-    case SUPLA_CHANNELFNC_HVAC_THERMOSTAT:
-      return (request->ConfigType == SUPLA_CONFIG_TYPE_DEFAULT &&
-              request->ConfigSize == sizeof(TChannelConfig_HVAC)) ||
-             ((request->ConfigType == SUPLA_CONFIG_TYPE_WEEKLY_SCHEDULE ||
-               request->ConfigType == SUPLA_CONFIG_TYPE_ALT_WEEKLY_SCHEDULE) &&
-              request->ConfigSize == sizeof(TChannelConfig_WeeklySchedule));
-    case SUPLA_CHANNELFNC_HVAC_THERMOSTAT_HEAT_COOL:
-    case SUPLA_CHANNELFNC_HVAC_DRYER:
-    case SUPLA_CHANNELFNC_HVAC_FAN:
-    case SUPLA_CHANNELFNC_HVAC_THERMOSTAT_DIFFERENTIAL:
-    case SUPLA_CHANNELFNC_HVAC_DOMESTIC_HOT_WATER:
-      return request->ConfigType == SUPLA_CONFIG_TYPE_DEFAULT &&
-             request->ConfigSize == sizeof(TChannelConfig_HVAC);
-    case SUPLA_CHANNELFNC_BINARY_SENSOR:
-    case SUPLA_CHANNELFNC_MOTION_SENSOR:
-    case SUPLA_CHANNELFNC_FLOOD_SENSOR:
-    case SUPLA_CHANNELFNC_CONTAINER_LEVEL_SENSOR:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_GATEWAY:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_GATE:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_GARAGEDOOR:
-    case SUPLA_CHANNELFNC_NOLIQUIDSENSOR:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_DOOR:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_ROLLERSHUTTER:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_ROOFWINDOW:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_WINDOW:
-    case SUPLA_CHANNELFNC_HOTELCARDSENSOR:
-    case SUPLA_CHANNELFNC_ALARMARMAMENTSENSOR:
-    case SUPLA_CHANNELFNC_MAILSENSOR:
-    case SUPLA_CHANNELFNC_WINDSENSOR:
-      return request->ConfigType == SUPLA_CONFIG_TYPE_DEFAULT &&
-             request->ConfigSize == sizeof(TChannelConfig_BinarySensor);
-    case SUPLA_CHANNELFNC_THERMOMETER:
-    case SUPLA_CHANNELFNC_HUMIDITY:
-    case SUPLA_CHANNELFNC_HUMIDITYANDTEMPERATURE:
-      return request->ConfigType == SUPLA_CONFIG_TYPE_DEFAULT &&
-             request->ConfigSize ==
-                 sizeof(TChannelConfig_TemperatureAndHumidity);
-    default:
-      return false;
-  }
-}
-
 bool isRegisterDeviceChunkedCall(int callId) {
   return callId == SUPLA_DS_CALL_REGISTER_DEVICE_F ||
          callId == SUPLA_DS_CALL_REGISTER_DEVICE_G;
@@ -579,24 +526,6 @@ void escapeLogString(const char *input,
   }
 
   output[outPos] = '\0';
-}
-
-bool appendLogToken(char *buffer,
-                    size_t bufferSize,
-                    size_t *pos,
-                    const char *token) {
-  if (buffer == nullptr || pos == nullptr || token == nullptr) {
-    return false;
-  }
-
-  size_t tokenLen = strlen(token);
-  if (*pos + tokenLen >= bufferSize) {
-    return false;
-  }
-  memcpy(buffer + *pos, token, tokenLen);
-  *pos += tokenLen;
-  buffer[*pos] = '\0';
-  return true;
 }
 
 void logRegisterDeviceHeader(int callId,
@@ -740,30 +669,11 @@ void logDeviceCalCfgRequest(int callId,
     return;
   }
 
-  if (request->Command == SUPLA_CALCFG_CMD_SET_CFG_MODE_PASSWORD) {
-    SUPLA_LOG_DEBUG(
-        "SRPC %s %s(%d) size=%zu {SenderID=%" PRId32
-        ", Ch=%" PRId32 ", Cmd=%" PRId32
-        ", SuperAuth=%u, DataType=%" PRId32 ", DataSize=%" PRIu32
-        ", Data=<redacted>}",
-        direction,
-        callName,
-        callId,
-        size,
-        static_cast<int32_t>(request->SenderID),
-        static_cast<int32_t>(request->ChannelNumber),
-        static_cast<int32_t>(request->Command),
-        static_cast<unsigned int>(request->SuperUserAuthorized),
-        static_cast<int32_t>(request->DataType),
-        static_cast<uint32_t>(request->DataSize));
-    return;
-  }
-
   SUPLA_LOG_DEBUG(
       "SRPC %s %s(%d) size=%zu {SenderID=%" PRId32
       ", Ch=%" PRId32 ", Cmd=%" PRId32
       ", SuperAuth=%u, DataType=%" PRId32 ", DataSize=%" PRIu32
-      "}",
+      ", Data=<redacted>}",
       direction,
       callName,
       callId,
@@ -774,132 +684,16 @@ void logDeviceCalCfgRequest(int callId,
       static_cast<unsigned int>(request->SuperUserAuthorized),
       static_cast<int32_t>(request->DataType),
       static_cast<uint32_t>(request->DataSize));
-
-  const size_t headerSize = offsetof(TSD_DeviceCalCfgRequest, Data);
-  const size_t dataSize = static_cast<size_t>(request->DataSize);
-  if (dataSize == 0) {
-    SUPLA_LOG_DEBUG("SRPC %s %s(%d) {Data=<empty>}",
-                    direction,
-                    callName,
-                    callId);
-    return;
-  }
-  if (dataSize > SUPLA_CALCFG_DATA_MAXSIZE) {
-    SUPLA_LOG_DEBUG(
-        "SRPC %s %s(%d) {Data=<invalid-size>, DataSize=%zu}",
-        direction,
-        callName,
-        callId,
-        dataSize);
-    return;
-  }
-  if (size < headerSize || dataSize > size - headerSize) {
-    const size_t availableSize = size > headerSize ? size - headerSize : 0;
-    (void)(availableSize);
-    SUPLA_LOG_DEBUG(
-        "SRPC %s %s(%d) {Data=<truncated>, DataSize=%zu, "
-        "Available=%zu}",
-        direction,
-        callName,
-        callId,
-        dataSize,
-        availableSize);
-    return;
-  }
-
-  logRawHexDump(direction,
-                callId,
-                callName,
-                reinterpret_cast<const uint8_t *>(request->Data),
-                dataSize,
-                false);
-}
-
-void logChannelConfigRawPayload(int callId,
-                                const TSD_ChannelConfig *request,
-                                const char *direction,
-                                const char *callName) {
-  if (!supla_log_is_enabled(LOG_VERBOSE)) {
-    return;
-  }
-  Supla::LogIndent payloadIndent;
-  logRawHexDump(direction,
-                callId,
-                callName,
-                reinterpret_cast<const uint8_t *>(request->Config),
-                request->ConfigSize,
-                true);
-}
-
-void logChannelConfigOcrPayload(int callId,
-                                const TSD_ChannelConfig *request,
-                                const char *direction,
-                                const char *callName) {
-  if (request->ConfigSize < sizeof(TChannelConfig_OCR)) {
-    SUPLA_LOG_DEBUG(
-        "SRPC %s %s(%d) {Ch=%u, Func=%" PRId32 ", "
-        "CfgType=%u(%s), CfgSize=%u, OCR=<truncated>}",
-        direction,
-        callName,
-        callId,
-        static_cast<unsigned int>(request->ChannelNumber),
-        static_cast<int32_t>(request->Func),
-        static_cast<unsigned int>(request->ConfigType),
-        channelConfigTypeName(request->ConfigType),
-        static_cast<unsigned int>(request->ConfigSize));
-    return;
-  }
-
-  TChannelConfig_OCR ocrConfig = {};
-  memcpy(&ocrConfig, request->Config, sizeof(ocrConfig));
-  ocrConfig.AuthKey[sizeof(ocrConfig.AuthKey) - 1] = '\0';
-  ocrConfig.Host[sizeof(ocrConfig.Host) - 1] = '\0';
-
-  char escapedHost[128] = {};
-  escapeLogString(
-      ocrConfig.Host, sizeof(ocrConfig.Host), escapedHost, sizeof(escapedHost));
-
-  SUPLA_LOG_DEBUG(
-      "SRPC %s %s(%d) {Ch=%u, Func=%" PRId32 ", "
-      "CfgType=%u(%s), CfgSize=%u, OCR={AuthKey=<redacted>, "
-      "Host=\"%s\", PhotoSec=%" PRIu32 ", LightMode=0x%" PRIX32
-      "%08" PRIX32 ", LightLevel=%u, MaxInc=0x%" PRIX32
-      "%08" PRIX32 ", AvailLightModes=0x%" PRIX32 "%08" PRIX32 "}}",
-      direction,
-      callName,
-      callId,
-      static_cast<unsigned int>(request->ChannelNumber),
-      static_cast<int32_t>(request->Func),
-      static_cast<unsigned int>(request->ConfigType),
-      channelConfigTypeName(request->ConfigType),
-      static_cast<unsigned int>(request->ConfigSize),
-      escapedHost,
-      static_cast<uint32_t>(ocrConfig.PhotoIntervalSec),
-      PRINTF_UINT64_HEX(ocrConfig.LightingMode),
-      static_cast<unsigned int>(ocrConfig.LightingLevel),
-      PRINTF_UINT64_HEX(ocrConfig.MaximumIncrement),
-      PRINTF_UINT64_HEX(ocrConfig.AvailableLightingModes));
 }
 
 void logSetChannelConfigRequest(int callId,
                                 const TSD_ChannelConfig *request,
                                 const char *direction,
                                 const char *callName,
-                                size_t size,
-                                bool dumpPayload) {
-  if (request == nullptr) {
-    return;
-  }
-
-  const size_t headerSize = offsetof(TSD_ChannelConfig, Config);
-  const size_t configSize = static_cast<size_t>(request->ConfigSize);
-  const char *configTypeName = channelConfigTypeName(request->ConfigType);
-  (void)configTypeName;
-
+                                size_t size) {
   SUPLA_LOG_DEBUG(
       "SRPC %s %s(%d) size=%zu {Ch=%u, Func=%" PRId32
-      ", "
-      "CfgType=%u(%s), CfgSize=%u%s}",
+      ", CfgType=%u(%s), CfgSize=%u, Cfg=<redacted>}",
       direction,
       callName,
       callId,
@@ -907,49 +701,8 @@ void logSetChannelConfigRequest(int callId,
       static_cast<unsigned int>(request->ChannelNumber),
       static_cast<int32_t>(request->Func),
       static_cast<unsigned int>(request->ConfigType),
-      configTypeName,
-      static_cast<unsigned int>(request->ConfigSize),
-      dumpPayload ? "" : ", Cfg=<redacted>");
-
-  if (!dumpPayload) {
-    return;
-  }
-
-  if (configSize == 0) {
-    SUPLA_LOG_DEBUG("SRPC %s %s(%d) {Cfg=<empty>}",
-                    direction,
-                    callName,
-                    callId);
-    return;
-  }
-
-  if (size < headerSize + configSize) {
-    SUPLA_LOG_DEBUG(
-        "SRPC %s %s(%d) {Cfg=<truncated>, expected=%zu}",
-        direction,
-        callName,
-        callId,
-        headerSize + configSize);
-    return;
-  }
-
-  switch (request->ConfigType) {
-    case SUPLA_CONFIG_TYPE_OCR:
-      logChannelConfigOcrPayload(callId, request, direction, callName);
-      return;
-    case SUPLA_CONFIG_TYPE_DEFAULT:
-    case SUPLA_CONFIG_TYPE_WEEKLY_SCHEDULE:
-    case SUPLA_CONFIG_TYPE_ALT_WEEKLY_SCHEDULE:
-    case SUPLA_CONFIG_TYPE_EXTENDED:
-      logChannelConfigRawPayload(callId, request, direction, callName);
-      return;
-    default:
-      SUPLA_LOG_DEBUG("SRPC %s %s(%d) {Cfg=<unsupported type>}",
-                      direction,
-                      callName,
-                      callId);
-      return;
-  }
+      channelConfigTypeName(request->ConfigType),
+      static_cast<unsigned int>(request->ConfigSize));
 }
 
 void logDeviceChannelValueChanged(int callId,
@@ -973,100 +726,6 @@ void logDeviceChannelValueChanged(int callId,
       static_cast<unsigned int>(value->Offline),
       static_cast<uint32_t>(value->ValidityTimeSec),
       valueHex);
-}
-
-void logRawHexDump(const char *direction,
-                   int callId,
-                   const char *callName,
-                   const uint8_t *buf,
-                   size_t size,
-                   bool verbose) {
-  const size_t rleThreshold = 6;
-#if defined(ESP8266) || defined(ARDUINO_ARCH_ESP8266) || defined(ESP32) || \
-    defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM) || \
-    defined(SUPLA_DEVICE_ESP32) || defined(__AVR__) || defined(ARDUINO_ARCH_AVR)
-  constexpr size_t rawLogBufferSize = 256;
-  // supla_device_logf() has a 256-byte formatted-log buffer.  Leave room for
-  // the metadata prefix on the first chunk and use a shorter continuation
-  // prefix for the remaining chunks.
-  constexpr size_t rawLogFirstChunkSize = 176;
-  constexpr size_t rawLogContinuationChunkSize = 232;
-#else
-  constexpr size_t rawLogBufferSize = 2048;
-  constexpr size_t rawLogFirstChunkSize = rawLogBufferSize;
-  constexpr size_t rawLogContinuationChunkSize = rawLogBufferSize;
-#endif
-  char tmp[rawLogBufferSize] = {};
-  size_t pos = 0;
-  bool firstChunk = true;
-
-  auto flushChunk = [&]() {
-    if (pos == 0 && !firstChunk) {
-      return;
-    }
-
-    if (firstChunk) {
-      if (verbose) {
-        SUPLA_LOG_VERBOSE("SRPC %s %s(%d) size=%zu raw=[%s]",
-                          direction,
-                          callName,
-                          callId,
-                          size,
-                          tmp);
-      } else {
-        SUPLA_LOG_DEBUG("SRPC %s %s(%d) size=%zu raw=[%s]",
-                        direction,
-                        callName,
-                        callId,
-                        size,
-                        tmp);
-      }
-      firstChunk = false;
-    } else if (verbose) {
-      SUPLA_LOG_VERBOSE("SRPC raw-cont=[%s]", tmp);
-    } else {
-      SUPLA_LOG_DEBUG("SRPC raw-cont=[%s]", tmp);
-    }
-
-    pos = 0;
-    tmp[0] = '\0';
-  };
-
-  auto appendChunk = [&](const char *token) {
-    const size_t tokenLen = strlen(token);
-    const size_t chunkLimit =
-        firstChunk ? rawLogFirstChunkSize : rawLogContinuationChunkSize;
-    if (pos + tokenLen >= chunkLimit) {
-      flushChunk();
-    }
-    if (!appendLogToken(tmp, sizeof(tmp), &pos, token)) {
-      flushChunk();
-      appendLogToken(tmp, sizeof(tmp), &pos, token);
-    }
-  };
-
-  size_t i = 0;
-  for (; i < size;) {
-    size_t run = 1;
-    while (i + run < size && buf[i + run] == buf[i]) {
-      run++;
-    }
-
-    if (run >= rleThreshold) {
-      char runToken[32] = {};
-      snprintf(runToken, sizeof(runToken), "%02X{%zu} ", buf[i], run);
-      appendChunk(runToken);
-      i += run;
-      continue;
-    }
-
-    char byteToken[4] = {};
-    snprintf(byteToken, sizeof(byteToken), "%02X ", buf[i]);
-    appendChunk(byteToken);
-    i++;
-  }
-
-  flushChunk();
 }
 
 #endif  // SUPLA_SRPC_PACKET_LOG_ENABLED && !SUPLA_DISABLE_LOGS
@@ -1223,18 +882,12 @@ void Supla::Protocol::SuplaSrpc::logSrpcPacket(bool send,
     return;
   }
 
-  if (callId == SUPLA_SD_CALL_SET_CHANNEL_CONFIG ||
-      callId == SUPLA_DS_CALL_SET_CHANNEL_CONFIG) {
-    if (size >= offsetof(TSD_ChannelConfig, Config)) {
-      auto *request = reinterpret_cast<const TSD_ChannelConfig *>(buf);
-      logSetChannelConfigRequest(callId,
-                                 request,
-                                 direction,
-                                 callName,
-                                 size,
-                                 shouldDumpRawChannelConfig(request));
-      return;
-    }
+  if ((callId == SUPLA_SD_CALL_SET_CHANNEL_CONFIG ||
+       callId == SUPLA_DS_CALL_SET_CHANNEL_CONFIG) &&
+      buf != nullptr && size >= offsetof(TSD_ChannelConfig, Config)) {
+    const auto *request = reinterpret_cast<const TSD_ChannelConfig *>(buf);
+    logSetChannelConfigRequest(callId, request, direction, callName, size);
+    return;
   }
 
   if (callId == SUPLA_DCS_CALL_SET_CHANNEL_CAPTION &&
@@ -1295,7 +948,13 @@ void Supla::Protocol::SuplaSrpc::logSrpcPacket(bool send,
     return;
   }
 
-  logRawHexDump(direction, callId, callName, buf, size, verbose);
+  if (verbose) {
+    SUPLA_LOG_VERBOSE("SRPC %s %s(%d) size=%zu",
+                      direction, callName, callId, size);
+  } else {
+    SUPLA_LOG_DEBUG("SRPC %s %s(%d) size=%zu",
+                    direction, callName, callId, size);
+  }
 }
 
 const char *Supla::Protocol::SuplaSrpc::callIdToName(int callId) {
@@ -1532,6 +1191,12 @@ void Supla::Protocol::SuplaSrpc::onInit() {
     return;
   }
 
+#if CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG && !defined(SUPLA_DISABLE_LOGS)
+  SUPLA_LOG_WARNING(
+      "INSECURE: raw SRPC logging enabled. Dumps may expose passwords and "
+      "keys.");
+#endif
+
   if (tlsConfigured()) {
     auto cfg = Supla::Storage::ConfigInstance();
 
@@ -1571,7 +1236,12 @@ _supla_int_t Supla::dataRead(void *buf, _supla_int_t count, void *userParams) {
     srpcLayer->markWriteFailure();
     return 0;
   }
-  return srpcLayer->client->read(reinterpret_cast<uint8_t *>(buf), count);
+  const auto received =
+      srpcLayer->client->read(reinterpret_cast<uint8_t *>(buf), count);
+#if CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG && !defined(SUPLA_DISABLE_LOGS)
+  logRawSrpcData("RX", buf, received);
+#endif
+  return received;
 }
 
 _supla_int_t Supla::dataWrite(void *buf, _supla_int_t count, void *userParams) {
@@ -1594,6 +1264,9 @@ _supla_int_t Supla::dataWrite(void *buf, _supla_int_t count, void *userParams) {
   }
   _supla_int_t r =
       srpcLayer->client->write(reinterpret_cast<uint8_t *>(buf), count);
+#if CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG && !defined(SUPLA_DISABLE_LOGS)
+  logRawSrpcData("TX", buf, r);
+#endif
   if (r == count) {
     srpcLayer->updateLastSentTime();
   } else {

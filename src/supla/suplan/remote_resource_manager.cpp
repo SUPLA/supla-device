@@ -6,6 +6,7 @@
 #include <string.h>
 #include <inttypes.h>
 #include <supla/log_wrapper.h>
+#include <supla/suplan/bootstrap.h>
 #include <supla/suplan/suplan_server_associations.h>
 #include <supla/suplan/resource_binding_manager.h>
 namespace Supla {
@@ -39,6 +40,12 @@ RemoteResourceManager::~RemoteResourceManager() {
   unregisterBackend(RemoteDelivery::ServerStream);
   unregisterBackend(RemoteDelivery::SupLanPeer);
 }
+bool RemoteResourceManager::allocateResource(int index) {
+  if (!cache_) cache_.reset(allocateSupLan<Cache>());
+  if (!cache_) return false;
+  clearResource(index);
+  return true;
+}
 RemoteResourceManager::Resource *RemoteResourceManager::find(
     const SupLan::ResourceId &id) {
   if (id.type != SupLan::kResourceTypeChannel) return nullptr;
@@ -65,7 +72,8 @@ int RemoteResourceManager::readyPeer(const Resource &resource,
 
 RemoteResourceManager::PeerPresence *RemoteResourceManager::peerPresence(
     uint8_t index) {
-  if (!peers_ || index >= SUPLAN_MAX_PERSISTENT_PEERS) return nullptr;
+  if (!cache_ || !peers_ || index >= SUPLAN_MAX_PERSISTENT_PEERS)
+    return nullptr;
   const auto peer = peers_->get(index);
   const bool eligible = peer && peer->destination &&
       peer->contextBytes[0] == SupLan::kAuthorityServer &&
@@ -77,7 +85,7 @@ RemoteResourceManager::PeerPresence *RemoteResourceManager::reconcilePeer(
     uint8_t index, const SupLan::PeerRecord *peer) {
   // The caller has already checked this slot's SERVER Destination ownership.
   // No callbacks or PeerTable mutation occur between that check and this call.
-  auto &state = peerPresence_[index];
+  auto &state = cache_->presence[index];
   if (peer && state.bound &&
       memcmp(state.locator, peer->peerLocator, 16) == 0) return &state;
   if (state.bound) {
@@ -85,7 +93,7 @@ RemoteResourceManager::PeerPresence *RemoteResourceManager::reconcilePeer(
     // Also fence other borrowed views, not just the resource being reconciled.
     // Its transport cleanup only queries the production read-only
     // bindingSessionNeeded hook; it cannot reenter resource admission.
-    for (auto &resource : resources_) {
+    for (auto &resource : cache_->resources) {
       if (!resource.used() || resource.peerIndex != index) continue;
       if (runtime_) runtime_->removeReadDependency(index, resource.resource());
       invalidate(&resource);
@@ -200,7 +208,7 @@ void RemoteResourceManager::refreshResource(RemoteChannelResource &entry,
        runtime_->readNeedsRefresh(resource.peerIndex, resource.resource()))) ||
       runtime_->recoveryStatus(resource.peerIndex).sleeping ||
       !runtime_->requestRead(resource.peerIndex, resource.resource())) return;
-  auto &peer = peerPresence_[resource.peerIndex];
+  auto &peer = cache_->presence[resource.peerIndex];
   const int32_t awakeRemaining = peer.wakeUntilMs - nowMs;
   if (peer.awake && awakeRemaining > 0)
     runtime_->refreshPeer(resource.peerIndex, awakeRemaining, false);
@@ -283,10 +291,11 @@ void RemoteResourceManager::receive(uint8_t peerIndex,
 RemoteResourceManager::SnapshotSummary
 RemoteResourceManager::snapshotSummary(uint32_t nowMs) const {
   SnapshotSummary result;
-  for (const auto &intent : intents_)
+  if (!cache_) return result;
+  for (const auto &intent : cache_->consumers)
     if (intent.consumerId && (intent.permissions & SupLan::kPermissionRead))
       ++result.consumers;
-  for (const auto &resource : resources_) {
+  for (const auto &resource : cache_->resources) {
     if (!resource.used() || !(resource.permissions & SupLan::kPermissionRead))
       continue;
     ++result.resources;
@@ -312,7 +321,8 @@ RemoteResourceManager::snapshotSummary(uint32_t nowMs) const {
 
 void RemoteResourceManager::sessionChanged(uint8_t peerIndex) {
   ChannelHandle::observationsChanged();
-  for (auto &resource : resources_) {
+  if (!cache_) return;
+  for (auto &resource : cache_->resources) {
     if (resource.used() && resource.peerIndex == peerIndex &&
         resource.hasSnapshot) {
       resource.continuityPending = true;
@@ -324,11 +334,12 @@ void RemoteResourceManager::sessionChanged(uint8_t peerIndex) {
 void RemoteResourceManager::authorizationChanged() {
   // A change during this sweep makes the next reconcileResource() sweep again.
   if (peers_) authorizationRevision_ = peers_->revision();
+  if (!cache_) return;
   // Removed peers can have no resources left; retain a same-identity quota
   // through ACL edits, but never through an observed association replacement.
   for (int i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i)
-    if (peerPresence_[i].bound) peerPresence(i);
-  for (auto &resource : resources_) {
+    if (cache_->presence[i].bound) peerPresence(i);
+  for (auto &resource : cache_->resources) {
     if (!resource.used()) continue;
     reconcile(&resource);
   }
@@ -336,7 +347,7 @@ void RemoteResourceManager::authorizationChanged() {
 bool RemoteResourceManager::allowPresence(uint8_t index, uint32_t nowMs) {
   auto peer = peerPresence(index);
   if (!peer) return false;
-  for (auto &resource : resources_) {
+  for (auto &resource : cache_->resources) {
     if (!resource.used()) continue;
     reconcileResource(resource);
     if (!(resource.effective & resource.permissions &
@@ -356,7 +367,7 @@ void RemoteResourceManager::peerAwake(uint8_t index, uint16_t window,
                                       bool reset, const uint8_t nonce[16],
                                       uint32_t nowMs) {
   if (!nonce || (!reset && !window) || !allowPresence(index, nowMs)) return;
-  auto &peer = peerPresence_[index];
+  auto &peer = cache_->presence[index];
   if (peer.hasHintNonce && memcmp(nonce, peer.lastHintNonce, 16) == 0) return;
   // Admission/release of a Channel cannot reset this association's quota.
   ++peer.hintCount;
@@ -367,7 +378,7 @@ void RemoteResourceManager::peerAwake(uint8_t index, uint16_t window,
     peer.awake = true;
   }
   bool refresh = false;
-  for (auto &resource : resources_) {
+  for (auto &resource : cache_->resources) {
     if (!resource.used()) continue;
     reconcileResource(resource);
     if (!(resource.effective & resource.permissions &

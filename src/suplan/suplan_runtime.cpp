@@ -428,7 +428,7 @@ int Runtime::findFreeRetry() const {
 
 int Runtime::findFreeInterest() const {
   for (uint16_t i = 0; i < SUPLAN_MAX_RUNTIME_INTERESTS; ++i) {
-    if (!interests_[i].used) {
+    if (!interests_[i].used()) {
       return i;
     }
   }
@@ -469,7 +469,7 @@ void Runtime::updatePoolHighWater() {
     used[4] += locates_[i].used ? 1 : 0;
   }
   for (uint16_t i = 0; i < SUPLAN_MAX_RUNTIME_INTERESTS; ++i) {
-    used[5] += interests_[i].used ? 1 : 0;
+    used[5] += interests_[i].used() ? 1 : 0;
   }
   used[6] = fragmentReassembler_.active() ? 1 : 0;
   for (uint8_t i = 0; i < SUPLAN_MAX_RETRY_SLOTS; ++i) {
@@ -511,7 +511,7 @@ PoolDiagnostics Runtime::poolDiagnostics() const {
     result.locates.used += locates_[i].used ? 1 : 0;
   }
   for (uint16_t i = 0; i < SUPLAN_MAX_RUNTIME_INTERESTS; ++i) {
-    result.interests.used += interests_[i].used ? 1 : 0;
+    result.interests.used += interests_[i].used() ? 1 : 0;
   }
   for (uint8_t i = 0; i < SUPLAN_MAX_RETRY_SLOTS; ++i) {
     result.retries.used += retries_[i].isUsed() ? 1 : 0;
@@ -621,11 +621,11 @@ bool Runtime::knownSession(void *context, uint64_t sessionId) {
 
 int Runtime::findReadDependency(uint8_t peerIndex,
                                 const ResourceId &resource) const {
+  if (resource.type != kResourceTypeChannel) return -1;
   for (uint16_t i = 0; i < SUPLAN_MAX_READ_DEPENDENCIES; ++i) {
     const ReadDependency &entry = dependencies_[i];
     if (entry.used && entry.peerIndex == peerIndex &&
-        entry.resourceType == resource.type &&
-        entry.resourceId == resource.id) {
+        readChannelIds_[i] == resource.id) {
       return i;
     }
   }
@@ -683,7 +683,8 @@ Runtime::ReadRecoverySummary Runtime::readRecoverySummary(
   if (peer.scheduled && !peer.active &&
       static_cast<int32_t>(peer.nextRefreshMs - now) > 0)
     result.backoffRemainingMs = peer.nextRefreshMs - now;
-  for (const auto &entry : dependencies_) {
+  for (uint16_t i = 0; i < SUPLAN_MAX_READ_DEPENDENCIES; ++i) {
+    const auto &entry = dependencies_[i];
     if (!entry.used || !entry.needsRefresh || entry.peerIndex != peerIndex)
       continue;
     uint8_t phase = entry.pending ? 1 : 0;
@@ -692,15 +693,15 @@ Runtime::ReadRecoverySummary Runtime::readRecoverySummary(
     for (const auto &retry : retries_) {
       if (!retry.isUsed() || !(retry.flags & kRetryReadRequest) ||
           retry.peerIndex != peerIndex ||
-          retry.resource.type != entry.resourceType ||
-          retry.resource.id != entry.resourceId) continue;
+          retry.resource.type != kResourceTypeChannel ||
+          retry.resource.id != readChannelIds_[i]) continue;
       phase = (retry.flags & kRetryAwaitingReadState) ? 3 : 2;
       attempts = retry.attempts;
       age = now - retry.lastTransmitMs;
       break;
     }
     if (!result.waiting) {
-      result.example = {entry.resourceType, entry.resourceId};
+      result.example = dependencyResource(i);
       result.examplePhase = phase;
       result.exampleAttempts = attempts;
       result.exampleTimerAgeMs = age;
@@ -862,10 +863,11 @@ void Runtime::noteReachability(uint8_t peerIndex) {
 void Runtime::pruneReadDependencies() {
   enum { kRefresh = 1, kRemoved = 2 };
   uint8_t state[SUPLAN_MAX_PERSISTENT_PEERS] = {};
-  for (const auto &entry : dependencies_) {
+  for (uint16_t i = 0; i < SUPLAN_MAX_READ_DEPENDENCIES; ++i) {
+    const auto &entry = dependencies_[i];
     if (!entry.used) continue;
     const uint8_t peer = entry.peerIndex;
-    const ResourceId resource = {entry.resourceType, entry.resourceId};
+    const ResourceId resource = dependencyResource(i);
     if (readAuthorized(peer, resource)) {
       if (entry.needsRefresh) state[peer] |= kRefresh;
     } else {
@@ -1247,10 +1249,6 @@ bool Runtime::requestRead(uint8_t peerIndex, const ResourceId &resource) {
     for (uint16_t i = 0; i < SUPLAN_MAX_READ_DEPENDENCIES; ++i) {
       if (!dependencies_[i].used) {
         slot = i;
-        dependencies_[i].used = true;
-        dependencies_[i].peerIndex = peerIndex;
-        dependencies_[i].resourceType = resource.type;
-        dependencies_[i].resourceId = resource.id;
         break;
       }
     }
@@ -1261,14 +1259,10 @@ bool Runtime::requestRead(uint8_t peerIndex, const ResourceId &resource) {
     // currently denied dependency; do not globally prune on every request.
     for (uint16_t i = 0; i < SUPLAN_MAX_READ_DEPENDENCIES; ++i) {
       const auto &entry = dependencies_[i];
-      const ResourceId old = {entry.resourceType, entry.resourceId};
+      const ResourceId old = dependencyResource(i);
       if (!readAuthorized(entry.peerIndex, old)) {
         removeReadDependency(entry.peerIndex, old);
         slot = i;
-        dependencies_[i].used = true;
-        dependencies_[i].peerIndex = peerIndex;
-        dependencies_[i].resourceType = resource.type;
-        dependencies_[i].resourceId = resource.id;
         break;
       }
     }
@@ -1279,6 +1273,11 @@ bool Runtime::requestRead(uint8_t peerIndex, const ResourceId &resource) {
         SUPLAN_MAX_READ_DEPENDENCIES, peerIndex, resource);
     ++diagnostics_.poolReject;
     return false;
+  }
+  if (!existing) {
+    dependencies_[slot].used = true;
+    dependencies_[slot].peerIndex = peerIndex;
+    readChannelIds_[slot] = resource.id;
   }
   if (dependencies_[slot].pending || dependencies_[slot].batchWaiting) {
     return true;
@@ -1316,11 +1315,12 @@ bool Runtime::startDeviceRead(SessionEntry &session, uint32_t now) {
   if (!readRole(peerIndex) ||
       !decodePeerContext(peer->contextBytes, &context)) return false;
   unsigned count = 0;
-  for (const auto &entry : dependencies_) {
+  for (uint16_t i = 0; i < SUPLAN_MAX_READ_DEPENDENCIES; ++i) {
+    const auto &entry = dependencies_[i];
     if (entry.used && entry.peerIndex == peerIndex && entry.needsRefresh &&
         !entry.pending && !entry.batchAttempted &&
-        peers_->authorize(peerIndex, {entry.resourceType, entry.resourceId},
-                          kPermissionRead) && ++count == 2) break;
+        peers_->authorize(peerIndex, dependencyResource(i), kPermissionRead) &&
+        ++count == 2) break;
   }
   if (count < 2) return false;
   applicationBuffer_[0] = kMessageClassNative;
@@ -1343,11 +1343,11 @@ bool Runtime::startDeviceRead(SessionEntry &session, uint32_t now) {
 #if SUPLAN_READ_PROFILING_ENABLED
   ++readProfile_.window.deviceReadTx;
 #endif
-  for (auto &entry : dependencies_) {
+  for (uint16_t i = 0; i < SUPLAN_MAX_READ_DEPENDENCIES; ++i) {
+    auto &entry = dependencies_[i];
     if (entry.used && entry.peerIndex == peerIndex && entry.needsRefresh &&
         !entry.pending && !entry.batchAttempted &&
-        peers_->authorize(peerIndex, {entry.resourceType, entry.resourceId},
-                          kPermissionRead)) {
+        peers_->authorize(peerIndex, dependencyResource(i), kPermissionRead)) {
       entry.batchAttempted = true;
       entry.batchWaiting = true;
     }
@@ -1435,7 +1435,7 @@ void Runtime::dispatchReads() {
 #endif
       continue;
     }
-    const ResourceId resource = {entry.resourceType, entry.resourceId};
+    const ResourceId resource = dependencyResource(slot);
     if (!readAdmitted(peerIndex, resource)) {
       removeReadDependency(peerIndex, resource);
       continue;
@@ -3246,17 +3246,17 @@ void Runtime::publishDeviceReads() {
 void Runtime::pruneInterests(uint32_t now, bool rights) {
   for (uint16_t i = 0; i < SUPLAN_MAX_RUNTIME_INTERESTS; ++i) {
     RuntimeInterest &interest = interests_[i];
-    if (!interest.used) continue;
+    if (!interest.used()) continue;
     const bool expired =
-        now - interest.lastRefreshMs >= kRuntimeInterestTimeoutMs;
+        now - interestRefreshMs_[i] >= kRuntimeInterestTimeoutMs;
     if (expired || (rights &&
         (interest.resourceType == kResourceTypeDevice
-             ? !hasDeviceReadChannel(interest.peerIndex, interest.resource())
+             ? !hasDeviceReadChannel(interest.peerIndex, interestResource(i))
              : !isLocalSource(peers_->get(interest.peerIndex)) ||
                  !(peers_->effectivePermissions(interest.peerIndex,
-                                                interest.resource()) &
+                                                interestResource(i)) &
                    (kPermissionRead | kPermissionActionTrigger))))) {
-      memset(&interest, 0, sizeof(interest));
+      interest = {};
     }
   }
 }
@@ -3274,11 +3274,11 @@ bool Runtime::addInterest(uint8_t peerIndex, const ResourceId &resource,
 
 bool Runtime::rememberInterest(uint8_t peerIndex, const ResourceId &resource) {
   for (uint16_t i = 0; i < SUPLAN_MAX_RUNTIME_INTERESTS; ++i) {
-    RuntimeInterest *interest = &interests_[i];
-    if (interest->used && interest->peerIndex == peerIndex &&
-        interest->resourceType == resource.type &&
-        interest->resourceId == resource.id) {
-      interest->lastRefreshMs = datagrams_->nowMs();
+    const auto &interest = interests_[i];
+    if (interest.used() && interest.peerIndex == peerIndex &&
+        interest.resourceType == resource.type &&
+        interestIds_[i] == resource.id) {
+      interestRefreshMs_[i] = datagrams_->nowMs();
       updatePoolHighWater();
       return true;
     }
@@ -3297,11 +3297,9 @@ bool Runtime::rememberInterest(uint8_t peerIndex, const ResourceId &resource) {
     ++diagnostics_.poolReject;
     return false;
   }
-  interests_[slot].used = true;
-  interests_[slot].peerIndex = peerIndex;
-  interests_[slot].resourceType = resource.type;
-  interests_[slot].resourceId = resource.id;
-  interests_[slot].lastRefreshMs = datagrams_->nowMs();
+  interests_[slot] = {peerIndex, resource.type};
+  interestIds_[slot] = resource.id;
+  interestRefreshMs_[slot] = datagrams_->nowMs();
   updatePoolHighWater();
   return true;
 }
@@ -3309,9 +3307,9 @@ bool Runtime::rememberInterest(uint8_t peerIndex, const ResourceId &resource) {
 bool Runtime::interested(uint8_t peerIndex, const ResourceId &resource) const {
   for (uint16_t i = 0; i < SUPLAN_MAX_RUNTIME_INTERESTS; ++i) {
     const RuntimeInterest &interest = interests_[i];
-    if (interest.used && interest.peerIndex == peerIndex &&
+    if (interest.used() && interest.peerIndex == peerIndex &&
         ((interest.resourceType == resource.type &&
-          interest.resourceId == resource.id) ||
+          interestIds_[i] == resource.id) ||
          (interest.resourceType == kResourceTypeDevice &&
           resource.type == kResourceTypeChannel))) {
       return true;
@@ -4163,11 +4161,11 @@ void Runtime::refreshPeer(uint8_t peerIndex, uint16_t window, bool reset) {
   if (reset) emit(DiagnosticEvent::ResetRx, peerIndex);
   noteReachability(peerIndex);
   bool pending = false;
-  for (auto &dependency : dependencies_) {
+  for (uint16_t i = 0; i < SUPLAN_MAX_READ_DEPENDENCIES; ++i) {
+    auto &dependency = dependencies_[i];
     if (!dependency.used || dependency.peerIndex != peerIndex) continue;
     if (reset) {
-      emit(DiagnosticEvent::ReadRefresh, peerIndex,
-           {dependency.resourceType, dependency.resourceId}, 1);
+      emit(DiagnosticEvent::ReadRefresh, peerIndex, dependencyResource(i), 1);
       dependency.needsRefresh = true;
     }
     pending = pending || dependency.needsRefresh;
@@ -4211,14 +4209,15 @@ void Runtime::resumeRetainedInterests() {
   // Explicit wake with a retained table is not five minutes of awake-time
   // inactivity. Refresh only recipients still authorized by the current ACL.
   const uint32_t now = datagrams_->nowMs();
-  for (auto &interest : interests_) {
-    if (!interest.used) continue;
+  for (uint16_t i = 0; i < SUPLAN_MAX_RUNTIME_INTERESTS; ++i) {
+    auto &interest = interests_[i];
+    if (!interest.used()) continue;
     if (interest.resourceType == kResourceTypeDevice
-            ? hasDeviceReadChannel(interest.peerIndex, interest.resource())
+            ? hasDeviceReadChannel(interest.peerIndex, interestResource(i))
             : isLocalSource(peers_->get(interest.peerIndex)) &&
-                peers_->authorize(interest.peerIndex, interest.resource(),
+                peers_->authorize(interest.peerIndex, interestResource(i),
                                   kPermissionRead)) {
-      interest.lastRefreshMs = now;
+      interestRefreshMs_[i] = now;
     } else {
       interest = {};
     }
@@ -4226,8 +4225,9 @@ void Runtime::resumeRetainedInterests() {
 }
 void Runtime::publishCurrentInterests(uint8_t peerIndex) {
   if (!application_) return;
-  for (const auto &interest : interests_) {
-    if (!interest.used ||
+  for (uint16_t i = 0; i < SUPLAN_MAX_RUNTIME_INTERESTS; ++i) {
+    const auto &interest = interests_[i];
+    if (!interest.used() ||
         (peerIndex != 0xff && interest.peerIndex != peerIndex)) continue;
     if (interest.resourceType == kResourceTypeDevice) {
       for (auto &session : sessions_) {
@@ -4240,15 +4240,15 @@ void Runtime::publishCurrentInterests(uint8_t peerIndex) {
       continue;
     }
     if (!isLocalSource(peers_->get(interest.peerIndex)) ||
-        !peers_->authorize(interest.peerIndex, interest.resource(),
+        !peers_->authorize(interest.peerIndex, interestResource(i),
                             kPermissionRead)) continue;
     uint8_t snapshot[kChannelStateSize];
     size_t size = 0;
     bool eventOnly = false;
-    if (application_->readResource(interest.resource(), &eventOnly, snapshot,
+    if (application_->readResource(interestResource(i), &eventOnly, snapshot,
                                    sizeof(snapshot), &size) && !eventOnly) {
-      publishStateParts(interest.peerIndex, interest.resource(), 6, nullptr, 0,
-                         snapshot, size, true);
+      publishStateParts(interest.peerIndex, interestResource(i), 6, nullptr,
+                        0, snapshot, size, true);
     }
   }
 }

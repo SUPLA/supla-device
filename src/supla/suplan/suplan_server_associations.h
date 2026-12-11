@@ -12,9 +12,8 @@ namespace Supla {
 class Config;
 namespace Device {
 class ServerIdentity;
-class SupLanPeerStore;
 
-// Caller-owned bounded provisioning workspace. No feature intent/config copy.
+// Association ownership persists. Decoded ACLs exist only during provisioning.
 class ServerAssociations {
  public:
   static const int kProfileEntries =
@@ -55,10 +54,11 @@ class ServerAssociations {
   uint8_t validate(const SupLan::PeerContext &context, uint32_t revision,
                    const SupLan::AclEntry *entries, uint16_t count,
                    bool destination) const;
-  bool persist(int &slot, const uint8_t *record, int size);
-  bool readRecord(uint8_t slot, SupLan::PeerContext *context,
-                  uint32_t *revision, uint8_t *count, bool *destination,
-                  const SupLanPeerStore *loaded = nullptr);
+  bool persist(int &slot, const SupLan::PeerContext &context, uint32_t revision,
+               const SupLan::AclEntry *entries, uint8_t count, bool destination,
+               const uint8_t *key);
+  bool decodeRecord(const uint8_t *record, SupLan::PeerContext *context,
+                    SupLan::AclEntry *entries) const;
   static bool owns(void *self, const SupLan::PeerContext &context,
                    const SupLan::ResourceId &resource);
   void clear(uint8_t index);
@@ -76,8 +76,6 @@ class ServerAssociations {
   bool bindingsStored_ = false;
   bool loadAttempted_ = false;
   uint32_t loadRetryMs_ = 0;
-  uint8_t record_[kMaxRecordSize] = {};
-  SupLan::AclEntry entries_[kMaxEntries] = {};
 };
 }  // namespace Device
 }  // namespace Supla

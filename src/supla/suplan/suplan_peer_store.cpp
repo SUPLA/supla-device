@@ -156,25 +156,34 @@ bool SupLanPeerStore::replace(Type type,
                               uint8_t slot,
                               const uint8_t *record,
                               size_t length) {
-  if (!data_ || slot >= SUPLAN_MAX_PERSISTENT_PEERS || length > UINT16_MAX - 1)
+  uint8_t *body;
+  if ((length && !record) || !prepareRecord(type, slot, length, &body))
+    return false;
+  if (length) memcpy(body, record, length);
+  return true;
+}
+bool SupLanPeerStore::prepareRecord(Type type, uint8_t slot, size_t length,
+                                    uint8_t **body) {
+  if (!data_ || !body || slot >= SUPLAN_MAX_PERSISTENT_PEERS ||
+      length > UINT16_MAX - 1)
     return false;
   size_t previous = 0;
   const auto old = get(type == Bindings ? Bindings : Source, slot, &previous);
   const size_t offset = old ? old - data_ - 4 : size_ - 2;
   if (old) previous += 4;
   const size_t required = size_ - previous + (length ? length + 4 : 0);
-  if (required > capacity_ || (length && !record)) return false;
+  if (required > capacity_) return false;
+  *body = nullptr;
   if (previous) remove(offset);
   if (length) {
     auto out = data_ + size_ - 2;
     out[0] = type;
     half(out + 1, length + 1);
     out[3] = slot;
-    memcpy(out + 4, record, length);
+    *body = out + 4;
     size_ += length + 4;
     half(data_ + 1, half(data_ + 1) + 1);
   }
-  seal();
   return true;
 }
 bool SupLanPeerStore::save() {

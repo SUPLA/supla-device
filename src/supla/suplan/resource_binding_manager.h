@@ -3,6 +3,7 @@
 #ifndef SRC_SUPLA_SUPLAN_RESOURCE_BINDING_MANAGER_H_
 #define SRC_SUPLA_SUPLAN_RESOURCE_BINDING_MANAGER_H_
 #ifndef ARDUINO_ARCH_AVR
+#include <memory>
 #include <suplan/suplan_runtime.h>
 #include <supla/suplan/remote_access_port.h>
 
@@ -46,11 +47,10 @@ class ResourceBindingManager {
   SupLan::BindingRetry *retryStorage() { return &retry_; }
 
  private:
-  static const int kRecordCapacity = 29 + 12 * SUPLAN_MAX_BINDINGS_PER_PEER;
   struct Set {
     uint8_t context[27] = {};
     bool used = false;
-  } sets_[SUPLAN_MAX_PERSISTENT_PEERS];
+  };
   struct Contributor {
     uint32_t source = 0;
     uint32_t target = 0;
@@ -61,7 +61,12 @@ class ResourceBindingManager {
     uint8_t peer = 0xff;
     // Channel number where the target was last found; verified on every use.
     uint8_t number = 0;
-  } contributors_[SUPLAN_MAX_RESOURCE_BINDINGS];
+  };
+  struct Destination {
+    Set sets[SUPLAN_MAX_PERSISTENT_PEERS];
+    Contributor contributors[SUPLAN_MAX_RESOURCE_BINDINGS];
+  };
+  std::unique_ptr<Destination> destination_;
   static const uint8_t kPeerUnknown = 0xff, kPeerDenied = 0xfe;
   // Contributor::number of a binding whose target is currently not valid.
   static const uint8_t kNoTarget = 0xff;
@@ -83,7 +88,12 @@ class ResourceBindingManager {
     bool retained = false;
     bool attempted = false;
     bool blocked = false;
-  } intents_[SUPLAN_MAX_BINDING_INTENTS];
+  };
+  struct IntentTable {
+    Intent entries[SUPLAN_MAX_BINDING_INTENTS];
+  };
+  std::unique_ptr<IntentTable> intents_;
+  // Sources also send authoritative empty sets without any HVAC intents.
   struct Sent {
     uint32_t hash = 0;
     uint32_t time = 0;
@@ -95,7 +105,6 @@ class ResourceBindingManager {
   RemoteResourceManager *resources_;
   RemoteAccessPort *port_;
   ServerAssociations *associations_ = nullptr;
-  uint8_t record_[kRecordCapacity] = {};
   int pendingIntent_ = -1;
   uint32_t ensureDeadline_ = 0;
   bool loaded_ = false;
@@ -106,10 +115,11 @@ class ResourceBindingManager {
   uint32_t identityRevision_ = 0;
   uint32_t topologyRevision_ = 0;
   bool loadRecords();
-  bool persist(uint8_t set, const uint8_t *record, size_t length);
+  bool persist(uint8_t set, const uint8_t *context, const uint8_t *body,
+               size_t size);
+  void clearDestination(bool keepLocal = false);
   bool validateBody(uint8_t peer, const uint8_t *body, size_t size) const;
-  void activate(uint8_t set, const uint8_t *body, size_t size);
-  void detach(uint8_t set);
+  void activate(uint8_t set, const uint8_t *body);
   int peerForSet(uint8_t set) const;
   void collectIntents();
   void refreshContributors(uint32_t now);
@@ -118,18 +128,10 @@ class ResourceBindingManager {
   bool hasCompleteIntents(uint8_t peer) const;
   void sendDesired(uint32_t now);
 };
-// Per-peer set/routing storage, contributor/intent slots, protected retry,
-// two bounded record workspaces and fixed metadata. Independent of ACL pools.
-// Round the final bound to class alignment, including odd custom peer counts.
+// The common part retains only per-peer send history and one protected retry.
 static_assert(sizeof(ResourceBindingManager) <=
-                  ((41 * SUPLAN_MAX_PERSISTENT_PEERS +
-                  16 * SUPLAN_MAX_RESOURCE_BINDINGS +
-                  20 * SUPLAN_MAX_BINDING_INTENTS +
-                  sizeof(SupLan::BindingRetry) +
-                  2 * (29 + 12 * SUPLAN_MAX_BINDINGS_PER_PEER) + 96 +
-                  alignof(ResourceBindingManager) - 1) /
-                  alignof(ResourceBindingManager)) *
-                  alignof(ResourceBindingManager),
+                  12 * SUPLAN_MAX_PERSISTENT_PEERS +
+                  sizeof(SupLan::BindingRetry) + 7 * sizeof(void *) + 80,
               "Resource bindings exceed their bounded workspace");
 }  // namespace Device
 }  // namespace Supla

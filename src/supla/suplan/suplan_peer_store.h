@@ -32,6 +32,9 @@ class SupLanPeerStore {
   // Inspection may reject invalid data without erasing or committing it.
   bool load(size_t extra = 0, bool discardInvalid = true);
   const uint8_t *get(Type type, uint8_t slot, size_t *size) const;
+  // Reserve the final TLV in this transaction. Fill its body before save()
+  // or any further mutation. Zero length removes the record.
+  bool prepareRecord(Type type, uint8_t slot, size_t length, uint8_t **body);
   bool replace(Type type, uint8_t slot, const uint8_t *record, size_t size);
   void discardAssociations(uint32_t localSource, uint32_t rootEpoch,
                            const SupLan::PeerContext &replaced);

@@ -309,12 +309,10 @@ class Runtime {
   };
   uint32_t ackRetryMs(uint8_t peerIndex) const;
 
-  // A dependency consumes at most one slot per locally requested ACL resource.
-  // It contains no plaintext or protected frame from the failed READ.
+  // A DEVICE grant can cover many independent Channel reads. Retain the
+  // exact id across ACL compaction, including reads without an SDK cache.
   struct ReadDependency {
-    uint32_t resourceId;
     uint8_t peerIndex;
-    uint8_t resourceType;
     bool used : 1;
     bool needsRefresh : 1;
     bool pending : 1;
@@ -324,6 +322,11 @@ class Runtime {
     bool profileWaiting : 1;
 #endif
   };
+
+  static_assert(sizeof(ReadDependency) == 2, "Channel READ flags grew");
+  ResourceId dependencyResource(uint16_t slot) const {
+    return {kResourceTypeChannel, readChannelIds_[slot]};
+  }
 
   struct SessionEntry {
     uint64_t sessionId;
@@ -378,16 +381,17 @@ class Runtime {
     bool hasNonce(const uint8_t *nonce) const;
   };
 
+  // Individual CHANNEL interests can share one DEVICE ACL entry. A zero
+  // type is unused. Keep the full id and millisecond clock for each lease.
   struct RuntimeInterest {
-    uint32_t resourceId;
-    uint32_t lastRefreshMs;
     uint8_t peerIndex;
     uint8_t resourceType;
-    bool used;
-    ResourceId resource() const { return {resourceType, resourceId}; }
+    bool used() const { return resourceType != 0; }
   };
-  static_assert(sizeof(RuntimeInterest) == 12,
-                "Interest fields must fit without ResourceId padding");
+  static_assert(sizeof(RuntimeInterest) == 2, "Interest key grew");
+  ResourceId interestResource(uint16_t slot) const {
+    return {interests_[slot].resourceType, interestIds_[slot]};
+  }
 
   struct RetryEntry {
     uint8_t peerIndex;
@@ -595,10 +599,15 @@ class Runtime {
   SessionEntry sessions_[SUPLAN_MAX_ACTIVE_SESSIONS];
   PendingHandshake pending_[SUPLAN_MAX_PENDING_HANDSHAKES];
   OutstandingLocate locates_[SUPLAN_MAX_OUTSTANDING_LOCATES];
+  // Keep the 32-bit columns naturally aligned. Clearing the small slot
+  // invalidates its id/timestamp, both overwritten on every admission.
+  uint32_t interestIds_[SUPLAN_MAX_RUNTIME_INTERESTS] = {};
+  uint32_t interestRefreshMs_[SUPLAN_MAX_RUNTIME_INTERESTS] = {};
   RuntimeInterest interests_[SUPLAN_MAX_RUNTIME_INTERESTS];
   RetryEntry retries_[SUPLAN_MAX_RETRY_SLOTS];
   DeferredApplication deferred_[SUPLAN_MAX_DEFERRED_APP_EVENTS];
   PeerRecovery recovery_[SUPLAN_MAX_PEER_RECOVERY_STATES];
+  uint32_t readChannelIds_[SUPLAN_MAX_READ_DEPENDENCIES] = {};
   ReadDependency dependencies_[SUPLAN_MAX_READ_DEPENDENCIES];
 #ifdef SUPLAN_TESTING
   FloodJob flood_ = {};

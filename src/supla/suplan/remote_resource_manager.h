@@ -3,6 +3,7 @@
 #ifndef SRC_SUPLA_SUPLAN_REMOTE_RESOURCE_MANAGER_H_
 #define SRC_SUPLA_SUPLAN_REMOTE_RESOURCE_MANAGER_H_
 #ifndef ARDUINO_ARCH_AVR
+#include <memory>
 #include <supla/channels/remote_channel_manager.h>
 #include <suplan/suplan_runtime.h>
 namespace Supla {
@@ -124,20 +125,23 @@ class RemoteResourceManager : public RemoteChannelManager,
   }
   int capacity() const override { return kCapacity; }
   int consumerCapacity() const override { return kConsumerCapacity; }
+  bool allocateResource(int index) override;
   ConsumeIntent intentAt(int index) override {
-    const auto &consumer = intents_[index];
+    if (!cache_) return {};
+    const auto &consumer = cache_->consumers[index];
     return consumer.intent(RemoteDelivery::SupLanPeer,
-                           resources_[consumer.resourceSlot].channelId);
+                           cache_->resources[consumer.resourceSlot].channelId);
   }
   bool storeIntent(int index, const ConsumeIntent &intent,
                    uint16_t resourceSlot) override {
-    intents_[index].assign(intent, resourceSlot);
+    cache_->consumers[index].assign(intent, resourceSlot);
     return true;
   }
   RemoteChannelResource &resourceAt(int index) override {
-    return resources_[index];
+    if (!cache_) return emptyResource_;
+    return cache_->resources[index];
   }
-  void clearResource(int index) override { resources_[index] = {}; }
+  void clearResource(int index) override { cache_->resources[index] = {}; }
   void reconcileResource(RemoteChannelResource &resource) override;
   void releaseResource(RemoteChannelResource &resource) override;
   void cancelControls(uint32_t owner) override;
@@ -156,19 +160,22 @@ class RemoteResourceManager : public RemoteChannelManager,
   SupLan::Runtime *runtime_;
   // PeerTable::revision() at the last full reconcile; 0 forces one.
   uint32_t authorizationRevision_ = 0;
-  ChannelConsumer intents_[kConsumerCapacity] = {};
-  Resource resources_[kCapacity];
-  PeerPresence peerPresence_[SUPLAN_MAX_PERSISTENT_PEERS];
+  // Allocate on first local demand. Keep slots stable even after the last
+  // removal: borrowed ChannelState views can still hold generation pointers.
+  struct Cache {
+    ChannelConsumer consumers[kConsumerCapacity] = {};
+    Resource resources[kCapacity];
+    PeerPresence presence[SUPLAN_MAX_PERSISTENT_PEERS];
+  };
+  std::unique_ptr<Cache> cache_;
+  RemoteChannelResource emptyResource_;
 };
 // Fixed part includes the 4-byte authorization revision of the last sweep.
 static_assert(sizeof(RemoteResourceManager) <=
                   (sizeof(void *) == 8 ? 108 : 72) +
                   RemoteChannelManager::kConsumerFilterBytes + 8 +
                   sizeof(void *) + 3 * sizeof(uint32_t) +
-                  60 * RemoteResourceManager::kCapacity +
-                  sizeof(ChannelConsumer) *
-                      RemoteResourceManager::kConsumerCapacity +
-                  44 * SUPLAN_MAX_PERSISTENT_PEERS +
+                  sizeof(RemoteChannelResource) + sizeof(void *) +
                   alignof(RemoteResourceManager) - 1,
               "Remote resources exceed their bounded workspace");
 }  // namespace Device

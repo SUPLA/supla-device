@@ -149,6 +149,51 @@ TEST_F(SupLanBindings, OrdinaryReadDoesNotAllocateBindingOwner) {
   adapter.remoteResources()->remove(77);
 }
 
+TEST_F(SupLanBindings, FirstRemoteDemandCanRetryAfterAllocationFailure) {
+  auto resources = adapter.remoteResources();
+  const ConsumeIntent demand = {77, {kResourceTypeChannel, 1001},
+                                kPermissionRead};
+  failSupLanAllocationAfter(0);
+  EXPECT_FALSE(resources->consume(demand));
+  failSupLanAllocationAfter(-1);
+  EXPECT_EQ(resources->consumerCount(), 0);
+  EXPECT_EQ(resources->resourceCount(), 0);
+  EXPECT_FALSE(resources->allowPresence(0, time.value));
+  ASSERT_TRUE(resources->consume(demand));
+  binary(true);
+  const auto old = resources->state(demand.resource, time.value);
+  ASSERT_TRUE(old.available());
+  resources->remove(77);
+  EXPECT_FALSE(old.available());
+  failSupLanAllocationAfter(0);
+  EXPECT_TRUE(resources->consume(demand));
+  failSupLanAllocationAfter(-1);
+  EXPECT_FALSE(old.available());
+}
+
+TEST_F(SupLanBindings, AssociationWorkspaceFailurePreservesStoredRights) {
+  auto changed = request;
+  changed.AclRevision++;
+  changed.Resources[0].ResourceId++;
+  failSupLanAllocationAfter(0);
+  EXPECT_EQ(associations.accept(changed).Result,
+            SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
+  EXPECT_TRUE(peers.authorize(0, {kResourceTypeChannel, 1001},
+                              kPermissionRead));
+  associations.load(&storage, &identity);
+  failSupLanAllocationAfter(-1);
+  EXPECT_FALSE(associations.storageReady());
+  EXPECT_EQ(peers.size(), 0);
+  time.advance(1000);
+  associations.retryLoad(time.value);
+  ASSERT_TRUE(associations.storageReady());
+  EXPECT_TRUE(peers.authorize(0, {kResourceTypeChannel, 1001},
+                              kPermissionRead));
+  EXPECT_FALSE(peers.authorize(0, {kResourceTypeChannel, 1002},
+                               kPermissionRead));
+  EXPECT_EQ(associations.accept(changed).Result, SUPLA_SUPLAN_RESULT_OK);
+}
+
 TEST_F(SupLanBindings, IdentityMigrationDoesNotAllocateUnusedBindingOwner) {
   ASSERT_EQ(adapter.remoteResources()->bindings, nullptr);
   TSD_SuplaDeviceIdentities ids = {};
@@ -174,6 +219,21 @@ TEST_F(SupLanBindings, FirstBindingCreatesOwnerAndOomRejectsInstallation) {
   ASSERT_EQ(adapter.receiveBindings(0, body.data(), body.size()), 3);
   ASSERT_NE(adapter.remoteResources()->bindings, nullptr);
   EXPECT_EQ(adapter.remoteResources()->bindings->bindingCount(), 1);
+}
+
+TEST_F(SupLanBindings, EmptySetNeedsNoDestinationAndFailedInstallIsRetryable) {
+  auto manager = adapter.resourceBindings();
+  ASSERT_NE(manager, nullptr);
+  const uint8_t empty = 0;
+  const auto body = binding();
+  failSupLanAllocationAfter(0);
+  EXPECT_EQ(manager->accept(0, &empty, 1), 3);
+  EXPECT_EQ(manager->accept(0, body.data(), body.size()), 26);
+  failSupLanAllocationAfter(-1);
+  EXPECT_EQ(manager->bindingCount(), 0);
+  EXPECT_LT(PeerStoreTest::size(storage, "slb_0"), 0);
+  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  EXPECT_EQ(manager->bindingCount(), 1);
 }
 
 TEST_F(SupLanBindings, RetainedBindingRestoresWithoutServerOrExplicitGetter) {
@@ -327,6 +387,21 @@ TEST_F(SupLanBindings, BindingBootDiscoveryRetriesLazyAllocation) {
   failSupLanAllocationAfter(-1);
   adapter.iterate(++time.value);
   ASSERT_NE(adapter.remoteResources()->bindings, nullptr);
+  EXPECT_EQ(adapter.shares, 1);
+  EXPECT_EQ(adapter.lastShare.DestinationResource.ResourceId, 9001);
+}
+
+TEST_F(SupLanBindings, OutgoingAllocationFailureRetriesDiscovery) {
+  auto manager = adapter.resourceBindings();
+  ASSERT_NE(manager, nullptr);
+  auto config = bindingConfig(9001, 0);
+  ASSERT_EQ(hvac->handleChannelConfig(&config, false),
+            SUPLA_CONFIG_RESULT_TRUE);
+  failSupLanAllocationAfter(0);
+  manager->iterate(++time.value);
+  failSupLanAllocationAfter(-1);
+  EXPECT_EQ(adapter.shares, 0);
+  manager->iterate(++time.value);
   EXPECT_EQ(adapter.shares, 1);
   EXPECT_EQ(adapter.lastShare.DestinationResource.ResourceId, 9001);
 }

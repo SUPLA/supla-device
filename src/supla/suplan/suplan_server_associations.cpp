@@ -4,12 +4,14 @@
 #ifndef ARDUINO_ARCH_AVR
 #include <stdio.h>
 #include <inttypes.h>
+#include <memory>
 #include <supla/log_wrapper.h>
 #include <string.h>
 #include <supla/crypto.h>
 #include <supla/channels/channel.h>
 #include <supla/crc16.h>
 #include <supla/storage/config.h>
+#include <supla/suplan/bootstrap.h>
 #include <supla/suplan/suplan_server_associations.h>
 #include <supla/suplan/suplan_server_identity.h>
 #include <supla/suplan/suplan_peer_store.h>
@@ -55,6 +57,12 @@ namespace Supla {
 namespace Device {
 using namespace SupLan;  // NOLINT(build/namespaces)
 
+namespace {
+struct DecodedAcl {
+  AclEntry entries[ServerAssociations::kMaxEntries];
+};
+}  // namespace
+
 ServerAssociations *ServerAssociations::first_ = nullptr;
 void ServerAssociations::scopeChanged(ServerIdentity *identity) {
   for (auto state = first_; state; state = state->next_)
@@ -78,7 +86,6 @@ ServerAssociations::~ServerAssociations() {
     for (uint16_t i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) clear(i);
     peers_->setOwnershipCheck(nullptr, nullptr);
   }
-  memset(record_, 0, sizeof(record_));
 }
 void ServerAssociations::clear(uint8_t index) {
   if (slots_[index] != 0xff) {
@@ -190,16 +197,15 @@ uint8_t ServerAssociations::validate(const PeerContext &context,
   return SUPLA_SUPLAN_RESULT_OK;
 }
 
-bool ServerAssociations::persist(int &slot, const uint8_t *record,
-                                 int size) {
+bool ServerAssociations::persist(int &slot, const PeerContext &context,
+                                 uint32_t revision, const AclEntry *entries,
+                                 uint8_t count, bool destination,
+                                 const uint8_t *key) {
+  const int prefix = destination ? kDestinationPrefix : kSourcePrefix;
+  const int size = count ? prefix + 6 * count + 2 : 0;
   SupLanPeerStore store(config_);
   if (!store.load(size ? size + 4 : 0)) return false;
-  PeerContext context;
-  if (!decodePeerContext(record + 2, &context)) return false;
-  const auto type = record[1] == 2 ? SupLanPeerStore::Destination
-                                  : SupLanPeerStore::Source;
-  if (type == SupLanPeerStore::Destination &&
-      !store.prune(context, entries_, record[33])) return false;
+  if (destination && !store.prune(context, entries, count)) return false;
   store.discardAssociations(identity_->serverDeviceId(), identity_->rootEpoch(),
                             context);
   if (slot < 0) {
@@ -215,36 +221,43 @@ bool ServerAssociations::persist(int &slot, const uint8_t *record,
       }
     }
   }
-  if (slot < 0 || !store.replace(type, slot, record, size) || !store.save())
-    return false;
-  return true;
+  const auto type = destination ? SupLanPeerStore::Destination
+                                : SupLanPeerStore::Source;
+  uint8_t *record;
+  if (slot < 0 || !store.prepareRecord(type, slot, size, &record)) return false;
+  if (count) {
+    record[0] = 1;
+    record[1] = type;
+    encodePeerContext(&context, record + 2);
+    putUint32(record + 29, revision);
+    record[33] = count;
+    if (destination) memcpy(record + kSourcePrefix, key, kKeySize);
+    for (uint8_t i = 0; i < count; ++i) {
+      auto entry = record + prefix + 6 * i;
+      entry[0] = entries[i].resource.type;
+      putUint32(entry + 1, entries[i].resource.id);
+      entry[5] = entries[i].permissions;
+    }
+    seal(record, size);
+  }
+  return store.save();
 }
 
-bool ServerAssociations::readRecord(uint8_t slot, PeerContext *context,
-                                    uint32_t *revision, uint8_t *count,
-                                    bool *destination,
-                                    const SupLanPeerStore *loaded) {
-  SupLanPeerStore store(config_);
-  if (!loaded && !store.load()) return false;
-  size_t length = 0;
-  const auto bytes = (loaded ? loaded : &store)->get(
-      SupLanPeerStore::Source, slot, &length);
-  if (!bytes || length > sizeof(record_)) return false;
-  memcpy(record_, bytes, length);
-  // The store already checked record structure, CRC and profile totals.
-  // Keep the live identity/ownership validation below.
-  decodePeerContext(record_ + 2, context);
-  *destination = record_[1] == 2;
-  *revision = getUint32(record_ + 29);
-  *count = record_[33];
-  const int prefix = *destination ? kDestinationPrefix : kSourcePrefix;
-  // Decode entries explicitly; never serialize C++ object memory.
-  for (uint8_t i = 0; i < *count; ++i) {
-    const uint8_t *entry = record_ + prefix + 6 * i;
-    entries_[i] = {{entry[0], getUint32(entry + 1)}, entry[5]};
+bool ServerAssociations::decodeRecord(const uint8_t *record,
+                                      PeerContext *context,
+                                      AclEntry *entries) const {
+  // The store checked structure, CRC and totals. Recheck live ownership.
+  decodePeerContext(record + 2, context);
+  const bool destination = record[1] == SupLanPeerStore::Destination;
+  const int prefix = destination ? kDestinationPrefix : kSourcePrefix;
+  const uint8_t count = record[33];
+  if (count > kMaxEntries) return false;
+  for (uint8_t i = 0; i < count; ++i) {
+    const auto entry = record + prefix + 6 * i;
+    entries[i] = {{entry[0], getUint32(entry + 1)}, entry[5]};
   }
-  return validate(*context, *revision, entries_, *count, *destination) ==
-         SUPLA_SUPLAN_RESULT_OK;
+  return validate(*context, getUint32(record + 29), entries, count,
+                  destination) == SUPLA_SUPLAN_RESULT_OK;
 }
 
 void ServerAssociations::load(Config *config, ServerIdentity *identity) {
@@ -264,22 +277,30 @@ void ServerAssociations::load(Config *config, ServerIdentity *identity) {
   storageReady_ = true;
   bindingsStored_ = store.hasBindings();
   if (identity_->fullScopeFenced()) return;
+  std::unique_ptr<DecodedAcl> acl;
   for (uint16_t slot = 0; slot < SUPLAN_MAX_PERSISTENT_PEERS; ++slot) {
     size_t length = 0;
-    if (!store.get(SupLanPeerStore::Source, slot, &length)) continue;
+    const auto record = store.get(SupLanPeerStore::Source, slot, &length);
+    if (!record) continue;
+    if (!acl) {
+      acl.reset(allocateSupLan<DecodedAcl>());
+      if (!acl) {
+        storageReady_ = false;
+        return;
+      }
+    }
     PeerContext context = {};
-    uint32_t revision = 0;
-    uint8_t count = 0;
-    bool destination = false;
-    if (!readRecord(slot, &context, &revision, &count, &destination, &store))
-      continue;
+    if (!decodeRecord(record, &context, acl->entries)) continue;
+    const bool destination = record[1] == SupLanPeerStore::Destination;
+    const auto revision = getUint32(record + 29);
+    const auto count = record[33];
     uint8_t index = 0;
     bool added =
         destination
-            ? peers_->addPeer(&context, record_ + kSourcePrefix, revision,
-                              entries_, count, &index, true)
+            ? peers_->addPeer(&context, record + kSourcePrefix, revision,
+                              acl->entries, count, &index, true)
             : peers_->addPeerFromRoot(&context, identity_->rootKey(), revision,
-                                      entries_, count, &index);
+                                      acl->entries, count, &index);
     if (added) {
       slots_[index] = slot;
     }
@@ -288,7 +309,6 @@ void ServerAssociations::load(Config *config, ServerIdentity *identity) {
         destination ? "Destination" : "Source", revision, count,
         added ? "OK" : "REJECTED");
   }
-  memset(record_, 0, sizeof(record_));
 }
 
 void ServerAssociations::retryLoad(uint32_t now) {
@@ -305,26 +325,27 @@ bool ServerAssociations::reloadSourceRights(ServerIdentity *identity) {
     if (state->busy_) return false;
     SupLanPeerStore store(state->config_);
     if (!store.load()) return false;
+    std::unique_ptr<DecodedAcl> acl;
     for (uint16_t i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
       const auto peer = state->peers_->get(i);
       if (!peer || state->slots_[i] == 0xff) continue;
+      if (!acl) acl.reset(allocateSupLan<DecodedAcl>());
+      size_t length = 0;
+      const auto record = store.get(SupLanPeerStore::Source, state->slots_[i],
+                                    &length);
       PeerContext context = {};
-      uint32_t revision = 0;
-      uint8_t count = 0;
-      bool destination = false;
-      const auto slot = state->slots_[i];
-      if (!state->readRecord(slot, &context, &revision, &count, &destination,
-                             &store) ||
-          revision != peer->aclRevision ||
-          memcmp(peer->contextBytes, state->record_ + 2, kPeerContextSize))
+      if (!acl || !record ||
+          !state->decodeRecord(record, &context, acl->entries) ||
+          getUint32(record + 29) != peer->aclRevision ||
+          memcmp(peer->contextBytes, record + 2, kPeerContextSize))
         return false;
-      if (destination) continue;
-      if (state->peers_->sameAcl(i, state->entries_, count)) continue;
+      if (record[1] == SupLanPeerStore::Destination) continue;
+      const auto count = record[33];
+      if (state->peers_->sameAcl(i, acl->entries, count)) continue;
       // Cancel pending operations, keeping credential/revision and slot stable.
       state->runtime_->clearPeer(i);
-      if (!state->peers_->restrictAcl(i, state->entries_, count)) return false;
+      if (!state->peers_->restrictAcl(i, acl->entries, count)) return false;
     }
-    memset(state->record_, 0, sizeof(state->record_));
   }
   return true;
 }
@@ -363,10 +384,6 @@ void ServerAssociations::identityChanged() {
       runtime_->clearPeer(i);
     }
   }
-  if (identity_->fullScopeFenced()) {
-    memset(record_, 0, sizeof(record_));
-    memset(entries_, 0, sizeof(entries_));
-  }
 }
 
 uint8_t ServerAssociations::apply(const TSuplaSuplanPeerContext &wire,
@@ -378,13 +395,19 @@ uint8_t ServerAssociations::apply(const TSuplaSuplanPeerContext &wire,
   if (!storageReady_) return SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR;
   if (busy_) return SUPLA_SUPLAN_RESULT_INVALID_ARGUMENT;
   PeerContext context = fromWire(wire);
-  // Bound decoding before validation; oversized counts keep their existing
-  // validation result without writing beyond the fixed workspace.
-  for (uint16_t i = 0; i < count && i < kMaxEntries; ++i) {
-    entries_[i] = {{entries[i].ResourceType, entries[i].ResourceId},
-                   entries[i].Permissions};
+  // Revocation and oversized requests need no workspace. validate() rejects
+  // oversized counts before reading entries, preserving error precedence.
+  std::unique_ptr<DecodedAcl> acl;
+  if (count && count <= kMaxEntries) {
+    acl.reset(allocateSupLan<DecodedAcl>());
+    if (!acl) return SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR;
+    for (uint16_t i = 0; i < count; ++i) {
+      acl->entries[i] = {{entries[i].ResourceType, entries[i].ResourceId},
+                         entries[i].Permissions};
+    }
   }
-  uint8_t result = validate(context, revision, entries_, count, destination);
+  const auto decoded = acl ? acl->entries : nullptr;
+  uint8_t result = validate(context, revision, decoded, count, destination);
   if (result != SUPLA_SUPLAN_RESULT_OK) return result;
   int index = -1;
   bool exact = false;
@@ -410,7 +433,7 @@ uint8_t ServerAssociations::apply(const TSuplaSuplanPeerContext &wire,
   }
   bool identical = false;
   if (exact && revision == old->aclRevision) {
-    identical = peers_->sameAcl(index, entries_, count);
+    identical = peers_->sameAcl(index, decoded, count);
     if (!identical ||
         (destination && key && memcmp(key, old->peerKey, kKeySize))) {
       return SUPLA_SUPLAN_RESULT_REVISION_CONFLICT;
@@ -449,26 +472,9 @@ uint8_t ServerAssociations::apply(const TSuplaSuplanPeerContext &wire,
                              : derivePeerMaterial(
                                    &context, identity_->rootKey(), &material);
   if (count && !derived) return SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR;
-  int prefix = destination ? kDestinationPrefix : kSourcePrefix;
-  int size = prefix + 6 * count + 2;
-  memset(record_, 0, sizeof(record_));
-  record_[0] = 1;
-  record_[1] = destination ? 2 : 1;
-  encodePeerContext(&context, record_ + 2);
-  putUint32(record_ + 29, revision);
-  record_[33] = count;
-  if (destination && count)
-    memcpy(record_ + kSourcePrefix, material.peerKey, kKeySize);
-  for (uint16_t i = 0; i < count; ++i) {
-    uint8_t *entry = record_ + prefix + 6 * i;
-    entry[0] = entries[i].ResourceType;
-    putUint32(entry + 1, entries[i].ResourceId);
-    entry[5] = entries[i].Permissions;
-  }
-  seal(record_, size);
   busy_ = true;
-  bool saved = persist(slot, record_, count ? size : 0);
-  memset(record_, 0, sizeof(record_));
+  const bool saved = persist(slot, context, revision, decoded, count,
+                             destination, material.peerKey);
   if (!saved) {
     SUPLA_LOG_WARNING("SupLAN association persistence failed role=%s revision=%"
         PRIu32 " resources=%u", destination ? "Destination" : "Source",
@@ -480,17 +486,17 @@ uint8_t ServerAssociations::apply(const TSuplaSuplanPeerContext &wire,
   // The complete topology and association are durable together. Only now
   // detach obsolete runtime contributors; no second persistent write.
   if (destination)
-    runtime_->authorizationReplacing(context, entries_, count);
+    runtime_->authorizationReplacing(context, decoded, count);
   bool activated = true;
   if (!count) {
     clear(index);
   } else if (exact) {
-    activated = peers_->replaceAcl(index, revision, entries_, count);
+    activated = peers_->replaceAcl(index, revision, decoded, count);
     runtime_->authorizationChanged(index);
   } else {
     if (index >= 0) clear(index);
     uint8_t added = 0;
-    activated = peers_->addPeer(&context, material.peerKey, revision, entries_,
+    activated = peers_->addPeer(&context, material.peerKey, revision, decoded,
                                 count, &added, destination);
     if (activated) {
       slots_[added] = slot;

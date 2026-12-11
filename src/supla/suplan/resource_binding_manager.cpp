@@ -10,6 +10,7 @@
 #include <supla/element.h>
 #include <supla/storage/config.h>
 #include <supla/storage/storage.h>
+#include <supla/suplan/bootstrap.h>
 #include <supla/suplan/remote_resource_manager.h>
 #include <supla/suplan/suplan_server_associations.h>
 #include <supla/suplan/suplan_server_identity.h>
@@ -41,7 +42,7 @@ ResourceBindingManager::ResourceBindingManager(SupLan::PeerTable *peers,
   attachRuntime(runtime);
 }
 ResourceBindingManager::~ResourceBindingManager() {
-  for (int i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) detach(i);
+  clearDestination();
 }
 void ResourceBindingManager::attachRuntime(SupLan::Runtime *runtime) {
   retry_.length = 0;
@@ -55,17 +56,12 @@ void ResourceBindingManager::invalidateServerScope() {
   const auto retryPeer = peers_->get(retry_.peerIndex);
   if (!retryPeer || retryPeer->contextBytes[0] == SupLan::kAuthorityServer)
     retry_.length = 0;
-  memset(record_, 0, sizeof(record_));
-  for (auto &intent : intents_) intent = {};
-  for (auto &sent : sent_) sent = {};
-  for (int i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
-    SupLan::PeerContext context = {};
-    if (sets_[i].used &&
-        SupLan::decodePeerContext(sets_[i].context, &context) &&
-        context.authorityType == SupLan::kAuthorityLocal) continue;
-    detach(i);
-    sets_[i] = {};
+  if (intents_) {
+    for (auto &intent : intents_->entries) intent = {};
   }
+  intentOverflow_ = false;
+  for (auto &sent : sent_) sent = {};
+  clearDestination(true);
   loaded_ = false;
   loadAttempted_ = false;
 }
@@ -78,18 +74,18 @@ void ResourceBindingManager::migrate(const ServerIdentity *identity,
     return id && migration.translate(ChannelReference::server(id)).kind ==
                      ChannelReferenceKind::NONE;
   };
-  for (int i = 0; i < SUPLAN_MAX_RESOURCE_BINDINGS; ++i) {
-    auto &entry = contributors_[i];
+  for (int i = 0; destination_ && i < SUPLAN_MAX_RESOURCE_BINDINGS; ++i) {
+    auto &entry = destination_->contributors[i];
     const bool local = entry.source &&
-        sets_[entry.set].context[0] == SupLan::kAuthorityLocal;
+        destination_->sets[entry.set].context[0] == SupLan::kAuthorityLocal;
     if (entry.source && !(migration.record[2] && local) &&
         removed(entry.target)) {
       if (resources_) resources_->remove(0x40000 + i);
       entry = {};
     }
   }
-  for (int i = 0; i < SUPLAN_MAX_BINDING_INTENTS; ++i) {
-    auto &intent = intents_[i];
+  for (int i = 0; intents_ && i < SUPLAN_MAX_BINDING_INTENTS; ++i) {
+    auto &intent = intents_->entries[i];
     if (intent.source && (removed(intent.source) || removed(intent.target))) {
       if (pendingIntent_ == i) {
         if (port_) port_->cancelShare();
@@ -101,27 +97,43 @@ void ResourceBindingManager::migrate(const ServerIdentity *identity,
   // A retry contains an old complete set. Rebuild through the existing path.
   retry_.length = 0;
   for (auto &sent : sent_) sent = {};
+  if (!destination_) return;
   for (int slot = 0; slot < SUPLAN_MAX_PERSISTENT_PEERS; ++slot) {
     bool retained = false;
-    for (const auto &entry : contributors_)
+    for (const auto &entry : destination_->contributors)
       retained = retained || (entry.source && entry.set == slot);
-    if (!retained) sets_[slot] = {};
+    if (!retained) destination_->sets[slot] = {};
   }
 }
 void ResourceBindingManager::attachAssociations(ServerAssociations *state) {
   rightsRevision_ = 0;  // Binding sets change: recheck every peer.
   configChanged();
-  for (int i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
-    detach(i);
-    sets_[i] = {};
-  }
+  clearDestination();
   associations_ = state;
   loaded_ = false;
   loadAttempted_ = false;
 }
+void ResourceBindingManager::clearDestination(bool keepLocal) {
+  if (!destination_) return;
+  for (auto &set : destination_->sets) {
+    SupLan::PeerContext context = {};
+    if (keepLocal && set.used &&
+        SupLan::decodePeerContext(set.context, &context) &&
+        context.authorityType == SupLan::kAuthorityLocal) continue;
+    set = {};
+  }
+  for (int i = 0; i < SUPLAN_MAX_RESOURCE_BINDINGS; ++i) {
+    auto &entry = destination_->contributors[i];
+    if (!entry.source || destination_->sets[entry.set].used) continue;
+    if (resources_) resources_->remove(0x40000 + i);
+    entry = {};
+  }
+}
 int ResourceBindingManager::bindingCount() const {
+  if (!destination_) return 0;
   int count = 0;
-  for (const auto &entry : contributors_) if (entry.source) ++count;
+  for (const auto &entry : destination_->contributors)
+    if (entry.source) ++count;
   return count;
 }
 bool ResourceBindingManager::sessionNeeded(uint8_t peer) const {
@@ -131,11 +143,13 @@ bool ResourceBindingManager::sessionNeeded(uint8_t peer) const {
       !owner->destination && peers_->hasActiveGrants(peer);
 }
 int ResourceBindingManager::peerForSet(uint8_t set) const {
-  if (!sets_[set].used) return -1;
+  const auto &owner = destination_->sets[set];
+  if (!owner.used) return -1;
   for (int i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
     const auto peer = peers_->get(i);
     if (peer && peer->destination &&
-        !memcmp(peer->contextBytes, sets_[set].context, 27)) return i;
+        !memcmp(peer->contextBytes, owner.context, sizeof(owner.context)))
+      return i;
   }
   return -1;
 }
@@ -179,23 +193,11 @@ bool ResourceBindingManager::validateBody(uint8_t peer, const uint8_t *body,
   }
   return true;
 }
-void ResourceBindingManager::detach(uint8_t set) {
+void ResourceBindingManager::activate(uint8_t set, const uint8_t *body) {
   rightsRevision_ = 0;  // Binding sets change: recheck every peer.
-  for (int i = 0; i < SUPLAN_MAX_RESOURCE_BINDINGS; ++i) {
-    auto &entry = contributors_[i];
-    if (entry.source && entry.set == set) {
-      if (resources_) resources_->remove(0x40000 + i);
-      entry = {};
-    }
-  }
-}
-void ResourceBindingManager::activate(uint8_t set, const uint8_t *body,
-                                     size_t size) {
-  rightsRevision_ = 0;  // Binding sets change: recheck every peer.
-  (void)size;
   // Preserve genuinely fresh sample history only for retained exact bindings.
   for (int i = 0; i < SUPLAN_MAX_RESOURCE_BINDINGS; ++i) {
-    auto &old = contributors_[i];
+    auto &old = destination_->contributors[i];
     if (!old.source || old.set != set) continue;
     bool retained = false;
     for (int j = 0; j < body[0]; ++j) {
@@ -214,7 +216,7 @@ void ResourceBindingManager::activate(uint8_t set, const uint8_t *body,
     const auto target = SupLan::getUint32(wire + 7);
     Contributor *slot = nullptr;
     bool exists = false;
-    for (auto &entry : contributors_) {
+    for (auto &entry : destination_->contributors) {
       if (entry.source == source && entry.target == target && entry.set == set)
         exists = true;
       if (!entry.source) slot = &entry;
@@ -227,12 +229,20 @@ void ResourceBindingManager::activate(uint8_t set, const uint8_t *body,
     }
   }
 }
-bool ResourceBindingManager::persist(uint8_t set, const uint8_t *record,
-                                     size_t length) {
+bool ResourceBindingManager::persist(uint8_t set, const uint8_t *context,
+                                     const uint8_t *body, size_t size) {
   SupLanPeerStore store(Storage::ConfigInstance());
-  return store.load(length ? length + 4 : 0) &&
-      store.replace(SupLanPeerStore::Bindings, set, record, length) &&
-      store.save();
+  const size_t length = body[0] ? size + 28 : 0;
+  uint8_t *record;
+  if (!store.load(length ? length + 4 : 0) ||
+      !store.prepareRecord(SupLanPeerStore::Bindings, set, length, &record))
+    return false;
+  if (length) {
+    record[0] = 1;
+    memcpy(record + 1, context, 27);
+    memcpy(record + 28, body, size);
+  }
+  return store.save();
 }
 uint8_t ResourceBindingManager::accept(uint8_t peer, const uint8_t *body,
                                       size_t size) {
@@ -240,17 +250,24 @@ uint8_t ResourceBindingManager::accept(uint8_t peer, const uint8_t *body,
   const auto owner = peers_->get(peer);
   if (!owner || !owner->destination || !validateBody(peer, body, size))
     return kRejected;
+  if (body[0] > SUPLAN_MAX_BINDINGS_PER_PEER) return kCapacity;
+  if (!destination_) {
+    if (!body[0]) return kInstalled;
+    destination_.reset(allocateSupLan<Destination>());
+    if (!destination_) return kCapacity;
+  }
   int slot = -1;
   for (int i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
-    if (sets_[i].used && !memcmp(sets_[i].context, owner->contextBytes, 27)) {
+    const auto &set = destination_->sets[i];
+    if (set.used && !memcmp(set.context, owner->contextBytes,
+                            sizeof(set.context))) {
       slot = i;
       break;
     }
   }
   if (!body[0] && slot < 0) return kInstalled;
-  if (body[0] > SUPLAN_MAX_BINDINGS_PER_PEER) return kCapacity;
   int previousCount = 0;
-  for (const auto &entry : contributors_)
+  for (const auto &entry : destination_->contributors)
     if (entry.source && entry.set == slot) ++previousCount;
   if (bindingCount() - previousCount + body[0] > SUPLAN_MAX_RESOURCE_BINDINGS)
     return kCapacity;
@@ -260,7 +277,7 @@ uint8_t ResourceBindingManager::accept(uint8_t peer, const uint8_t *body,
   for (int j = 0; installed && j < body[0]; ++j) {
     const auto wire = body + 1 + 12 * j;
     bool found = false;
-    for (const auto &entry : contributors_)
+    for (const auto &entry : destination_->contributors)
       found = found || (entry.set == slot &&
           entry.source == SupLan::getUint32(wire + 2) &&
           entry.target == SupLan::getUint32(wire + 7));
@@ -269,19 +286,16 @@ uint8_t ResourceBindingManager::accept(uint8_t peer, const uint8_t *body,
   if (installed) return kInstalled;
   if (slot < 0) {
     for (int i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i)
-      if (!sets_[i].used) {
+      if (!destination_->sets[i].used) {
         slot = i;
         break;
       }
   }
   if (slot < 0) return kCapacity;
-  record_[0] = 1;
-  memcpy(record_ + 1, owner->contextBytes, 27);
-  memcpy(record_ + 28, body, size);
-  if (!persist(slot, record_, body[0] ? size + 28 : 0)) return 0;
-  memcpy(sets_[slot].context, owner->contextBytes, 27);
-  sets_[slot].used = body[0] != 0;
-  activate(slot, body, size);
+  if (!persist(slot, owner->contextBytes, body, size)) return 0;
+  memcpy(destination_->sets[slot].context, owner->contextBytes, 27);
+  destination_->sets[slot].used = body[0] != 0;
+  activate(slot, body);
   return kInstalled;
 }
 bool ResourceBindingManager::loadRecords() {
@@ -295,19 +309,18 @@ bool ResourceBindingManager::loadRecords() {
   loadRetryMs_ = now;
   SupLanPeerStore store(Storage::ConfigInstance());
   if (!store.load()) return false;
-  // Rebuild from storage only after a complete inventory.
-  for (int i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
-    detach(i);
-    sets_[i] = {};
-  }
-  for (int i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
-    size_t size = 0;
-    const auto bytes = store.get(SupLanPeerStore::Bindings, i, &size);
-    if (!bytes) continue;
-    memcpy(record_, bytes, size);
-    memcpy(sets_[i].context, record_ + 1, 27);
-    sets_[i].used = record_[28] != 0;
-    activate(i, record_ + 28, size - 28);
+  clearDestination();
+  if (store.hasBindings()) {
+    if (!destination_) destination_.reset(allocateSupLan<Destination>());
+    if (!destination_) return false;
+    for (int i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
+      size_t size = 0;
+      const auto bytes = store.get(SupLanPeerStore::Bindings, i, &size);
+      if (!bytes) continue;
+      memcpy(destination_->sets[i].context, bytes + 1, 27);
+      destination_->sets[i].used = true;
+      activate(i, bytes + 28);
+    }
   }
   loaded_ = true;
   return true;
@@ -316,21 +329,22 @@ void ResourceBindingManager::authorizationReplacing(
     const SupLan::PeerContext &context, const SupLan::AclEntry *expected,
     uint16_t count) {
   rightsRevision_ = 0;  // Binding sets change: recheck every peer.
+  if (!destination_) return;
   // Persistence already committed. Prune existing RAM only: reconstruction
   // belongs to iterate(), and cannot make this post-commit step fail.
   uint8_t encoded[27];
   SupLan::encodePeerContext(&context, encoded);
   for (int slot = 0; slot < SUPLAN_MAX_PERSISTENT_PEERS; ++slot) {
-    if (!sets_[slot].used) continue;
+    if (!destination_->sets[slot].used) continue;
     SupLan::PeerContext old;
-    if (!SupLan::decodePeerContext(sets_[slot].context, &old) ||
+    if (!SupLan::decodePeerContext(destination_->sets[slot].context, &old) ||
         !sameRelation(context, old)) continue;
     bool retained = false;
     for (int i = 0; i < SUPLAN_MAX_RESOURCE_BINDINGS; ++i) {
-      auto &entry = contributors_[i];
+      auto &entry = destination_->contributors[i];
       if (!entry.source || entry.set != slot) continue;
       bool allowed = false;
-      if (!memcmp(encoded, sets_[slot].context, 27)) {
+      if (!memcmp(encoded, destination_->sets[slot].context, 27)) {
         for (int j = 0; j < count; ++j) {
           allowed = allowed ||
               ((expected[j].permissions & (SupLan::kPermissionRead |
@@ -348,12 +362,12 @@ void ResourceBindingManager::authorizationReplacing(
         entry = {};
       }
     }
-    sets_[slot].used = retained;
+    destination_->sets[slot].used = retained;
   }
 }
 void ResourceBindingManager::addIntent(uint32_t source, uint32_t target) {
   Intent *slot = nullptr;
-  for (auto &entry : intents_) {
+  for (auto &entry : intents_->entries) {
     if (entry.source == source && entry.target == target) {
       entry.retained = true;
       return;
@@ -372,7 +386,9 @@ void ResourceBindingManager::addIntent(uint32_t source, uint32_t target) {
 void ResourceBindingManager::collectIntents() {
   const auto identity = associations_->identity();
   intentOverflow_ = false;
-  for (auto &intent : intents_) intent.retained = false;
+  if (intents_) {
+    for (auto &intent : intents_->entries) intent.retained = false;
+  }
   for (int n = 0; n < 255; ++n) {
     const auto element = Element::getElementByChannelNumber(n);
     const auto hvac = element ? element->getHvacBase() : nullptr;
@@ -382,13 +398,23 @@ void ResourceBindingManager::collectIntents() {
     for (uint8_t field = 0; field < 2; ++field) {
       const auto reference = hvac->bindingTarget(field);
       const auto resolved = resolveChannelReference(reference, identity);
-      if (resolved.kind == ChannelResolutionKind::kRemote)
-        addIntent(source, reference.id);
+      if (resolved.kind != ChannelResolutionKind::kRemote) continue;
+      if (!intents_) {
+        intents_.reset(allocateSupLan<IntentTable>());
+        if (!intents_) {
+          // A failed discovery must never withdraw existing remote bindings.
+          configDirty_ = true;
+          return;
+        }
+      }
+      addIntent(source, reference.id);
     }
   }
+  if (!intents_) return;
   for (int i = 0; i < SUPLAN_MAX_BINDING_INTENTS; ++i) {
-    if (intents_[i].source && !intents_[i].retained && i != pendingIntent_) {
-      intents_[i] = {};
+    auto &intent = intents_->entries[i];
+    if (intent.source && !intent.retained && i != pendingIntent_) {
+      intent = {};
       // An obsolete slot may have prevented admitting a new target above.
       if (intentOverflow_) configChanged();
     }
@@ -397,7 +423,7 @@ void ResourceBindingManager::collectIntents() {
 void ResourceBindingManager::ensureShareResult(
     const TSD_SuplaEnsureResourceShareResult &result) {
   if (pendingIntent_ < 0) return;
-  auto &intent = intents_[pendingIntent_];
+  auto &intent = intents_->entries[pendingIntent_];
   intent.destination = result.Result == SUPLA_SUPLAN_RESULT_OK &&
       result.DestinationDeviceId > 0 ? result.DestinationDeviceId : 0;
   // A denied relation is BLOCKED, not an indefinitely unresolved route.
@@ -436,7 +462,7 @@ bool ResourceBindingManager::hasCompleteIntents(uint8_t peer) const {
       if (resolveChannelReference(reference, identity).kind !=
           ChannelResolutionKind::kRemote) continue;
       bool present = false;
-      for (const auto &intent : intents_)
+      for (const auto &intent : intents_->entries)
         present = present || (intent.retained && intent.source == source &&
                               intent.target == reference.id);
       if (!present) return false;
@@ -456,7 +482,8 @@ void ResourceBindingManager::sendDesired(uint32_t now) {
     uint8_t body[1 + 12 * SUPLAN_MAX_BINDINGS_PER_PEER] = {};
     bool overflow = false;
     // Wait for routing resolution before declaring an authoritative empty set.
-    for (const auto &intent : intents_) {
+    for (int i = 0; intents_ && i < SUPLAN_MAX_BINDING_INTENTS; ++i) {
+      const auto &intent = intents_->entries[i];
       if (intent.source && intent.retained && !intent.destination &&
           !intent.blocked &&
           peers_->authorize(peer,
@@ -502,11 +529,12 @@ void ResourceBindingManager::sendDesired(uint32_t now) {
   }
 }
 void ResourceBindingManager::serverReconnected() {
-  if (pendingIntent_ >= 0 && !intents_[pendingIntent_].retained)
+  if (!intents_) return;
+  if (pendingIntent_ >= 0 && !intents_->entries[pendingIntent_].retained)
     configChanged();
   if (pendingIntent_ >= 0 && port_) port_->cancelShare();
   pendingIntent_ = -1;
-  for (auto &intent : intents_) {
+  for (auto &intent : intents_->entries) {
     intent.attempted = false;
     intent.blocked = false;
     intent.nextEnsure = 0;
@@ -514,6 +542,7 @@ void ResourceBindingManager::serverReconnected() {
 }
 
 void ResourceBindingManager::refreshContributors(uint32_t now) {
+  if (!destination_) return;
   const auto identity = associations_ ? associations_->identity() : nullptr;
   const uint32_t identityRevision = identity ? identity->revision() : 0;
   const uint32_t topology = Channel::registrationGeneration();
@@ -530,12 +559,12 @@ void ResourceBindingManager::refreshContributors(uint32_t now) {
   contributorsDirty_ = samplesDirty_ = false;
   if (rightsChanged) {
     rightsRevision_ = peers_->revision();
-    for (auto &entry : contributors_) entry.peer = kPeerUnknown;
+    for (auto &entry : destination_->contributors) entry.peer = kPeerUnknown;
   }
   if (reconcile) retryContributors_ = false;
   // Restore intents even without Server; binding persistence is not a value.
   for (int i = 0; i < SUPLAN_MAX_RESOURCE_BINDINGS; ++i) {
-    auto &entry = contributors_[i];
+    auto &entry = destination_->contributors[i];
     if (!entry.source) continue;
     if (reconcile && entry.peer == kPeerUnknown) {
       const auto peer = peerForSet(entry.set);
@@ -600,15 +629,15 @@ void ResourceBindingManager::iterate(uint32_t now) {
   }
   if (pendingIntent_ >= 0 && static_cast<int32_t>(now - ensureDeadline_) >= 0) {
     if (port_) port_->cancelShare();
-    auto &intent = intents_[pendingIntent_];
+    auto &intent = intents_->entries[pendingIntent_];
     intent.attempted = false;
     intent.nextEnsure = now + 1000;
     if (!intent.retained) configChanged();
     pendingIntent_ = -1;
   }
-  if (pendingIntent_ < 0 && port_) {
+  if (intents_ && pendingIntent_ < 0 && port_) {
     for (int i = 0; i < SUPLAN_MAX_BINDING_INTENTS; ++i) {
-      auto &intent = intents_[i];
+      auto &intent = intents_->entries[i];
       if (!intent.source || !intent.retained || intent.destination ||
           intent.attempted || static_cast<int32_t>(now - intent.nextEnsure) < 0)
         continue;
@@ -636,6 +665,7 @@ RelayBindingStatus ResourceBindingManager::relayBindingStatus(
       associations_->identity()->fullScopeFenced()) {
     return RelayBindingStatus::Unknown;
   }
+  if (!destination_) return RelayBindingStatus::None;
   const auto channel = Channel::GetByChannelNumber(target);
   if (!channel) return RelayBindingStatus::None;
   if (channel->getChannelType() != SUPLA_CHANNELTYPE_RELAY ||
@@ -648,10 +678,11 @@ RelayBindingStatus ResourceBindingManager::relayBindingStatus(
   // provenance is uncertain; never guess a binding from a reused local number.
   if (!targetId) return bindingCount() ? RelayBindingStatus::Unknown
                                       : RelayBindingStatus::None;
-  for (const auto &entry : contributors_) {
+  for (const auto &entry : destination_->contributors) {
     if (!entry.source || entry.target != targetId) continue;
     SupLan::PeerContext context;
-    if (!SupLan::decodePeerContext(sets_[entry.set].context, &context))
+    const auto &set = destination_->sets[entry.set];
+    if (!SupLan::decodePeerContext(set.context, &context))
       return RelayBindingStatus::Unknown;
     if (context.authorityType == SupLan::kAuthorityServer) {
       if (!associations_->identity()->identityAvailable())
@@ -666,6 +697,7 @@ RelayBindingStatus ResourceBindingManager::relayBindingStatus(
 bool ResourceBindingManager::relayDemand(uint8_t target, bool *configured) {
   bool demand = false;
   if (configured) *configured = false;
+  if (!destination_) return false;
   if (!associations_ || !associations_->identity() ||
       associations_->identity()->identityTransition()) return false;
   const auto channel = Channel::GetByChannelNumber(target);
@@ -675,13 +707,14 @@ bool ResourceBindingManager::relayDemand(uint8_t target, bool *configured) {
   if (targetNumber(id, &hint) != target) return false;
   refreshContributors(millis());
   for (int index = 0; index < SUPLAN_MAX_RESOURCE_BINDINGS; ++index) {
-    const auto &entry = contributors_[index];
+    const auto &entry = destination_->contributors[index];
     if (!entry.source || entry.target != id) continue;
     if (entry.peer == kPeerDenied || entry.peer == kPeerUnknown) continue;
     // Mutable role/context changes need no PeerTable revision bump.
     const auto peer = peers_->get(entry.peer);
+    const auto &set = destination_->sets[entry.set];
     if (!peer || !peer->destination ||
-        memcmp(peer->contextBytes, sets_[entry.set].context, 27)) continue;
+        memcmp(peer->contextBytes, set.context, sizeof(set.context))) continue;
     if (configured) *configured = true;
     if (!resources_->hasConsumer(0x40000 + index)) continue;
     const auto state = resources_->state(

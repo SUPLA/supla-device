@@ -14,13 +14,11 @@
 namespace Supla {
 namespace SupLan {
 
-// The spec names the adaptation values but does not assign their wire bytes.
-// These PoC1 values were selected with the spec owner: FULL=0, FRAGMENT=1.
+// Wire values for complete and fragmented datagrams.
 static const uint8_t kAdaptationFull = 0;
 static const uint8_t kAdaptationFragment = 1;
 static const size_t kFragmentHeaderSize = 9;
-// PoC1 keeps one small datagram workspace. IPv4 UDP can carry larger payloads,
-// but those are split by this existing adaptation layer.
+// The adaptation layer splits larger frames into bounded datagrams.
 static const size_t kMaxDatagramPayload = 250;
 
 typedef bool (*DatagramSendFn)(void *context, const uint8_t *datagram,

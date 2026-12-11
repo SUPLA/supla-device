@@ -676,33 +676,11 @@ bool Supla::LinuxYamlConfig::getSupLanConfig(
     if (section["enabled"]) {
       result->enabled = section["enabled"].as<bool>();
     }
-    if (section["mode"]) {
-      const auto mode = section["mode"].as<std::string>();
-      if (mode != "server") {
-#ifdef SUPLAN_TESTING
-        if (mode != "poc") {
-          SUPLA_LOG_ERROR("Config: unsupported suplan.mode");
-          return false;
-        }
-        result->serverProvisioning = false;
-#else
-        SUPLA_LOG_ERROR("Config: only SERVER provisioning is supported");
-        return false;
-#endif
-      }
-    }
-    if (section["role"]) {
-#ifdef SUPLAN_TESTING
-      const auto role = section["role"].as<std::string>();
-      if (result->serverProvisioning || (role != "A" && role != "B")) {
-        SUPLA_LOG_ERROR("Config: suplan.role requires explicit test mode poc");
-        return false;
-      }
-      result->role = role[0];
-#else
-      SUPLA_LOG_ERROR("Config: suplan.role belongs to the retired PoC fixture");
+    if (section["mode"] || section["role"]) {
+      SUPLA_LOG_ERROR("Config: remove suplan.mode and suplan.role. "
+                      "Use suplan.enabled and supla.proto %u",
+                      static_cast<unsigned>(SUPLA_SUPLAN_MIN_PROTO_VERSION));
       return false;
-#endif
     }
     if (section["bind_address"]) {
       result->bindAddress = section["bind_address"].as<std::string>();
@@ -725,10 +703,6 @@ bool Supla::LinuxYamlConfig::getSupLanConfig(
     return false;
   }
 
-  if (result->enabled && !result->serverProvisioning && result->role == 0) {
-    SUPLA_LOG_ERROR("Config: suplan.role is required when SupLAN is enabled");
-    return false;
-  }
   return true;
 }
 

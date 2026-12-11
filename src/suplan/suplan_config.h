@@ -24,7 +24,7 @@
 #define SUPLAN_READ_TRACE_ENABLED 0
 #endif
 
-// Fault injection and legacy fixture adapters are absent from normal builds.
+// Fault injection and test commands are absent from normal builds.
 // Native SDK tests opt in through SUPLA_TEST; dedicated hardware harnesses
 // must define SUPLAN_TESTING consistently for every SDK translation unit.
 #if defined(SUPLA_TEST) && !defined(SUPLAN_TESTING)
@@ -220,7 +220,7 @@ static const uint8_t kMinDatagramsPerIterate = 4;
 static const uint32_t kReceiveBudgetMs = 50;
 static const uint32_t kPendingHandshakeTimeoutMs = 3000;
 static const uint32_t kRuntimeInterestTimeoutMs = 300000;
-// Action Trigger call 700 is part of the PoC payload subset from SUPLA v16.
+// The legacy SUPLA call set includes Action Trigger (call 700) from v16.
 static const uint8_t kMinimumSuplaProtoVersion = 16;
 static_assert(SUPLAN_MAX_PERSISTENT_PEERS <= 128,
               "Stable slots use an 8-bit index with 255 reserved");

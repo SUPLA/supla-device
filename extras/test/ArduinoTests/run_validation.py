@@ -22,20 +22,14 @@ def main():
     parser.add_argument("--platform", action="append", choices=TARGETS)
     parser.add_argument("--arduino-cli", default="arduino-cli")
     parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--sketch", choices=("ServerBootstrap", "SupLanD2D"),
-                        default="ServerBootstrap")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
     repo = Path(__file__).resolve().parents[3]
     root = Path(tempfile.mkdtemp(prefix="suplan-arduino-"))
     (root / "tmp").mkdir()
-    sketch = root / args.sketch
-    shutil.copytree(Path(__file__).parent / args.sketch, sketch)
-    if args.sketch == "SupLanD2D":
-        shutil.copyfile(repo / "extras/examples/suplan_poc1_common/" /
-                        "suplan_poc1_credentials.h",
-                        sketch / "suplan_poc1_credentials.h")
+    sketch = root / "ServerBootstrap"
+    shutil.copytree(Path(__file__).parent / sketch.name, sketch)
     config = root / "cli.yaml"
     config.write_text("build_cache:\n  path: " + str(root / "cache") +
                       "\ndirectories:\n  downloads: " +
@@ -51,10 +45,6 @@ def main():
                    "--build-path", str(root / ("build-" + platform)),
                    "--output-dir", str(root / ("out-" + platform)),
                    "--library", str(repo), str(sketch)]
-        if args.sketch == "SupLanD2D":
-            # The legacy fixture and SDK must expose the same test-only API.
-            command += ["--build-property",
-                        "compiler.cpp.extra_flags=-DSUPLAN_TESTING"]
         log = root / (platform + ".log")
         with log.open("w") as output:
             completed = subprocess.run(command, cwd=repo, env=env,

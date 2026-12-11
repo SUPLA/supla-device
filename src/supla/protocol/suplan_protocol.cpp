@@ -133,16 +133,6 @@ SupLan::SupLan(SuplaDeviceClass *sdc, Supla::SupLan::PeerTable *peers,
   configEmpty = false;
 }
 
-#ifdef SUPLAN_TESTING
-SupLan::SupLan(SuplaDeviceClass *sdc, Supla::SupLan::PeerTable *peers,
-               const SupLanResourceMapping *mappings, uint8_t mappingCount,
-               SupLanApplicationEventHandler eventHandler, void *eventContext)
-    : SupLan(sdc, peers, eventHandler, eventContext) {
-  mappings_ = mappings;
-  mappingCount_ = mappingCount;
-}
-#endif  // SUPLAN_TESTING
-
 SupLan::~SupLan() {
   if (resources_) delete resources_->bindings;
   delete resources_;
@@ -190,7 +180,6 @@ void SupLan::onInit() {
 
 void SupLan::attachServerAssociations(
     Supla::Device::ServerAssociations *state) {
-  serverAssociationRequired_ = state != nullptr;
   if (state && !resources_) {
     resources_ = Device::allocateSupLan<Device::RemoteResourceManager>(
         peers_, runtime_, this);
@@ -296,7 +285,7 @@ void SupLan::suplanIdentityChanged() {
 
 bool SupLan::isSupLanServerCapable() const {
   return enabled_ && peers_ && runtime_ && runtime_->initialized() &&
-      associations() && mapIsValid();
+      associations();
 }
 
 void SupLan::onFactoryReset() {
@@ -316,8 +305,7 @@ bool SupLan::onLoadConfig() {
 }
 
 bool SupLan::verifyConfig() {
-  return mapIsValid() && peers_ != nullptr && runtime_ != nullptr &&
-         (!serverAssociationRequired_ || (resources_ && associations()));
+  return peers_ && runtime_ && associations();
 }
 
 bool SupLan::isEnabled() {
@@ -626,47 +614,11 @@ uint32_t SupLan::getConnectionFailTime() {
 }
 
 bool SupLan::isRegisteredAndReady() {
-  return isEnabled() && mapIsValid() && isTransportOpen();
+  return isEnabled() && associations() && isTransportOpen();
 }
 
 bool SupLan::isTransportOpen() const {
   return transport_ == nullptr || transport_->isOpen();
-}
-
-#ifdef SUPLAN_TESTING
-const SupLanResourceMapping *SupLan::findResource(uint32_t resourceId) const {
-  for (uint8_t i = 0; i < mappingCount_; ++i) {
-    if (mappings_[i].resourceId == resourceId) {
-      return &mappings_[i];
-    }
-  }
-  return nullptr;
-}
-#endif  // SUPLAN_TESTING
-
-bool SupLan::mapIsValid() const {
-#ifdef SUPLAN_TESTING
-  if (associations() && !mappings_ && !mappingCount_) return true;
-  if (mappings_ == nullptr || mappingCount_ == 0 ||
-      mappingCount_ > kMaxResourceMappings) {
-    return false;
-  }
-  for (uint8_t i = 0; i < mappingCount_; ++i) {
-    if (mappings_[i].resourceId == 0 || mappings_[i].peerIndex >=
-            SUPLAN_MAX_PERSISTENT_PEERS) {
-      return false;
-    }
-    for (uint8_t j = 0; j < i; ++j) {
-      if (mappings_[i].resourceId == mappings_[j].resourceId &&
-          mappings_[i].peerIndex == mappings_[j].peerIndex) {
-        return false;
-      }
-    }
-  }
-  return true;
-#else
-  return associations() != nullptr;
-#endif
 }
 
 Channel *SupLan::localChannel(uint32_t id, bool *eventOnly) const {
@@ -677,12 +629,6 @@ Channel *SupLan::localChannel(uint32_t id, bool *eventOnly) const {
           channel->getChannelType() == SUPLA_CHANNELTYPE_ACTIONTRIGGER;
     return channel;
   }
-#ifdef SUPLAN_TESTING
-  if (auto mapping = findResource(id)) {
-    if (eventOnly) *eventOnly = mapping->eventOnly;
-    return Channel::GetByChannelNumber(mapping->channelNumber);
-  }
-#endif  // SUPLAN_TESTING
   return nullptr;
 }
 
@@ -737,13 +683,6 @@ uint32_t SupLan::nextDeviceReadChannel(
     if (id) cursor = number + 1;
     return id;
   }
-#ifdef SUPLAN_TESTING
-  while (cursor < mappingCount_) {
-    const auto &mapping = mappings_[cursor++];
-    if (mapping.eventOnly || Channel::GetByChannelNumber(mapping.channelNumber))
-      return mapping.resourceId;
-  }
-#endif
   return 0;
 }
 
@@ -761,30 +700,17 @@ bool SupLan::readResource(const Supla::SupLan::ResourceId &resource,
     *payloadLength = 0;
     return false;
   }
-  if (channel == nullptr || capacity < 14) {
+  if (channel == nullptr) {
     return false;
   }
   *eventOnly = false;
-  if (fullChannelSnapshots()) {
-    TDS_SuplaDeviceChannel_E snapshot;
-    if (capacity < sizeof(snapshot) ||
-        !buildD2dSnapshot(channel, &snapshot)) return false;
-    memcpy(payload, &snapshot, sizeof(snapshot));
-    *payloadLength = sizeof(snapshot);
-    return true;
-  }
-#ifdef SUPLAN_TESTING
-  payload[0] = Supla::SupLan::kChannelNumberUnresolved;
   TDS_SuplaDeviceChannel_E snapshot;
-  if (!buildD2dSnapshot(channel, &snapshot)) return false;
-  payload[1] = snapshot.Offline;
-  putSuplaUint32(payload + 2, channel->getSupLanValidityTimeSec());
-  channel->fillRawValue(payload + 6);
-  *payloadLength = 14;
+  if (capacity < sizeof(snapshot) || !buildD2dSnapshot(channel, &snapshot)) {
+    return false;
+  }
+  memcpy(payload, &snapshot, sizeof(snapshot));
+  *payloadLength = sizeof(snapshot);
   return true;
-#else
-  return false;
-#endif  // SUPLAN_TESTING
 }
 
 uint8_t SupLan::dispatchControlAction(
@@ -1292,7 +1218,7 @@ bool SupLan::hasSupLanActionPeer(uint8_t number) const {
 }
 
 void SupLan::sendActionTrigger(uint8_t channelNumber, uint32_t actionId) {
-  if (!isEnabled() || !mapIsValid()) {
+  if (!isEnabled()) {
     return;
   }
   uint8_t payload[15] = {};
@@ -1306,20 +1232,7 @@ void SupLan::sendActionTrigger(uint8_t channelNumber, uint32_t actionId) {
     for (uint16_t i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
       (void)runtime_->publishAction(i, resource, payload, sizeof(payload));
     }
-    return;
   }
-#ifdef SUPLAN_TESTING
-  for (uint8_t i = 0; i < mappingCount_; ++i) {
-    const SupLanResourceMapping *mapping = &mappings_[i];
-    if (mapping->channelNumber != channelNumber) {
-      continue;
-    }
-    const Supla::SupLan::ResourceId resource = {
-        Supla::SupLan::kResourceTypeChannel, mapping->resourceId};
-    (void)runtime_->publishAction(mapping->peerIndex, resource, payload,
-                                  sizeof(payload));
-  }
-#endif  // SUPLAN_TESTING
 }
 
 void SupLan::sendChannelValueChanged(uint8_t channelNumber, int8_t *value,
@@ -1331,61 +1244,18 @@ void SupLan::sendChannelValueChanged(uint8_t channelNumber, int8_t *value,
   if (!isRegisteredAndReady() || value == nullptr) {
     return;
   }
-  if (fullChannelSnapshots()) {
-    uint32_t id = 0;
-    TDS_SuplaDeviceChannel_E snapshot;
-    auto *channel = Supla::Channel::GetByChannelNumber(channelNumber);
-    if (!associations()->identity() ||
-        !associations()->identity()->reverse(channelNumber, &id) ||
-        !buildD2dSnapshot(channel, &snapshot)) return;
-    const Supla::SupLan::ResourceId resource = {
-        Supla::SupLan::kResourceTypeChannel, id};
-    for (int i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
-      runtime_->publishStateParts(i, resource, 6, nullptr, 0,
-          reinterpret_cast<const uint8_t *>(&snapshot), sizeof(snapshot), true);
-    }
-    return;
-  }
-#ifdef SUPLAN_TESTING
-  uint8_t payload[14] = {};
-  payload[0] = Supla::SupLan::kChannelNumberUnresolved;
-  payload[1] = offline;
-  auto *channel = Supla::Channel::GetByChannelNumber(channelNumber);
-  if (!channel) return;
+  uint32_t id = 0;
   TDS_SuplaDeviceChannel_E snapshot;
-  if (!buildD2dSnapshot(channel, &snapshot)) return;
-  // Preserve the legacy callback's explicit Offline argument. Acquisition
-  // failure can additionally withdraw availability, never restore it.
-  if (offline == SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE &&
-      snapshot.Offline == SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE)
-    payload[1] = snapshot.Offline;
-  putSuplaUint32(payload + 2, channel->getSupLanValidityTimeSec());
-  memcpy(payload + 6, value, SUPLA_CHANNELVALUE_SIZE);
-  if (associations() && associations()->identity()) {
-    uint32_t id = 0;
-    if (!associations()->identity()->reverse(channelNumber, &id)) return;
-    const Supla::SupLan::ResourceId resource = {
-        Supla::SupLan::kResourceTypeChannel, id};
-    for (uint16_t i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
-      (void)runtime_->publishState(
-          i, resource, Supla::SupLan::kSuplaCallDeviceChannelValueChangedC,
-          payload, sizeof(payload));
-    }
-    return;
+  auto *channel = Supla::Channel::GetByChannelNumber(channelNumber);
+  if (!associations()->identity() ||
+      !associations()->identity()->reverse(channelNumber, &id) ||
+      !buildD2dSnapshot(channel, &snapshot)) return;
+  const Supla::SupLan::ResourceId resource = {
+      Supla::SupLan::kResourceTypeChannel, id};
+  for (int i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
+    runtime_->publishStateParts(i, resource, 6, nullptr, 0,
+        reinterpret_cast<const uint8_t *>(&snapshot), sizeof(snapshot), true);
   }
-  for (uint8_t i = 0; i < mappingCount_; ++i) {
-    const SupLanResourceMapping *mapping = &mappings_[i];
-    if (mapping->channelNumber != channelNumber || mapping->eventOnly) {
-      continue;
-    }
-    const Supla::SupLan::ResourceId resource = {
-        Supla::SupLan::kResourceTypeChannel, mapping->resourceId};
-    (void)runtime_->publishState(
-        mapping->peerIndex, resource,
-        Supla::SupLan::kSuplaCallDeviceChannelValueChangedC,
-        payload, sizeof(payload));
-  }
-#endif  // SUPLAN_TESTING
 }
 
 void SupLan::sendExtendedChannelValueChanged(
@@ -1412,23 +1282,7 @@ void SupLan::sendExtendedChannelValueChanged(
           sizeof(prefix), reinterpret_cast<const uint8_t *>(value->value),
           value->size);
     }
-    return;
   }
-#ifdef SUPLAN_TESTING
-  for (uint8_t i = 0; i < mappingCount_; ++i) {
-    const SupLanResourceMapping *mapping = &mappings_[i];
-    if (mapping->channelNumber != channelNumber || mapping->eventOnly) {
-      continue;
-    }
-    const Supla::SupLan::ResourceId resource = {
-        Supla::SupLan::kResourceTypeChannel, mapping->resourceId};
-    (void)runtime_->publishStateParts(
-        mapping->peerIndex, resource,
-        Supla::SupLan::kSuplaCallDeviceChannelExtendedValueChanged,
-        prefix, sizeof(prefix),
-        reinterpret_cast<const uint8_t *>(value->value), value->size);
-  }
-#endif  // SUPLAN_TESTING
 }
 
 void SupLan::sendChannelMetadataChanged(uint8_t number) {

@@ -70,7 +70,7 @@ void verify() {
   ResourceId resource = {kResourceTypeChannel, 50001};
   AclEntry acl = {resource, kPermissionRead | kPermissionControl};
   uint8_t index;
-  require(peers.addPeer(&context, material.peerKey, 1, &acl, 1, &index),
+  require(peers.addPeer(&context, material.peerKey, 1, &acl, 1, &index, true),
           "Destination peer setup failed");
   Runtime runtime(&crypto, &datagrams, &application, &peers,
                   {kNodeIdDevice, 1002}, 29);

@@ -249,3 +249,17 @@ TEST(LocalActionTests, AllowListIsForwardedThroughChannelActionElements) {
   relay.runAction(Supla::ON_TURN_ON);
   relay.runAction(Supla::ON_TURN_ON, {10});
 }
+
+TEST(LocalActionTests, RetiresExecutingRegistrationUntilDispatchReturns) {
+  auto trigger = new Supla::LocalAction;
+  testing::StrictMock<ActionHandlerMock> handler;
+  trigger->addAction(1, handler, Supla::ON_CHANGE);
+  trigger->addAction(2, handler, Supla::ON_CHANGE);
+  EXPECT_CALL(handler, handleAction).WillOnce([&trigger](int, int) {
+    delete trigger;
+    trigger = nullptr;
+  });
+  trigger->runAction(Supla::ON_CHANGE);
+  EXPECT_EQ(trigger, nullptr);
+  EXPECT_EQ(Supla::ActionHandlerClient::begin, nullptr);
+}

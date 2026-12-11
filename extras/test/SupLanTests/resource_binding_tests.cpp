@@ -1,489 +1,14 @@
 // SPDX-FileCopyrightText: AC SOFTWARE SP. Z O.O.
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include <gtest/gtest.h>
-#include <authenticated_client_stub.h>
-#include <SuplaDevice.h>
-#include <arduino_mock.h>
-#include <crypto_test_hooks.h>
-#include <output_mock.h>
-#include <simple_time.h>
-#include <supla/channels/channel_state.h>
-#include <supla/control/hvac_base.h>
-#include <supla/control/hvac_config.h>
-#include <supla/control/relay.h>
-#include <supla/control/relay_hvac_aggregator.h>
-#include <supla/control/virtual_valve.h>
-#include <supla/control/virtual_relay.h>
-#include <supla/device/register_device.h>
-#include <supla/protocol/suplan_protocol.h>
-#include <supla/protocol/supla_srpc.h>
-#include <supla/sensor/container.h>
-#include <supla/sensor/thermometer.h>
-#include <supla/sensor/virtual_binary.h>
-#include <supla/sensor/virtual_thermometer.h>
-#include <supla/storage/key_value.h>
-#include <supla/storage/storage.h>
-#include <supla/suplan/resource_binding_manager.h>
-#include <supla/suplan/bootstrap.h>
-#include <supla/suplan/suplan_server_associations.h>
-#include <supla/suplan/suplan_server_identity.h>
-#include <supla/suplan/suplan_server_migration.h>
-#include <suplan/suplan_wire.h>
-#include <suplan_crypto_openssl.h>
 
 #include <algorithm>
-#include <array>
-#include <chrono>  // NOLINT(build/c++11)
-#include <cinttypes>
-#include <cstdio>
-#include <cstring>
 #include <memory>
-#include <string>
-#include <utility>
 #include <vector>
 
-#include "peer_store_test_helpers.h"
+#include "resource_binding_fixture.h"
 
-namespace {
-using namespace Supla;          // NOLINT(build/namespaces)
-using namespace Supla::Device;  // NOLINT(build/namespaces)
-using namespace Supla::SupLan;  // NOLINT(build/namespaces)
-
-class DurableConfig : public KeyValue {
- public:
-  using KeyValue::getBlobSize;
-  int getBlobSize(const char *key) override {
-    if (failedBlobSizeKey == key) return -1;
-    if (enumerating) {
-      ++readsDuringEnumeration;
-      return -1;
-    }
-    const int size = KeyValue::getBlobSize(key);
-    if (size < 0 && (!strncmp(key, "slb_", 4) ||
-                     !strncmp(key, "sl-peer-", 8))) ++missingSlotReads;
-    return size;
-  }
-  ConfigIterationResult forEachKey(const char *filter,
-      ConfigKeyCallback callback, void *context) override {
-    ++enumerations;
-    if (failEnumeration) return ConfigIterationResult::ERROR;
-    EXPECT_FALSE(enumerating);
-    enumerating = true;
-    const auto result = KeyValue::forEachKey(filter, callback, context);
-    enumerating = false;
-    return result;
-  }
-  int enumerations = 0;
-  bool enumerating = false;
-  int readsDuringEnumeration = 0;
-  bool failEnumeration = false;
-  bool failPeerReadAfterCommit = false;
-  int missingSlotReads = 0;
-  bool init() override { return true; }
-  bool commit() override {
-    events.push_back("commit");
-    ++commits;
-    if (failCommit || commits == failCommitNumber) return false;
-    std::array<uint8_t, 65536> buffer = {};
-    const auto count = serializeToMemory(buffer.data(), buffer.size());
-    if (count == SIZE_MAX) return false;
-    disk.assign(buffer.begin(), buffer.begin() + count);
-    if (failPeerReadAfterCommit) failedBlobKey = "sl-peers";
-    return true;
-  }
-  bool setBlob(const char *key, const char *data, size_t size) override {
-    events.push_back(std::string("write:") + key);
-    if (failWrite) return false;
-    return KeyValue::setBlob(key, data, size);
-  }
-  bool setInt32(const char *key, int32_t value) override {
-    events.push_back(std::string("function:") + key);
-    return !failFunction && KeyValue::setInt32(key, value);
-  }
-  bool getInt32(const char *key, int32_t *value) override {
-    return KeyValue::getInt32(key, value);
-  }
-  bool getBlob(const char *key, char *data, size_t size) override {
-    if (enumerating) {
-      ++readsDuringEnumeration;
-      return false;
-    }
-    if (!failedBlobKey.empty() && failedBlobKey == key) return false;
-    return KeyValue::getBlob(key, data, size);
-  }
-  bool eraseKey(const char *key) override {
-    events.push_back(std::string("erase:") + key);
-    return !failErase && KeyValue::eraseKey(key);
-  }
-  void reboot() {
-    removeAllMemory();
-    ASSERT_TRUE(initFromMemory(disk.data(), disk.size()));
-  }
-  bool failFunction = false;
-  std::string failedBlobKey;
-  std::string failedBlobSizeKey;
-  bool failCommit = false;
-  int commits = 0;
-  int failCommitNumber = 0;
-  bool failWrite = false;
-  bool failErase = false;
-  std::vector<std::string> events;
-  std::vector<uint8_t> disk;
-};
-class IdlePort : public DatagramPort {
- public:
-  bool sendUnicast(const Endpoint &, const uint8_t *data,
-                   size_t length) override {
-    if (linked) linked->incoming.emplace_back(data, data + length);
-    return true;
-  }
-  bool sendLocateMulticast(const uint8_t *data, size_t length) override {
-    ++locates;
-    if (linked) linked->incoming.emplace_back(data, data + length);
-    return true;
-  }
-  int pollReceive(uint8_t *buffer, size_t capacity,
-                  Endpoint *endpoint) override {
-    if (incoming.empty() || incoming.front().size() > capacity) return 0;
-    const int size = incoming.front().size();
-    std::memcpy(buffer, incoming.front().data(), size);
-    *endpoint = linked->address;
-    incoming.erase(incoming.begin());
-    return size;
-  }
-  size_t maxDatagramPayload() const override { return 250; }
-  uint32_t nowMs() const override { return time->value; }
-  SimpleTime *time = nullptr;
-  int locates = 0;
-  IdlePort *linked = nullptr;
-  Endpoint address = {0x0100007f, 2016};
-  std::vector<std::vector<uint8_t>> incoming;
-};
-
-class BindingReceiver : public ApplicationPort {
- public:
-  bool fullChannelSnapshots() const override { return true; }
-  uint8_t receiveBindings(uint8_t, const uint8_t *body,
-                          size_t length) override {
-    snapshots.emplace_back(body, body + length);
-    return 3;
-  }
-  bool readResource(const ResourceId &, bool *, uint8_t *, size_t,
-                    size_t *) override { return false; }
-  uint8_t dispatchControl(const ResourceId &, uint32_t, const uint8_t *,
-                          size_t) override { return 24; }
-  void receiveState(uint8_t, const ResourceId &, uint32_t, const uint8_t *data,
-                    size_t size) override {
-    if (size == sizeof(TDS_SuplaDeviceChannel_E)) {
-      std::memcpy(&state, data, size);
-      ++states;
-    }
-  }
-  void receiveAction(uint8_t, const ResourceId &, uint32_t, const uint8_t *,
-                     size_t) override {}
-  void operationAcknowledged(uint8_t, const ResourceId &, uint32_t,
-                             uint8_t) override {}
-  std::vector<std::vector<uint8_t>> snapshots;
-  TDS_SuplaDeviceChannel_E state = {};
-  int states = 0;
-};
-
-TEST(M4bFollowup, RemoteNoneIsUnavailableButLocalNoneRemainsCompatible) {
-  Channel::resetToDefaults();
-  Channel source(0);
-  for (auto type : {SUPLA_CHANNELTYPE_BINARYSENSOR,
-                    SUPLA_CHANNELTYPE_THERMOMETER, SUPLA_CHANNELTYPE_HVAC}) {
-    source.setType(type);
-    source.setDefaultFunction(0);
-    const auto role = type == SUPLA_CHANNELTYPE_BINARYSENSOR
-        ? ChannelCapability::BinaryState : type == SUPLA_CHANNELTYPE_THERMOMETER
-        ? ChannelCapability::Temperature : ChannelCapability::HvacDemand;
-    EXPECT_TRUE(ChannelState(&source).availableFor(role));
-    TDS_SuplaDeviceChannel_E snapshot;
-    ASSERT_TRUE(buildChannelSnapshot(&source, &snapshot));
-    EXPECT_FALSE(ChannelState(&snapshot, true).availableFor(role));
-  }
-}
-
-TEST(M4bFollowup, BroadActiveBinaryMatrixAndModernTemperatureTypes) {
-  const uint32_t functions[] = {
-      SUPLA_CHANNELFNC_BINARY_SENSOR, SUPLA_CHANNELFNC_FLOOD_SENSOR,
-      SUPLA_CHANNELFNC_CONTAINER_LEVEL_SENSOR, SUPLA_CHANNELFNC_NOLIQUIDSENSOR,
-      SUPLA_CHANNELFNC_OPENINGSENSOR_WINDOW,
-      SUPLA_CHANNELFNC_OPENINGSENSOR_DOOR,
-      SUPLA_CHANNELFNC_HOTELCARDSENSOR, SUPLA_CHANNELFNC_ALARMARMAMENTSENSOR,
-      SUPLA_CHANNELFNC_MAILSENSOR, SUPLA_CHANNELFNC_MOTION_SENSOR,
-      SUPLA_CHANNELFNC_OPENINGSENSOR_ROLLERSHUTTER,
-      SUPLA_CHANNELFNC_OPENINGSENSOR_ROOFWINDOW,
-      SUPLA_CHANNELFNC_OPENINGSENSOR_GARAGEDOOR,
-      SUPLA_CHANNELFNC_OPENINGSENSOR_GATE,
-      SUPLA_CHANNELFNC_OPENINGSENSOR_GATEWAY};
-  TDS_SuplaDeviceChannel_E snapshot = {};
-  snapshot.Type = SUPLA_CHANNELTYPE_BINARYSENSOR;
-  for (auto function : functions) {
-    snapshot.Default = function;
-    for (auto role : {ChannelCapability::BinaryState,
-                      ChannelCapability::FloodDetection,
-                      ChannelCapability::ContainerLevel})
-      EXPECT_TRUE(ChannelState(&snapshot, true).availableFor(role)) << function;
-    EXPECT_FALSE(ChannelState(&snapshot, true).availableFor(
-        ChannelCapability::Temperature));
-  }
-  snapshot.Default = SUPLA_CHANNELFNC_POWERSWITCH;
-  EXPECT_FALSE(ChannelState(&snapshot, true).availableFor(
-      ChannelCapability::BinaryState));
-  snapshot.Type = SUPLA_CHANNELTYPE_RELAY;
-  snapshot.Default = SUPLA_CHANNELFNC_BINARY_SENSOR;
-  EXPECT_FALSE(ChannelState(&snapshot, true).availableFor(
-      ChannelCapability::BinaryState));
-  snapshot.Default = SUPLA_CHANNELFNC_THERMOMETER;
-  snapshot.Type = 3000;
-  EXPECT_FALSE(ChannelState(&snapshot, true).availableFor(
-      ChannelCapability::Temperature));
-  EXPECT_EQ(ChannelState(&snapshot, true).temperature(),
-            TEMPERATURE_NOT_AVAILABLE);
-  for (auto type : {SUPLA_CHANNELTYPE_THERMOMETER,
-                    SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR}) {
-    snapshot.Type = type;
-    EXPECT_TRUE(ChannelState(&snapshot, true).availableFor(
-        ChannelCapability::Temperature));
-  }
-}
-
-class BindingAdapter : public Protocol::SupLan {
- public:
-  using Protocol::SupLan::SupLan;
-  bool share(const TDS_SuplaEnsureResourceShare &request) override {
-    lastShare = request;
-    ++shares;
-    return true;
-  }
-  void suplanIdentityChanged() override {
-    ++identityNotifications;
-    Protocol::SupLan::suplanIdentityChanged();
-  }
-  int identityNotifications = 0;
-  TDS_SuplaEnsureResourceShare lastShare = {};
-  int shares = 0;
-};
-
-class CoherenceSrpc : public Protocol::SuplaSrpc {
- public:
-  explicit CoherenceSrpc(SuplaDeviceClass *device)
-      : SuplaSrpc(device, SUPLA_SUPLAN_MIN_PROTO_VERSION) {}
-  void prepare(void *handle) {
-    if (!client) setNetworkClient(new AuthenticatedClientStub);
-    srpc = handle;
-    registered = 1;
-  }
-  ~CoherenceSrpc() { srpc = nullptr; }
-};
-
-class FollowupHvac : public Control::HvacBase {
- public:
-  using Control::HvacBase::HvacBase;
-  using Control::HvacBase::setOutput;
-  void clearPending() { clearChannelConfigChangedFlag(); }
-  Control::HvacBase *getHvacBase() override {
-    ++discoveryChecks;
-    return this;
-  }
-  int discoveryChecks = 0;
-};
-
-class M4bDevice : public ::testing::Test {
- protected:
-  void SetUp() override {
-    Channel::resetToDefaults();
-    RegisterDevice::resetToDefaults();
-    Storage::SetConfigInstance(&storage);
-    sensor = new Sensor::VirtualBinary;
-    container = new Sensor::Container;
-    valve = new Control::VirtualValve;
-    relay = new Control::Relay(1);
-    relay->getChannel()->setDefault(SUPLA_CHANNELFNC_PUMPSWITCH);
-    relay->onLoadConfig(nullptr);
-    relay->onInit();
-    hvac = new FollowupHvac(&output);
-    hvac->getChannel()->setDefault(SUPLA_CHANNELFNC_HVAC_THERMOSTAT);
-    hvac->onLoadConfig(nullptr);
-    hvac->onInit();
-    datagrams.time = &time;
-    adapter.attachRuntime(&runtime);
-    adapter.attachServerAssociations(&associations);
-    identity.load(&storage);
-    ASSERT_TRUE(identity.registrationStarted());
-    identity.registrationSucceeded();
-    TSD_SuplaDeviceIdentities ids = {};
-    ids.DeviceId = 202;
-    ids.ChannelCount = 5;
-    for (int i = 0; i < 5; ++i) ids.ChannelId[i] = 601 + i;
-    ASSERT_EQ(identity.accept(ids).Result, SUPLA_SUPLAN_RESULT_OK);
-    identity.syncDone();
-    associations.load(&storage, &identity);
-    request.PeerContext = {1, 0, 1, 101, 1, 202, 123, 1};
-    request.AclRevision = 1;
-    request.PeerKeySize = 32;
-    std::memset(request.PeerKey, 0x42, 32);
-    request.ResourceCount = 1;
-    request.Resources[0] = {1, 1001, 1};
-    ASSERT_EQ(associations.accept(request).Result, SUPLA_SUPLAN_RESULT_OK);
-  }
-  void TearDown() override {
-    adapter.attachServerAssociations(nullptr);
-    delete hvac;
-    delete relay;
-    delete valve;
-    delete container;
-    delete sensor;
-    identity.load(nullptr);
-    Storage::SetConfigInstance(nullptr);
-    Channel::resetToDefaults();
-    RegisterDevice::resetToDefaults();
-  }
-  void binary(bool value, uint32_t function = SUPLA_CHANNELFNC_FLOOD_SENSOR,
-              uint32_t validity = 1) {
-    TDS_SuplaDeviceChannel_E state = {};
-    state.Number = 0xff;
-    state.Type = SUPLA_CHANNELTYPE_BINARYSENSOR;
-    state.Default = function;
-    state.Offline = SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE;
-    state.ValueValidityTimeSec = validity;
-    state.value[0] = value;
-    adapter.remoteResources()->receive(0, {1, 1001},
-        reinterpret_cast<uint8_t *>(&state), sizeof(state), time.value);
-  }
-  void hvacSample(bool heating, uint32_t validity = 1) {
-    TDS_SuplaDeviceChannel_E state = {};
-    state.Number = 0xff;
-    state.Type = SUPLA_CHANNELTYPE_HVAC;
-    state.Default = SUPLA_CHANNELFNC_HVAC_THERMOSTAT;
-    state.Offline = SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE;
-    state.ValueValidityTimeSec = validity;
-    THVACValue value = {};
-    value.Mode = SUPLA_HVAC_MODE_HEAT;
-    value.Flags = SUPLA_HVAC_VALUE_FLAG_SETPOINT_TEMP_HEAT_SET |
-        (heating ? SUPLA_HVAC_VALUE_FLAG_HEATING : 0);
-    value.SetpointTemperatureHeat = 2150;
-    std::memcpy(state.value, &value, sizeof(value));
-    adapter.remoteResources()->receive(0, {1, 1001},
-        reinterpret_cast<uint8_t *>(&state), sizeof(state), time.value);
-  }
-  TSD_ChannelConfig containerWire(uint32_t id = 1001) {
-    TSD_ChannelConfig result = {};
-    result.Func = SUPLA_CHANNELFNC_CONTAINER;
-    result.ConfigSize = sizeof(TChannelConfig_Container);
-    auto wire = reinterpret_cast<TChannelConfig_Container *>(result.Config);
-    wire->SensorInfo[0].ChannelId = id;
-    wire->SensorInfo[0].FillLevel = 80;
-    return result;
-  }
-  TSD_ChannelConfig valveWire() {
-    TSD_ChannelConfig result = {};
-    result.Func = SUPLA_CHANNELFNC_VALVE_OPENCLOSE;
-    result.ConfigSize = sizeof(TChannelConfig_Valve);
-    auto wire = reinterpret_cast<TChannelConfig_Valve *>(result.Config);
-    wire->SensorInfo[0].ChannelId = 1001;
-    wire->CloseValveOnFloodType = SUPLA_VALVE_CLOSE_ON_FLOOD_TYPE_ON_CHANGE;
-    return result;
-  }
-  TSD_ChannelConfig bindingConfig(uint32_t pump, uint32_t hocs) {
-    TChannelConfig_HVAC wire;
-    hvac->copyFullChannelConfigTo(&wire);
-    wire.MainThermometerChannelId = wire.AuxThermometerChannelId = 0;
-    wire.BinarySensorChannelId = wire.MasterThermostatChannelId = 0;
-    wire.PumpSwitchChannelId = pump;
-    wire.HeatOrColdSourceSwitchChannelId = hocs;
-    TSD_ChannelConfig result = {};
-    result.Func = SUPLA_CHANNELFNC_HVAC_THERMOSTAT;
-    result.ConfigSize = sizeof(wire);
-    std::memcpy(result.Config, &wire, sizeof(wire));
-    return result;
-  }
-  Control::HvacStoredConfigV2 storedHvac() {
-    Control::HvacStoredConfigV2 record;
-    EXPECT_TRUE(storage.getBlob("4_hvac_cfg2",
-        reinterpret_cast<char *>(&record), sizeof(record)));
-    return record;
-  }
-  std::array<uint8_t, 13> binding() {
-    std::array<uint8_t, 13> body = {};
-    body[0] = body[1] = body[2] = body[7] = 1;
-    putUint32(body.data() + 3, 1001);
-    putUint32(body.data() + 8, 604);
-    return body;
-  }
-  Element *familyElement(int family) {
-    return family == 0 ? static_cast<Element *>(container) :
-        family == 1 ? static_cast<Element *>(valve) : hvac;
-  }
-  const char *familyKey(int family) {
-    return family == 0 ? "1_cnt_cfg2" :
-        family == 1 ? "2_valve_cfg2" : "4_hvac_cfg2";
-  }
-  TSD_ChannelConfig familyRequest(int family, bool changed = false) {
-    auto result = family == 0 ? containerWire() :
-        family == 1 ? valveWire() : bindingConfig(1001, 0);
-    if (changed) {
-      if (family == 0) result.Func = SUPLA_CHANNELFNC_SEPTIC_TANK;
-      if (family == 1) result.Func = 0;
-      if (family == 2) {
-        hvac->enableDifferentialFunctionSupport();
-        result.Func = SUPLA_CHANNELFNC_HVAC_THERMOSTAT_DIFFERENTIAL;
-      }
-      result.ConfigSize = 0;
-    }
-    return result;
-  }
-  ChannelReference familyReference(int family) {
-    return family == 0 ? container->sensorReference(0) :
-        family == 1 ? valve->sensorReference(0) :
-        hvac->bindingTarget(0);
-  }
-  void loadFamily(int family) { familyElement(family)->onLoadConfig(nullptr); }
-  SimpleTime time;
-  ::testing::NiceMock<DigitalInterfaceMock> io;
-  DurableConfig storage;
-  OutputSimulator output;
-  ServerIdentity identity;
-  PeerTable peers;
-  IdlePort datagrams;
-  OpenSslCryptoPort crypto;
-  Runtime runtime{&crypto, &datagrams, &adapter, &peers, {1, 202}, 29};
-  ServerAssociations associations{&peers, &runtime};
-  BindingAdapter adapter{nullptr, &peers};
-  Sensor::VirtualBinary *sensor = nullptr;
-  Sensor::Container *container = nullptr;
-  Control::VirtualValve *valve = nullptr;
-  Control::Relay *relay = nullptr;
-  Control::HvacBase *hvac = nullptr;
-  TSDS_SuplaSetSuplanDestinationAssociation request = {};
-};
-
-TEST(M4bState, CapabilityUsesSelectedMetadataAndPreservesLocalFunctions) {
-  Channel::resetToDefaults();
-  Channel local(0);
-  local.setType(SUPLA_CHANNELTYPE_BINARYSENSOR);
-  local.setDefault(SUPLA_CHANNELFNC_MAILSENSOR);
-  local.setNewValue(true);
-  TDS_SuplaDeviceChannel_E snapshot;
-  ASSERT_TRUE(buildChannelSnapshot(&local, &snapshot));
-  EXPECT_TRUE(
-      ChannelState(&local).availableFor(ChannelCapability::FloodDetection));
-  EXPECT_TRUE(ChannelState(&snapshot, true)
-                  .availableFor(ChannelCapability::ContainerLevel));
-  snapshot.Default = SUPLA_CHANNELFNC_POWERSWITCH;
-  snapshot.FuncList = UINT32_MAX;
-  EXPECT_FALSE(ChannelState(&snapshot, true).availableFor(
-      ChannelCapability::ContainerLevel));
-  bool value;
-  EXPECT_FALSE(ChannelState(&snapshot, true).binary(&value));
-  snapshot.Default = SUPLA_CHANNELFNC_FLOOD_SENSOR;
-  EXPECT_TRUE(ChannelState(&snapshot, true).binary(&value));
-  EXPECT_TRUE(value);
-}
-
-TEST_F(M4bDevice, SharedContainerValveMetadataTtlAndRecovery) {
+namespace BindingTest {
+TEST_F(SupLanBindings, SharedContainerValveMetadataTtlAndRecovery) {
   auto c = containerWire();
   auto v = valveWire();
   ASSERT_EQ(container->applyChannelConfig(&c), ApplyConfigResult::Success);
@@ -511,7 +36,7 @@ TEST_F(M4bDevice, SharedContainerValveMetadataTtlAndRecovery) {
   EXPECT_EQ(container->getChannel()->getContainerFillValue(), -1);
 }
 
-TEST_F(M4bDevice, FullSlotsAndUnavailableInputsAreRetained) {
+TEST_F(SupLanBindings, FullSlotsAndUnavailableInputsAreRetained) {
   auto c = containerWire();
   auto wire = reinterpret_cast<TChannelConfig_Container *>(c.Config);
   for (int i = 0; i < 10; ++i) {
@@ -546,7 +71,7 @@ TEST_F(M4bDevice, FullSlotsAndUnavailableInputsAreRetained) {
   EXPECT_GT(adapter.remoteResources()->consumerCount(), 0);
 }
 
-TEST_F(M4bDevice, AcceptedRuntimeDoesNotRequireConfigBackend) {
+TEST_F(SupLanBindings, AcceptedRuntimeDoesNotRequireConfigBackend) {
   for (int family = 0; family < 3; ++family) {
     auto request = familyRequest(family);
     auto element = familyElement(family);
@@ -564,7 +89,7 @@ TEST_F(M4bDevice, AcceptedRuntimeDoesNotRequireConfigBackend) {
   EXPECT_EQ(hvac->supLanFunction(), 0);
 }
 
-TEST_F(M4bDevice, DeferredCommitFailureKeepsRuntimeAndRetriesLatestState) {
+TEST_F(SupLanBindings, DeferredCommitFailureKeepsRuntimeAndRetriesLatestState) {
   auto c = containerWire();
   const int commits = storage.commits;
   storage.failCommit = true;
@@ -595,7 +120,7 @@ TEST_F(M4bDevice, DeferredCommitFailureKeepsRuntimeAndRetriesLatestState) {
   EXPECT_EQ(valve->sensorReference(0), ChannelReference::server(1001));
 }
 
-TEST_F(M4bDevice, LocalUpdatePreservesRemoteReferenceAndNoFallback) {
+TEST_F(SupLanBindings, LocalUpdatePreservesRemoteReferenceAndNoFallback) {
   auto c = containerWire();
   ASSERT_EQ(container->applyChannelConfig(&c), ApplyConfigResult::Success);
   EXPECT_FALSE(container->setSensorSlot(0, 0, 50));
@@ -612,7 +137,7 @@ TEST_F(M4bDevice, LocalUpdatePreservesRemoteReferenceAndNoFallback) {
   EXPECT_EQ(valve->sensorReference(0), ChannelReference::server(1001));
 }
 
-TEST_F(M4bDevice, OrdinaryReadDoesNotAllocateBindingOwner) {
+TEST_F(SupLanBindings, OrdinaryReadDoesNotAllocateBindingOwner) {
   EXPECT_EQ(adapter.remoteResources()->bindings, nullptr);
   ASSERT_TRUE(adapter.remoteResources()->consume(
       {77, {kResourceTypeChannel, 1001}, kPermissionRead}));
@@ -624,7 +149,7 @@ TEST_F(M4bDevice, OrdinaryReadDoesNotAllocateBindingOwner) {
   adapter.remoteResources()->remove(77);
 }
 
-TEST_F(M4bDevice, IdentityMigrationDoesNotAllocateUnusedBindingOwner) {
+TEST_F(SupLanBindings, IdentityMigrationDoesNotAllocateUnusedBindingOwner) {
   ASSERT_EQ(adapter.remoteResources()->bindings, nullptr);
   TSD_SuplaDeviceIdentities ids = {};
   ids.DeviceId = 203;
@@ -637,7 +162,7 @@ TEST_F(M4bDevice, IdentityMigrationDoesNotAllocateUnusedBindingOwner) {
   EXPECT_EQ(adapter.remoteResources()->bindings, nullptr);
 }
 
-TEST_F(M4bDevice, FirstBindingCreatesOwnerAndOomRejectsInstallation) {
+TEST_F(SupLanBindings, FirstBindingCreatesOwnerAndOomRejectsInstallation) {
   ASSERT_EQ(adapter.remoteResources()->bindings, nullptr);
   auto body = binding();
   failSupLanAllocationAfter(0);
@@ -651,7 +176,7 @@ TEST_F(M4bDevice, FirstBindingCreatesOwnerAndOomRejectsInstallation) {
   EXPECT_EQ(adapter.remoteResources()->bindings->bindingCount(), 1);
 }
 
-TEST_F(M4bDevice, RetainedBindingRestoresWithoutServerOrExplicitGetter) {
+TEST_F(SupLanBindings, RetainedBindingRestoresWithoutServerOrExplicitGetter) {
   auto body = binding();
   uint8_t record[41] = {1};
   memcpy(record + 1, peers.get(0)->contextBytes, 27);
@@ -670,7 +195,7 @@ TEST_F(M4bDevice, RetainedBindingRestoresWithoutServerOrExplicitGetter) {
             RelayBindingStatus::Configured);
 }
 
-TEST_F(M4bDevice, LazyInventoryFailureBlocksRevokeWithoutAllocating) {
+TEST_F(SupLanBindings, LazyInventoryFailureBlocksRevokeWithoutAllocating) {
   adapter.attachServerAssociations(&associations);
   storage.failEnumeration = true;
   auto revoke = request;
@@ -687,7 +212,7 @@ TEST_F(M4bDevice, LazyInventoryFailureBlocksRevokeWithoutAllocating) {
   EXPECT_EQ(adapter.remoteResources()->bindings, nullptr);
 }
 
-TEST_F(M4bDevice, RevokeDoesNotNeedToAllocateRetainedBindingOwner) {
+TEST_F(SupLanBindings, RevokeDoesNotNeedToAllocateRetainedBindingOwner) {
   const auto body = binding();
   uint8_t record[41] = {1};
   memcpy(record + 1, peers.get(0)->contextBytes, 27);
@@ -711,7 +236,7 @@ TEST_F(M4bDevice, RevokeDoesNotNeedToAllocateRetainedBindingOwner) {
   EXPECT_EQ(adapter.remoteResources()->bindings, nullptr);
 }
 
-TEST_F(M4bDevice, LateHvacTargetCreatesBindingOwner) {
+TEST_F(SupLanBindings, LateHvacTargetCreatesBindingOwner) {
   ASSERT_EQ(adapter.remoteResources()->bindings, nullptr);
   auto candidate = bindingConfig(9001, 0);
   ASSERT_EQ(hvac->handleChannelConfig(&candidate, false),
@@ -721,7 +246,7 @@ TEST_F(M4bDevice, LateHvacTargetCreatesBindingOwner) {
   EXPECT_NE(adapter.remoteResources()->bindings, nullptr);
 }
 
-TEST_F(M4bDevice, DynamicallyAddedHvacStartsBindingFeature) {
+TEST_F(SupLanBindings, DynamicallyAddedHvacStartsBindingFeature) {
   ASSERT_EQ(adapter.remoteResources()->bindings, nullptr);
   auto candidate = bindingConfig(9001, 0);
   FollowupHvac added(&output);
@@ -735,7 +260,7 @@ TEST_F(M4bDevice, DynamicallyAddedHvacStartsBindingFeature) {
   EXPECT_NE(adapter.remoteResources()->bindings, nullptr);
 }
 
-TEST_F(M4bDevice, BindingConfigReconciliationIsEventDriven) {
+TEST_F(SupLanBindings, BindingConfigReconciliationIsEventDriven) {
   auto counted = static_cast<FollowupHvac *>(hvac);
   auto config = bindingConfig(9001, 0);
   ASSERT_EQ(hvac->handleChannelConfig(&config, false),
@@ -789,7 +314,7 @@ TEST_F(M4bDevice, BindingConfigReconciliationIsEventDriven) {
   EXPECT_GT(counted->discoveryChecks, changed);
 }
 
-TEST_F(M4bDevice, BindingBootDiscoveryRetriesLazyAllocation) {
+TEST_F(SupLanBindings, BindingBootDiscoveryRetriesLazyAllocation) {
   auto config = bindingConfig(9001, 0);
   ASSERT_EQ(hvac->handleChannelConfig(&config, false),
             SUPLA_CONFIG_RESULT_TRUE);
@@ -806,7 +331,7 @@ TEST_F(M4bDevice, BindingBootDiscoveryRetriesLazyAllocation) {
   EXPECT_EQ(adapter.lastShare.DestinationResource.ResourceId, 9001);
 }
 
-TEST_F(M4bDevice, SupersededPendingBindingsReleaseIntentSlots) {
+TEST_F(SupLanBindings, SupersededPendingBindingsReleaseIntentSlots) {
   auto config = bindingConfig(9001, 0);
   ASSERT_EQ(hvac->handleChannelConfig(&config, false),
             SUPLA_CONFIG_RESULT_TRUE);
@@ -829,7 +354,7 @@ TEST_F(M4bDevice, SupersededPendingBindingsReleaseIntentSlots) {
   }
 }
 
-TEST_F(M4bDevice, BindingDiscoveryWithoutRemoteTargetsDoesNotAllocate) {
+TEST_F(SupLanBindings, BindingDiscoveryWithoutRemoteTargetsDoesNotAllocate) {
   for (int i = 0; i < 100; ++i) adapter.iterate(++time.value);
   EXPECT_EQ(adapter.remoteResources()->bindings, nullptr);
   adapter.notifyConfigChange(hvac->getChannelNumber());
@@ -837,7 +362,7 @@ TEST_F(M4bDevice, BindingDiscoveryWithoutRemoteTargetsDoesNotAllocate) {
   EXPECT_EQ(adapter.remoteResources()->bindings, nullptr);
 }
 
-TEST_F(M4bDevice, SourceGrantStillRequestsSessionForEmptyBindingSet) {
+TEST_F(SupLanBindings, SourceGrantStillRequestsSessionForEmptyBindingSet) {
   ASSERT_EQ(adapter.remoteResources()->bindings, nullptr);
   TSDS_SuplaSetSuplanSourceAssociation source = {};
   source.PeerContext = {1, 0, 1, 202, 1, 303, identity.rootEpoch(), 1};
@@ -854,7 +379,7 @@ TEST_F(M4bDevice, SourceGrantStillRequestsSessionForEmptyBindingSet) {
   EXPECT_TRUE(adapter.bindingSessionNeeded(1));
 }
 
-TEST_F(M4bDevice, RelayBindingStatusDistinguishesUnknownAndConfigured) {
+TEST_F(SupLanBindings, RelayBindingStatusDistinguishesUnknownAndConfigured) {
   auto manager = adapter.resourceBindings();
   manager->attachAssociations(&associations);
   EXPECT_EQ(manager->relayBindingStatus(3), RelayBindingStatus::Unknown);
@@ -873,7 +398,8 @@ TEST_F(M4bDevice, RelayBindingStatusDistinguishesUnknownAndConfigured) {
   manager->attachAssociations(&associations);
 }
 
-TEST_F(M4bDevice, BindingWriteFailuresRejectWithoutChangingRuntimeAndRetry) {
+TEST_F(SupLanBindings,
+       BindingWriteFailuresRejectWithoutChangingRuntimeAndRetry) {
   auto manager = adapter.resourceBindings();
   manager->attachAssociations(&associations);
   manager->iterate(time.value);
@@ -914,7 +440,7 @@ TEST_F(M4bDevice, BindingWriteFailuresRejectWithoutChangingRuntimeAndRetry) {
   manager->attachAssociations(nullptr);
 }
 
-TEST_F(M4bDevice, BindingStatusWithoutFirstServerIdentityIsNone) {
+TEST_F(SupLanBindings, BindingStatusWithoutFirstServerIdentityIsNone) {
   ASSERT_TRUE(storage.eraseKey("sl-identity"));
   ASSERT_TRUE(storage.commit());
   identity.load(&storage);
@@ -926,7 +452,7 @@ TEST_F(M4bDevice, BindingStatusWithoutFirstServerIdentityIsNone) {
   EXPECT_EQ(manager->relayBindingStatus(3), RelayBindingStatus::None);
 }
 
-TEST_F(M4bDevice, BindingStatusRestoresBeforeSessionAndDuringTransition) {
+TEST_F(SupLanBindings, BindingStatusRestoresBeforeSessionAndDuringTransition) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
   ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
@@ -944,7 +470,7 @@ TEST_F(M4bDevice, BindingStatusRestoresBeforeSessionAndDuringTransition) {
   EXPECT_FALSE(configured);
 }
 
-TEST_F(M4bDevice,
+TEST_F(SupLanBindings,
        BindingStatusRestoresWithoutSessionAndUnknownMapIsConservative) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
@@ -960,7 +486,7 @@ TEST_F(M4bDevice,
             RelayBindingStatus::Unknown);
 }
 
-TEST_F(M4bDevice, BindingStatusSurvivesTemporaryAuthorityLoss) {
+TEST_F(SupLanBindings, BindingStatusSurvivesTemporaryAuthorityLoss) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
   ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
@@ -989,7 +515,7 @@ TEST_F(M4bDevice, BindingStatusSurvivesTemporaryAuthorityLoss) {
   peers.get(0)->destination = true;
 }
 
-TEST_F(M4bDevice, BindingReadFailureStaysUnknownAndRetriesAfterOneSecond) {
+TEST_F(SupLanBindings, BindingReadFailureStaysUnknownAndRetriesAfterOneSecond) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
   ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
@@ -1013,7 +539,7 @@ TEST_F(M4bDevice, BindingReadFailureStaysUnknownAndRetriesAfterOneSecond) {
   EXPECT_EQ(manager->bindingCount(), 0);
 }
 
-TEST_F(M4bDevice, BindingInvalidStoreIsRemovedAndLoadsEmpty) {
+TEST_F(SupLanBindings, BindingInvalidStoreIsRemovedAndLoadsEmpty) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
   ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
@@ -1032,7 +558,7 @@ TEST_F(M4bDevice, BindingInvalidStoreIsRemovedAndLoadsEmpty) {
   EXPECT_EQ(peers.size(), 0);
 }
 
-TEST_F(M4bDevice, BindingStatusMissingIdentityWithRetainedMapIsUnknown) {
+TEST_F(SupLanBindings, BindingStatusMissingIdentityWithRetainedMapIsUnknown) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
   ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
@@ -1057,7 +583,7 @@ TEST_F(M4bDevice, BindingStatusMissingIdentityWithRetainedMapIsUnknown) {
   EXPECT_GT(PeerStoreTest::size(storage, "slb_0"), 0);
 }
 
-TEST_F(M4bDevice, BindingStatusMissingPeerDoesNotDeleteStoredAssignment) {
+TEST_F(SupLanBindings, BindingStatusMissingPeerDoesNotDeleteStoredAssignment) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
   ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
@@ -1078,7 +604,7 @@ TEST_F(M4bDevice, BindingStatusMissingPeerDoesNotDeleteStoredAssignment) {
   EXPECT_FALSE(configured);
 }
 
-TEST_F(M4bDevice, BindingFunctionChangeKeepsInactiveAssignment) {
+TEST_F(SupLanBindings, BindingFunctionChangeKeepsInactiveAssignment) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
   ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
@@ -1103,7 +629,7 @@ TEST_F(M4bDevice, BindingFunctionChangeKeepsInactiveAssignment) {
   EXPECT_TRUE(manager->relayDemand(3, &configured));
 }
 
-TEST_F(M4bDevice, BindingStatusKeepsLocalAuthoritySetWithoutPeer) {
+TEST_F(SupLanBindings, BindingStatusKeepsLocalAuthoritySetWithoutPeer) {
   PeerContext context = {kAuthorityLocal, 0x1234,
       {kNodeIdLocal, 1}, {kNodeIdLocal, 2}, 123, 1};
   uint8_t key[32];
@@ -1127,7 +653,7 @@ TEST_F(M4bDevice, BindingStatusKeepsLocalAuthoritySetWithoutPeer) {
   EXPECT_GT(PeerStoreTest::size(storage, "slb_0"), 0);
 }
 
-TEST_F(M4bDevice, BindingReloadDropsPreviousConsumer) {
+TEST_F(SupLanBindings, BindingReloadDropsPreviousConsumer) {
   PeerContext context = {kAuthorityLocal, 0x1234,
       {kNodeIdLocal, 1}, {kNodeIdLocal, 2}, 123, 1};
   uint8_t key[32];
@@ -1160,7 +686,8 @@ TEST_F(M4bDevice, BindingReloadDropsPreviousConsumer) {
   EXPECT_EQ(manager->relayBindingStatus(3), RelayBindingStatus::Configured);
 }
 
-TEST_F(M4bDevice, BindingMigrationRejectsIoFailureAndPreservesLocalRecord) {
+TEST_F(SupLanBindings,
+       BindingMigrationRejectsIoFailureAndPreservesLocalRecord) {
   auto body = binding();
   std::array<uint8_t, 41> record = {};
   record[0] = 1;
@@ -1188,7 +715,7 @@ TEST_F(M4bDevice, BindingMigrationRejectsIoFailureAndPreservesLocalRecord) {
   EXPECT_EQ(restored, record);
 }
 
-TEST_F(M4bDevice, MigrationRemovesStoreExceedingProfileBounds) {
+TEST_F(SupLanBindings, MigrationRemovesStoreExceedingProfileBounds) {
   const int count = SUPLAN_MAX_BINDINGS_PER_PEER + 1;
   ASSERT_LE(count, UINT8_MAX);
   std::vector<uint8_t> record(29 + 12 * count);
@@ -1218,29 +745,7 @@ TEST_F(M4bDevice, MigrationRemovesStoreExceedingProfileBounds) {
   }
 }
 
-TEST(M4bFollowup, ServerStateInspectionDoesNotDiscardWrongTypePeerStore) {
-  DurableConfig config;
-  ASSERT_TRUE(config.setInt32("ordinary", 1));
-  EXPECT_FALSE(ServerMigration::hasServerState(&config));
-  ASSERT_TRUE(config.setInt32("sl-peers", 42));
-  ASSERT_TRUE(config.commit());
-  const int commits = config.commits;
-  // Unknown storage must fail closed without repairing it in this query.
-  EXPECT_TRUE(ServerMigration::hasServerState(&config));
-  int32_t preserved = 0;
-  EXPECT_TRUE(config.getInt32("sl-peers", &preserved));
-  EXPECT_EQ(preserved, 42);
-  EXPECT_EQ(config.commits, commits);
-  std::array<uint8_t, ServerMigration::kPrefix + 6> fence = {};
-  fence[3] = 1;
-  putUint32(fence.data() + ServerMigration::kPrefix + 1, 604);
-  ServerMigration migration = {fence.data()};
-  ASSERT_TRUE(migration.migrate(&config));
-  config.reboot();
-  EXPECT_FALSE(ServerMigration::hasServerState(&config));
-}
-
-TEST_F(M4bDevice, BindingMigrationCleansMalformedAndWrongTypeRecords) {
+TEST_F(SupLanBindings, BindingMigrationCleansMalformedAndWrongTypeRecords) {
   const char invalid = 42;
   ASSERT_TRUE(PeerStoreTest::write(storage, "slb_0", &invalid, 1));
   ASSERT_TRUE(storage.commit());
@@ -1262,7 +767,8 @@ TEST_F(M4bDevice, BindingMigrationCleansMalformedAndWrongTypeRecords) {
   EXPECT_FALSE(storage.getInt32("sl-peers", &value));
 }
 
-TEST_F(M4bDevice, BindingStatusEmptySurvivesRestartAndScopeFenceIsUnknown) {
+TEST_F(SupLanBindings,
+       BindingStatusEmptySurvivesRestartAndScopeFenceIsUnknown) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
   ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
@@ -1288,7 +794,8 @@ TEST_F(M4bDevice, BindingStatusEmptySurvivesRestartAndScopeFenceIsUnknown) {
   EXPECT_FALSE(configured);
 }
 
-TEST_F(M4bDevice, AssociationAndBindingRevokeShareOneCommitAndFailureBoundary) {
+TEST_F(SupLanBindings,
+       AssociationAndBindingRevokeShareOneCommitAndFailureBoundary) {
   auto manager = adapter.resourceBindings();
   const auto body = binding();
   ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
@@ -1325,7 +832,7 @@ TEST_F(M4bDevice, AssociationAndBindingRevokeShareOneCommitAndFailureBoundary) {
   EXPECT_EQ(manager->bindingCount(), 0);
 }
 
-TEST_F(M4bDevice, RevokeDoesNotReadAfterCommitOrWaitForBindingLoadRetry) {
+TEST_F(SupLanBindings, RevokeDoesNotReadAfterCommitOrWaitForBindingLoadRetry) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
   ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
@@ -1348,7 +855,7 @@ TEST_F(M4bDevice, RevokeDoesNotReadAfterCommitOrWaitForBindingLoadRetry) {
   EXPECT_EQ(manager->bindingCount(), 0);
 }
 
-TEST_F(M4bDevice, BindingPresenceMetadataFollowsSuccessfulWrites) {
+TEST_F(SupLanBindings, BindingPresenceMetadataFollowsSuccessfulWrites) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
   EXPECT_FALSE(associations.bindingsStored());
@@ -1363,7 +870,7 @@ TEST_F(M4bDevice, BindingPresenceMetadataFollowsSuccessfulWrites) {
   EXPECT_FALSE(associations.bindingsStored());
 }
 
-TEST_F(M4bDevice, LocalBindingMigrationMatchesRamAndStorage) {
+TEST_F(SupLanBindings, LocalBindingMigrationMatchesRamAndStorage) {
   PeerContext context = {kAuthorityLocal, 0x1234,
       {kNodeIdLocal, 1}, {kNodeIdLocal, 2}, 123, 1};
   uint8_t key[32];
@@ -1399,7 +906,7 @@ TEST_F(M4bDevice, LocalBindingMigrationMatchesRamAndStorage) {
   EXPECT_EQ(manager->bindingCount(), 0);
 }
 
-TEST_F(M4bDevice, BindingDurabilityRebootRevocationAndEmpty) {
+TEST_F(SupLanBindings, BindingDurabilityRebootRevocationAndEmpty) {
   auto body = binding();
   auto manager = adapter.resourceBindings();
   storage.failCommit = true;
@@ -1435,7 +942,7 @@ TEST_F(M4bDevice, BindingDurabilityRebootRevocationAndEmpty) {
   EXPECT_EQ(PeerStoreTest::size(storage, "slb_0"), -1);
 }
 
-TEST_F(M4bDevice, BindingCapacityIsAtomicAndIndependentOfRemoteCache) {
+TEST_F(SupLanBindings, BindingCapacityIsAtomicAndIndependentOfRemoteCache) {
   auto manager = adapter.resourceBindings();
   const int perPeer = SUPLAN_MAX_BINDINGS_PER_PEER;
   int remaining = SUPLAN_MAX_RESOURCE_BINDINGS;
@@ -1477,7 +984,8 @@ TEST_F(M4bDevice, BindingCapacityIsAtomicAndIndependentOfRemoteCache) {
   EXPECT_GT(storage.events.size(), writes);
 }
 
-TEST_F(M4bDevice, ReorderedDurableBindingSetSkipsStorageEvenWhenWritesFail) {
+TEST_F(SupLanBindings,
+       ReorderedDurableBindingSetSkipsStorageEvenWhenWritesFail) {
   request.AclRevision++;
   request.ResourceCount = 2;
   request.Resources[1] = {1, 1002, 1};
@@ -1503,7 +1011,7 @@ TEST_F(M4bDevice, ReorderedDurableBindingSetSkipsStorageEvenWhenWritesFail) {
   EXPECT_EQ(manager->bindingCount(), 2);
 }
 
-TEST_F(M4bDevice, BindingEventsTrackTargetChangesAndSameTickSnapshots) {
+TEST_F(SupLanBindings, BindingEventsTrackTargetChangesAndSameTickSnapshots) {
   auto manager = adapter.resourceBindings();
   const auto body = binding();
   ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
@@ -1534,7 +1042,8 @@ TEST_F(M4bDevice, BindingEventsTrackTargetChangesAndSameTickSnapshots) {
   EXPECT_TRUE(manager->relayDemand(3, &configured));
 }
 
-TEST_F(M4bDevice, ComposedProfileSaturationReclaimAndIndependentLocalOutput) {
+TEST_F(SupLanBindings,
+       ComposedProfileSaturationReclaimAndIndependentLocalOutput) {
   auto bindings = adapter.resourceBindings();
   auto resources = adapter.remoteResources();
   const int resourceCapacity = RemoteResourceManager::kCapacity;
@@ -1637,7 +1146,7 @@ TEST_F(M4bDevice, ComposedProfileSaturationReclaimAndIndependentLocalOutput) {
   EXPECT_FALSE(local.isOn());
 }
 
-TEST_F(M4bDevice, BindingGraceUsesFreshArrivalNotCachedPollAndLiveTtl) {
+TEST_F(SupLanBindings, BindingGraceUsesFreshArrivalNotCachedPollAndLiveTtl) {
   auto body = binding();
   auto manager = adapter.resourceBindings();
   ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
@@ -1674,7 +1183,7 @@ TEST_F(M4bDevice, BindingGraceUsesFreshArrivalNotCachedPollAndLiveTtl) {
   EXPECT_FALSE(manager->relayDemand(3, &configured));
 }
 
-TEST_F(M4bDevice, BindingWithNoConsumerSlotCannotBorrowAnotherCache) {
+TEST_F(SupLanBindings, BindingWithNoConsumerSlotCannotBorrowAnotherCache) {
   auto resources = adapter.remoteResources();
   for (int i = 0; i < RemoteResourceManager::kCapacity; ++i)
     ASSERT_TRUE(resources->consume({static_cast<uint32_t>(10000 + i),
@@ -1694,7 +1203,8 @@ TEST_F(M4bDevice, BindingWithNoConsumerSlotCannotBorrowAnotherCache) {
   EXPECT_EQ(resources->resourceCount(), 1);
 }
 
-TEST_F(M4bDevice, IndependentContributorsUseOrAndReplacementDropsOldDemand) {
+TEST_F(SupLanBindings,
+       IndependentContributorsUseOrAndReplacementDropsOldDemand) {
   request.AclRevision++;
   request.ResourceCount = 2;
   request.Resources[1] = {1, 1002, 1};
@@ -1726,9 +1236,7 @@ TEST_F(M4bDevice, IndependentContributorsUseOrAndReplacementDropsOldDemand) {
 }
 
 #if SUPLAN_PROFILE == SUPLAN_PROFILE_LARGE
-// Measures the steady-state cost of one pass with 12 Sources x 15 bindings:
-// nothing changes between passes, so the work should not scale with bindings.
-TEST_F(M4bDevice, BindingIterateSteadyStateCost) {
+TEST_F(SupLanBindings, LargeProfileRetainsInactiveRelayDemand) {
   const int sources = 12, channels = 15;
   auto manager = adapter.resourceBindings();
   for (int source = 0; source < sources; ++source) {
@@ -1757,29 +1265,13 @@ TEST_F(M4bDevice, BindingIterateSteadyStateCost) {
   }
   ASSERT_EQ(manager->bindingCount(), sources * channels);
   manager->iterate(time.value);
-  const int passes = 2000;
-  const auto start = std::chrono::steady_clock::now();
-  for (int i = 0; i < passes; ++i) manager->iterate(time.value);
-  const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
-      std::chrono::steady_clock::now() - start).count();
-  std::printf("[ BINDCOST ] %d bindings: %" PRId64 " ns per pass\n",
-              sources * channels, static_cast<int64_t>(elapsed / passes));
-  const auto resourcesStart = std::chrono::steady_clock::now();
-  for (int i = 0; i < passes; ++i)
-    adapter.remoteResources()->iterate(time.value);
-  const auto resourcesElapsed =
-      std::chrono::duration_cast<std::chrono::nanoseconds>(
-          std::chrono::steady_clock::now() - resourcesStart).count();
-  std::printf("[ BINDCOST ] %d resources: %" PRId64 " ns per pass\n",
-              sources * channels,
-              static_cast<int64_t>(resourcesElapsed / passes));
   bool configured = false;
   EXPECT_FALSE(manager->relayDemand(3, &configured));
   EXPECT_TRUE(configured);
 }
 #endif  // SUPLAN_PROFILE == SUPLAN_PROFILE_LARGE
 
-TEST_F(M4bDevice, BindingRejectsUnknownRoleTargetAndGenerationReplaces) {
+TEST_F(SupLanBindings, BindingRejectsUnknownRoleTargetAndGenerationReplaces) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
   body[1] = 2;
@@ -1795,7 +1287,7 @@ TEST_F(M4bDevice, BindingRejectsUnknownRoleTargetAndGenerationReplaces) {
   EXPECT_EQ(manager->bindingCount(), 0);
 }
 
-TEST_F(M4bDevice, HvacAuxBinaryMasterShareCacheAndNeverInventFalse) {
+TEST_F(SupLanBindings, HvacAuxBinaryMasterShareCacheAndNeverInventFalse) {
   request.AclRevision++;
   request.ResourceCount = 3;
   request.Resources[1] = {1, 1002, 1};
@@ -1877,7 +1369,7 @@ TEST_F(M4bDevice, HvacAuxBinaryMasterShareCacheAndNeverInventFalse) {
   EXPECT_FALSE(hvac->getChannel()->isHvacFlagForcedOffBySensor());
 }
 
-TEST_F(M4bDevice, FunctionMetadataReachesPeerWithUnchangedValue) {
+TEST_F(SupLanBindings, FunctionMetadataReachesPeerWithUnchangedValue) {
   ScopedCryptoTestState rng{5};
   TSDS_SuplaSetSuplanSourceAssociation source = {};
   source.PeerContext = {1, 0, 1, 202, 1, 303, identity.rootEpoch(), 1};
@@ -1955,53 +1447,7 @@ TEST_F(M4bDevice, FunctionMetadataReachesPeerWithUnchangedValue) {
   EXPECT_EQ(std::memcmp(original.data(), receiver.state.value, 8), 0);
 }
 
-TEST_F(M4bDevice, HvacAcceptedNoneSurvivesReplayRebootAndKeepsLocalFunction) {
-  hvac->getChannel()->addToFuncList(SUPLA_BIT_FUNC_HVAC_THERMOSTAT_HEAT_COOL);
-  hvac->changeFunction(SUPLA_CHANNELFNC_HVAC_THERMOSTAT_HEAT_COOL, true);
-  const auto internal = hvac->getChannel()->getDefaultFunction();
-  TSD_ChannelConfig none = {};
-  static_cast<FollowupHvac *>(hvac)->setOutput(100, true);
-  ASSERT_EQ(hvac->handleChannelConfig(&none, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  EXPECT_EQ(hvac->getChannel()->getDefaultFunction(), internal);
-  EXPECT_EQ(output.outputValue, 0);
-  EXPECT_EQ(hvac->supLanFunction(), 0);
-  EXPECT_EQ(storage.getBlobSize("4_hvac_cfg2"), 124);
-  EXPECT_EQ(storedHvac().serverNone.channelId, 605);
-  TDS_SuplaDeviceChannel_E snapshot;
-  ASSERT_TRUE(buildChannelSnapshot(hvac->getChannel(), &snapshot));
-  EXPECT_EQ(snapshot.Default, 0);
-  EXPECT_FALSE(ChannelState(&snapshot, true).availableFor(
-      ChannelCapability::HvacMaster));
-  EXPECT_FALSE(ChannelState(&snapshot, true).availableFor(
-      ChannelCapability::HvacDemand));
-  EXPECT_TRUE(ChannelState(hvac->getChannel()).availableFor(
-      ChannelCapability::HvacMaster));
-  hvac->onRegistered(nullptr);
-  EXPECT_EQ(hvac->supLanFunction(), 0);
-  ASSERT_TRUE(storage.commit());
-  storage.reboot();
-  hvac->onLoadConfig(nullptr);
-  EXPECT_EQ(hvac->supLanFunction(), 0);
-  EXPECT_EQ(hvac->getChannel()->getDefaultFunction(), internal);
-  const int commits = storage.commits;
-  ASSERT_EQ(hvac->handleChannelConfig(&none, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  EXPECT_EQ(storage.commits, commits);
-  auto active = bindingConfig(0, 0);
-  active.Func = internal;
-  active.ConfigSize = 0;
-  ASSERT_EQ(hvac->handleChannelConfig(&active, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  EXPECT_EQ(hvac->supLanFunction(), internal);
-  EXPECT_EQ(storedHvac().serverNone.rootEpoch, 0);
-  ASSERT_TRUE(storage.commit());
-  storage.reboot();
-  hvac->onLoadConfig(nullptr);
-  EXPECT_EQ(hvac->supLanFunction(), internal);
-}
-
-TEST_F(M4bDevice,
+TEST_F(SupLanBindings,
        HvacInvalidFunctionPreservesRuntimeAndCommitFailureDoesNotBlockNone) {
   const auto internal = hvac->getChannel()->getDefaultFunction();
   TSD_ChannelConfig request = {};
@@ -2025,158 +1471,8 @@ TEST_F(M4bDevice,
   EXPECT_EQ(hvac->supLanFunction(), internal);
 }
 
-TEST_F(M4bDevice, AcceptedNoneRestoresInNewHvacWithoutServer) {
-  TSD_ChannelConfig none = {};
-  ASSERT_EQ(hvac->handleChannelConfig(&none, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  identity.load(nullptr);
-  delete hvac;
-  ASSERT_TRUE(storage.commit());
-  storage.reboot();
-  hvac = new FollowupHvac(&output);
-  ASSERT_EQ(hvac->getChannelNumber(), 4);
-  hvac->onLoadConfig(nullptr);
-  hvac->onInit();
-  identity.load(&storage);
-  associations.load(&storage, &identity);
-  EXPECT_TRUE(identity.identityAvailable());
-  EXPECT_EQ(hvac->supLanFunction(), 0);
-  TDS_SuplaDeviceChannel_E snapshot;
-  ASSERT_TRUE(buildChannelSnapshot(hvac->getChannel(), &snapshot));
-  EXPECT_EQ(snapshot.Default, 0);
-  EXPECT_NE(hvac->getChannel()->getDefaultFunction(), 0);
-}
-
-TEST_F(M4bDevice, NoneRecordRejectsCorruptVersionAndPartialScope) {
-  TSD_ChannelConfig none = {};
-  ASSERT_EQ(hvac->handleChannelConfig(&none, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  auto record = storedHvac();
-  auto broken = record;
-  Control::HvacConfiguration restored;
-  broken.version = 99;
-  EXPECT_FALSE(Control::restoreHvacConfig(broken, &restored));
-  broken = record;
-  broken.serverNone.channelId = 0;
-  EXPECT_FALSE(Control::restoreHvacConfig(broken, &restored));
-  ASSERT_TRUE(storage.setBlob("4_hvac_cfg2",
-      reinterpret_cast<const char *>(&broken), sizeof(broken)));
-  ASSERT_TRUE(storage.commit());
-  storage.reboot();
-  hvac->onLoadConfig(nullptr);
-  EXPECT_NE(hvac->supLanFunction(), 0);
-  broken = record;
-  broken.serverNone.rootEpoch = 0;
-  EXPECT_FALSE(Control::restoreHvacConfig(broken, &restored));
-  ASSERT_TRUE(storage.setBlob("4_hvac_cfg2",
-      reinterpret_cast<const char *>(&record), sizeof(record)));
-  ASSERT_TRUE(storage.commit());
-  storage.reboot();
-  hvac->onLoadConfig(nullptr);
-  EXPECT_EQ(hvac->supLanFunction(), 0);
-}
-
-TEST_F(M4bDevice, ScalarEditPreservesNoneInOneCompleteRecord) {
-  TSD_ChannelConfig none = {};
-  ASSERT_EQ(hvac->handleChannelConfig(&none, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  ASSERT_TRUE(hvac->setOutputValueOnError(50));
-  hvac->saveConfig();
-  const auto record = storedHvac();
-  EXPECT_EQ(record.serverNone.channelId, 605);
-  ASSERT_TRUE(storage.commit());
-  storage.reboot();
-  hvac->onLoadConfig(nullptr);
-  EXPECT_EQ(hvac->supLanFunction(), 0);
-  EXPECT_EQ(storedHvac().scalars.OutputValueOnError, 50);
-}
-
-TEST_F(M4bDevice, OriginalV2PrefixLoadsWithoutEagerRewrite) {
-  hvac->saveConfig();
-  auto record = storedHvac();
-  constexpr size_t prefixSize =
-      offsetof(Control::HvacStoredConfigV2, serverNone);
-  static_assert(prefixSize == 112, "original V2 size");
-  ASSERT_TRUE(storage.setBlob("4_hvac_cfg2",
-      reinterpret_cast<const char *>(&record), prefixSize));
-  ASSERT_TRUE(storage.commit());
-  storage.reboot();
-  hvac->onLoadConfig(nullptr);
-  EXPECT_NE(hvac->supLanFunction(), 0);
-  EXPECT_EQ(storage.getBlobSize("4_hvac_cfg2"), prefixSize);
-  storage.failCommit = true;
-  TSD_ChannelConfig none = {};
-  EXPECT_EQ(hvac->handleChannelConfig(&none, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  EXPECT_EQ(storage.getBlobSize("4_hvac_cfg2"), sizeof(record));
-  EXPECT_EQ(hvac->supLanFunction(), 0);
-  storage.reboot();
-  EXPECT_EQ(storage.getBlobSize("4_hvac_cfg2"), prefixSize);
-  storage.failCommit = false;
-  ASSERT_EQ(hvac->handleChannelConfig(&none, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  EXPECT_EQ(storage.getBlobSize("4_hvac_cfg2"), sizeof(record));
-  EXPECT_EQ(storedHvac().serverNone.channelId, 605);
-}
-
-TEST_F(M4bDevice, NoneRecordStagingFailureDoesNotRollBackProjection) {
-  TSD_ChannelConfig config = {};
-  const auto active = hvac->getChannel()->getDefaultFunction();
-  storage.failWrite = true;
-  EXPECT_EQ(hvac->handleChannelConfig(&config, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  EXPECT_EQ(hvac->supLanFunction(), 0);
-  storage.failWrite = false;
-  ASSERT_EQ(hvac->handleChannelConfig(&config, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  storage.failWrite = true;
-  config.Func = active;
-  EXPECT_EQ(hvac->handleChannelConfig(&config, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  EXPECT_EQ(hvac->supLanFunction(), active);
-  storage.failWrite = false;
-  config.Func = SUPLA_CHANNELFNC_HVAC_THERMOSTAT_DIFFERENTIAL;
-  hvac->enableDifferentialFunctionSupport();
-  ASSERT_EQ(hvac->handleChannelConfig(&config, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  EXPECT_EQ(hvac->supLanFunction(), config.Func);
-  EXPECT_EQ(storedHvac().serverNone.rootEpoch, 0);
-}
-
-TEST_F(M4bDevice, HvacNoneScopeRejectsRemappedIdentityAndRootRotation) {
-  TSD_ChannelConfig none = {};
-  ASSERT_EQ(hvac->handleChannelConfig(&none, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  TSD_SuplaDeviceIdentities ids = {};
-  ids.DeviceId = 202;
-  ids.ChannelCount = 5;
-  for (int i = 0; i < 5; ++i) ids.ChannelId[i] = 701 + i;
-  ASSERT_EQ(identity.accept(ids).Result, SUPLA_SUPLAN_RESULT_OK);
-  EXPECT_TRUE(identity.identityTransition());
-  hvac->onServerIdentityTransition();
-  EXPECT_EQ(hvac->supLanFunction(), hvac->getChannel()->getDefaultFunction());
-  ASSERT_EQ(hvac->handleChannelConfig(&none, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  EXPECT_EQ(hvac->supLanFunction(), 0);
-  identity.syncDone();
-  ASSERT_TRUE(identity.rotateRoot());
-  EXPECT_EQ(hvac->supLanFunction(), hvac->getChannel()->getDefaultFunction());
-}
-
-TEST_F(M4bDevice, LocalFunctionEditClearsAcceptedNoneWithoutCommit) {
-  TSD_ChannelConfig none = {};
-  ASSERT_EQ(hvac->handleChannelConfig(&none, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  identity.disconnected();
-  storage.failCommit = true;
-  hvac->changeFunction(hvac->getChannel()->getDefaultFunction(), true);
-  EXPECT_EQ(hvac->supLanFunction(), hvac->getChannel()->getDefaultFunction());
-  storage.failCommit = false;
-  hvac->changeFunction(hvac->getChannel()->getDefaultFunction(), true);
-  EXPECT_EQ(hvac->supLanFunction(), hvac->getChannel()->getDefaultFunction());
-}
-
-TEST_F(M4bDevice, SourceFirstEnsureUsesRealHvacDesiredConfigAndSyncBarrier) {
+TEST_F(SupLanBindings,
+       SourceFirstEnsureUsesRealHvacDesiredConfigAndSyncBarrier) {
   TChannelConfig_HVAC wire;
   hvac->copyFullChannelConfigTo(&wire);
   wire.MainThermometerChannelId = wire.AuxThermometerChannelId = 0;
@@ -2214,7 +1510,7 @@ TEST_F(M4bDevice, SourceFirstEnsureUsesRealHvacDesiredConfigAndSyncBarrier) {
   EXPECT_EQ(adapter.shares, 1);
 }
 
-TEST_F(M4bDevice, BlockedShareDoesNotStarveProvisionedBinding) {
+TEST_F(SupLanBindings, BlockedShareDoesNotStarveProvisionedBinding) {
   TSDS_SuplaSetSuplanSourceAssociation source = {};
   source.PeerContext = {1, 0, 1, 202, 1, 303, identity.rootEpoch(), 1};
   source.AclRevision = 1;
@@ -2248,7 +1544,7 @@ TEST_F(M4bDevice, BlockedShareDoesNotStarveProvisionedBinding) {
   EXPECT_EQ(adapter.shares, shares + 1);
 }
 
-TEST_F(M4bDevice, OverflowingBindingIntentsDoNotStarveIndependentPeer) {
+TEST_F(SupLanBindings, OverflowingBindingIntentsDoNotStarveIndependentPeer) {
   if (SUPLAN_MAX_BINDING_INTENTS < 2) {
     GTEST_SKIP() << "Independent peer progress and reclamation require "
                    "at least two intent slots";
@@ -2362,7 +1658,7 @@ TEST_F(M4bDevice, OverflowingBindingIntentsDoNotStarveIndependentPeer) {
   datagrams.linked = nullptr;
 }
 
-TEST_F(M4bDevice, MissingPeerAuthorizationDoesNotStarveOtherPeer) {
+TEST_F(SupLanBindings, MissingPeerAuthorizationDoesNotStarveOtherPeer) {
   TSDS_SuplaSetSuplanSourceAssociation source = {};
   source.PeerContext = {1, 0, 1, 202, 1, 303, identity.rootEpoch(), 1};
   source.AclRevision = 1;
@@ -2390,7 +1686,7 @@ TEST_F(M4bDevice, MissingPeerAuthorizationDoesNotStarveOtherPeer) {
   EXPECT_GT(datagrams.locates, 0);
 }
 
-TEST_F(M4bDevice, TransientShareFailureRetriesWithoutDeclaringEmpty) {
+TEST_F(SupLanBindings, TransientShareFailureRetriesWithoutDeclaringEmpty) {
   TSDS_SuplaSetSuplanSourceAssociation source = {};
   source.PeerContext = {1, 0, 1, 202, 1, 303, identity.rootEpoch(), 1};
   source.AclRevision = 1;
@@ -2421,7 +1717,7 @@ TEST_F(M4bDevice, TransientShareFailureRetriesWithoutDeclaringEmpty) {
   EXPECT_GT(datagrams.locates, 0);
 }
 
-TEST_F(M4bDevice,
+TEST_F(SupLanBindings,
        AcceptedRemovalPublishesEmptyBindingsDespitePersistenceFailure) {
   ScopedCryptoTestState rng{5};
   TSDS_SuplaSetSuplanSourceAssociation source = {};
@@ -2533,7 +1829,7 @@ TEST_F(M4bDevice,
   datagrams.linked = nullptr;
 }
 
-TEST_F(M4bDevice, FailedLegacyCleanupDoesNotScheduleBackgroundCommits) {
+TEST_F(SupLanBindings, FailedLegacyCleanupDoesNotScheduleBackgroundCommits) {
   Sensor::ContainerConfig legacy;
   legacy.sensorData[0].channelNumber = 0;
   legacy.sensorData[0].fillLevel = 80;
@@ -2566,427 +1862,11 @@ TEST_F(M4bDevice, FailedLegacyCleanupDoesNotScheduleBackgroundCommits) {
   ASSERT_GE(storage.getBlobSize("2_valve_cfg"), 0);
 }
 
-TEST(M4bPersistence, NeverRegisteredZeroMigrationCleanupFailureAndCorruption) {
-  Channel::resetToDefaults();
-  RegisterDevice::resetToDefaults();
-  SimpleTime time;
-  DurableConfig storage;
-  Storage::SetConfigInstance(&storage);
-  Sensor::VirtualBinary binary;
-  Sensor::Container container;
-  Control::VirtualValve valve;
-  Sensor::ContainerConfig legacy;
-  legacy.sensorData[0].channelNumber = 0;
-  legacy.sensorData[0].fillLevel = 80;
-  Control::ValveConfig oldValve;
-  oldValve.sensorData[0] = 0;
-  oldValve.closeValveOnFloodType = 2;
-  ASSERT_TRUE(storage.setBlob("1_container",
-      reinterpret_cast<char *>(&legacy), sizeof(legacy)));
-  ASSERT_TRUE(storage.setBlob("2_valve_cfg",
-      reinterpret_cast<char *>(&oldValve), sizeof(oldValve)));
-  ASSERT_TRUE(storage.commit());
-  storage.events.clear();
-  storage.failErase = true;
-  container.onLoadConfig(nullptr);
-  valve.onLoadConfig(nullptr);
-  EXPECT_EQ(container.sensorReference(0), ChannelReference::local(0));
-  EXPECT_EQ(valve.sensorReference(0), ChannelReference::local(0));
-  ASSERT_EQ(storage.events[0], "function:1_fnc");
-  ASSERT_EQ(storage.events[1], "write:1_cnt_cfg2");
-  ASSERT_EQ(storage.events[2], "commit");
-  ASSERT_EQ(storage.events[3], "erase:1_container");
-  EXPECT_GE(storage.getBlobSize("1_container"), 0);
-  storage.reboot();
-  legacy.sensorData[0].channelNumber = 7;
-  storage.setBlob("1_container", reinterpret_cast<char *>(&legacy),
-                   sizeof(legacy));
-  container.onLoadConfig(nullptr);
-  EXPECT_EQ(container.sensorReference(0), ChannelReference::local(0));
-  storage.failErase = false;
-  time.advance(60001);
-  container.iterateAlways();
-  valve.iterateAlways();
-  // No timer repairs failed cleanup; normal config loading may try again.
-  EXPECT_GE(storage.getBlobSize("1_container"), 0);
-  EXPECT_GE(storage.getBlobSize("2_valve_cfg"), 0);
-  container.onLoadConfig(nullptr);
-  valve.onLoadConfig(nullptr);
-  EXPECT_EQ(storage.getBlobSize("1_container"), -1);
-  EXPECT_EQ(storage.getBlobSize("2_valve_cfg"), -1);
-  Sensor::ContainerStoredConfigV2 record;
-  ASSERT_TRUE(storage.getBlob("1_cnt_cfg2",
-      reinterpret_cast<char *>(&record), sizeof(record)));
-  EXPECT_EQ(sizeof(record), 102);
-  EXPECT_EQ(sizeof(Control::ValveStoredConfigV2), 137);
-  record.config.sensorData[0].source.kind = 99;
-  storage.setBlob("1_cnt_cfg2", reinterpret_cast<char *>(&record),
-                   sizeof(record));
-  container.onLoadConfig(nullptr);
-  EXPECT_EQ(container.sensorReference(0), ChannelReference());
-  Storage::SetConfigInstance(nullptr);
-}
-
-TEST_F(M4bDevice, CoherenceMatchingFunctionRestoresAndMismatchRejectsLegacy) {
-  for (int family = 0; family < 3; ++family) {
-    SCOPED_TRACE(family);
-    auto request = familyRequest(family);
-    if (family == 2) {
-      auto wire = reinterpret_cast<TChannelConfig_HVAC *>(request.Config);
-      wire->MainThermometerChannelId = 1001;
-    }
-    auto element = familyElement(family);
-    ASSERT_EQ(element->handleChannelConfig(&request, false),
-              SUPLA_CONFIG_RESULT_TRUE);
-    const auto reference = familyReference(family);
-    ASSERT_EQ(reference, ChannelReference::server(1001));
-    ASSERT_TRUE(storage.commit());
-  storage.reboot();
-    loadFamily(family);
-    EXPECT_EQ(familyReference(family), reference);
-    // A present mismatched V2 must not revive this superseded local blob.
-    if (family == 0) {
-      Sensor::ContainerConfig legacy;
-      legacy.sensorData[0].channelNumber = 0;
-      legacy.sensorData[0].fillLevel = 80;
-      ASSERT_TRUE(storage.setBlob("1_container",
-          reinterpret_cast<char *>(&legacy), sizeof(legacy)));
-    } else if (family == 1) {
-      Control::ValveConfig legacy;
-      legacy.sensorData[0] = 0;
-      ASSERT_TRUE(storage.setBlob("2_valve_cfg",
-          reinterpret_cast<char *>(&legacy), sizeof(legacy)));
-    } else {
-      TChannelConfig_HVAC legacy;
-      hvac->copyFullChannelConfigTo(&legacy);
-      legacy.PumpSwitchIsSet = 1;
-      legacy.PumpSwitchChannelNo = 3;
-      ASSERT_TRUE(storage.setBlob("4_hvac_cfg",
-          reinterpret_cast<char *>(&legacy), sizeof(legacy)));
-    }
-    ASSERT_TRUE(storage.setChannelFunction(element->getChannelNumber(), 0));
-    ASSERT_TRUE(storage.commit());
-    ASSERT_TRUE(storage.commit());
-  storage.reboot();
-    // HVAC NONE is not a valid internal selection: firmware default stays.
-    if (family == 2) {
-      hvac->enableDifferentialFunctionSupport();
-      hvac->getChannel()->setDefaultFunction(
-          SUPLA_CHANNELFNC_HVAC_THERMOSTAT_DIFFERENTIAL);
-    }
-    loadFamily(family);
-    EXPECT_EQ(familyReference(family).kind, ChannelReferenceKind::NONE);
-    EXPECT_GE(storage.getBlobSize(familyKey(family)), 0);
-    if (family != 2) {
-      EXPECT_EQ(element->getChannel()->getDefaultFunction(), 0);
-    }
-  }
-}
-
-TEST_F(M4bDevice, CoherenceMissingUnsupportedAndZeroMarkerNeverSelectFunction) {
-  for (int family = 0; family < 3; ++family) {
-    auto element = familyElement(family);
-    auto request = familyRequest(family);
-    ASSERT_EQ(element->handleChannelConfig(&request, false),
-              SUPLA_CONFIG_RESULT_TRUE);
-    const auto function = element->getChannel()->getDefaultFunction();
-    char key[SUPLA_CONFIG_MAX_KEY_SIZE] = {};
-    storage.generateKey(key, element->getChannelNumber(), "fnc");
-    ASSERT_TRUE(storage.eraseKey(key));
-    ASSERT_TRUE(storage.commit());
-    storage.reboot();
-    loadFamily(family);
-    EXPECT_EQ(element->getChannel()->getDefaultFunction(), function);
-    ASSERT_TRUE(storage.setChannelFunction(element->getChannelNumber(), 9999));
-    ASSERT_TRUE(storage.commit());
-    storage.reboot();
-    loadFamily(family);
-    EXPECT_EQ(element->getChannel()->getDefaultFunction(), function);
-    // No family recognizes zero as an absent-marker wildcard.
-    const int size = storage.getBlobSize(familyKey(family));
-    std::vector<char> bytes(size);
-    ASSERT_TRUE(storage.getBlob(familyKey(family), bytes.data(), size));
-    const size_t offset = family == 2 ? 2 : 1;
-    std::memset(bytes.data() + offset, 0, 4);
-    ASSERT_TRUE(storage.setBlob(familyKey(family), bytes.data(), size));
-    ASSERT_TRUE(storage.commit());
-    storage.reboot();
-    loadFamily(family);
-    EXPECT_EQ(element->getChannel()->getDefaultFunction(), function);
-    EXPECT_EQ(familyReference(family), ChannelReference());
-  }
-}
-
-TEST_F(M4bDevice, CoherenceFunctionChangeAndReplayDeferMatchingPair) {
-  for (int family = 0; family < 3; ++family) {
-    auto request = familyRequest(family, true);
-    auto element = familyElement(family);
-    const int commits = storage.commits;
-    ASSERT_EQ(element->handleChannelConfig(&request, false),
-              SUPLA_CONFIG_RESULT_TRUE);
-    EXPECT_EQ(storage.getChannelFunction(element->getChannelNumber()),
-              request.Func);
-    EXPECT_EQ(element->getChannel()->getDefaultFunction(), request.Func);
-    const auto writes = storage.events.size();
-    ASSERT_EQ(element->handleChannelConfig(&request, false),
-              SUPLA_CONFIG_RESULT_TRUE);
-    EXPECT_EQ(storage.commits, commits);
-    EXPECT_EQ(storage.events.size(), writes);
-    time.advance(5001);
-    storage.saveIfNeeded();
-    storage.reboot();
-    loadFamily(family);
-    EXPECT_EQ(element->getChannel()->getDefaultFunction(), request.Func);
-  }
-}
-
-TEST_F(M4bDevice, CoherenceStorageFailuresDoNotRollBackRuntime) {
-  for (int family = 0; family < 3; ++family) {
-    for (int failure = 0; failure < 3; ++failure) {
-      SCOPED_TRACE(family);
-      SCOPED_TRACE(failure);
-      auto request = familyRequest(family, true);
-      auto element = familyElement(family);
-      storage.failFunction = failure == 0;
-      storage.failWrite = failure == 1;
-      storage.failCommit = failure == 2;
-      EXPECT_EQ(element->handleChannelConfig(&request, false),
-                SUPLA_CONFIG_RESULT_TRUE);
-      EXPECT_EQ(element->getChannel()->getDefaultFunction(), request.Func);
-      // No synchronous commit is attempted even on function changes.
-      storage.failFunction = storage.failWrite = storage.failCommit = false;
-    }
-  }
-}
-
-TEST_F(M4bDevice, CoherenceContainerNoneDoesNotRestoreActiveV2AfterRestart) {
-  auto request = containerWire();
-  ASSERT_EQ(container->handleChannelConfig(&request, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  request.Func = 0;
-  request.ConfigSize = 0;
-  ASSERT_EQ(container->handleChannelConfig(&request, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  ASSERT_TRUE(storage.commit());
-  storage.reboot();
-  container->onLoadConfig(nullptr);
-  EXPECT_EQ(container->getChannel()->getDefaultFunction(), 0);
-  EXPECT_EQ(container->sensorReference(0).kind, ChannelReferenceKind::NONE);
-}
-
-TEST_F(M4bDevice, CoherenceHvacEmptyFunctionChangeHasNoSynchronousCommit) {
-  TSD_ChannelConfig none = {};
-  ASSERT_EQ(hvac->handleChannelConfig(&none, false), SUPLA_CONFIG_RESULT_TRUE);
-  auto request = familyRequest(2, true);
-  const int commits = storage.commits;
-  ASSERT_EQ(hvac->handleChannelConfig(&request, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  EXPECT_EQ(storage.commits, commits);
-  time.advance(5001);
-  storage.saveIfNeeded();
-  EXPECT_EQ(storage.commits, commits + 1);
-}
-
-
-TEST_F(M4bDevice, CoherenceLocalOfflineChangesSurviveRestart) {
-  identity.disconnected();
-  ASSERT_TRUE(container->setRuntimeFunction(SUPLA_CHANNELFNC_SEPTIC_TANK));
-  ASSERT_TRUE(container->setSensorSlot(0, 0, 80));
-  container->saveConfig();
-  ASSERT_TRUE(valve->addSensor(0));
-  valve->saveConfig();
-  hvac->enableDifferentialFunctionSupport();
-  hvac->changeFunction(SUPLA_CHANNELFNC_HVAC_THERMOSTAT_DIFFERENTIAL, true);
-  Sensor::VirtualThermometer thermometer;
-  ASSERT_TRUE(hvac->setMainThermometerChannelNo(
-      thermometer.getChannelNumber()));
-  hvac->saveConfig();
-  time.advance(5001);
-  storage.saveIfNeeded();
-  storage.reboot();
-  container->getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_CONTAINER);
-  hvac->getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_HVAC_THERMOSTAT);
-  container->onLoadConfig(nullptr);
-  valve->onLoadConfig(nullptr);
-  hvac->onLoadConfig(nullptr);
-  EXPECT_EQ(container->getChannel()->getDefaultFunction(),
-            SUPLA_CHANNELFNC_SEPTIC_TANK);
-  EXPECT_EQ(container->sensorReference(0), ChannelReference::local(0));
-  EXPECT_EQ(valve->sensorReference(0), ChannelReference::local(0));
-  EXPECT_EQ(hvac->getChannel()->getDefaultFunction(),
-            SUPLA_CHANNELFNC_HVAC_THERMOSTAT_DIFFERENTIAL);
-}
-
-TEST_F(M4bDevice, SyncDoneBeforeConfigUploadResultDoesNotWaitForChannelConfig) {
-  for (bool empty : {true, false}) {
-    SCOPED_TRACE(empty);
-    SuplaDeviceClass device;
-    CoherenceSrpc srpc(&device);
-    int handle = 0;
-    srpc.prepare(&handle);
-    auto &syncIdentity = srpc.serverIdentity();
-    syncIdentity.load(&storage);
-    ASSERT_TRUE(syncIdentity.registrationStarted());
-    syncIdentity.registrationSucceeded();
-    TSD_SuplaDeviceIdentities ids = {};
-    ids.DeviceId = 202;
-    ids.ChannelCount = 5;
-    for (int i = 0; i < 5; ++i) ids.ChannelId[i] = 601 + i;
-    ASSERT_EQ(syncIdentity.accept(ids).Result, SUPLA_SUPLAN_RESULT_OK);
-    for (int family = 0; family < 3; ++family) {
-      auto element = familyElement(family);
-      auto request = familyRequest(family);
-      ASSERT_EQ(element->handleChannelConfig(&request),
-                SUPLA_CONFIG_RESULT_TRUE);
-      element->onRegistered(nullptr);
-      const auto reference = familyReference(family);
-      const auto function = element->getChannel()->getDefaultFunction();
-      request.ConfigSize = empty ? 0 : 1;
-      EXPECT_EQ(element->handleChannelConfig(&request),
-                empty ? SUPLA_CONFIG_RESULT_TRUE
-                      : SUPLA_CONFIG_RESULT_DATA_ERROR);
-      EXPECT_EQ(familyReference(family), reference);
-      EXPECT_EQ(element->getChannel()->getDefaultFunction(), function);
-    }
-    // The server marker arrives before any reply to device-originated upload.
-    // Neither invalid ChannelConfig nor pending persistence blocks the marker.
-    storage.failCommit = true;
-    srpc.onDeviceSyncDone();
-    EXPECT_TRUE(syncIdentity.serverSyncComplete());
-    storage.failCommit = false;
-    for (int family = 0; family < 3; ++family) {
-      TSDS_SetChannelConfigResult result = {};
-      result.Result = SUPLA_CONFIG_RESULT_TRUE;
-      static_cast<ElementWithChannelActions *>(familyElement(family))
-          ->handleSetChannelConfigResult(&result);
-    }
-    EXPECT_TRUE(syncIdentity.serverSyncComplete());
-  }
-}
-
-
-TEST_F(M4bDevice, CoherenceColdHvacMissingFunctionUsesFirmwareSelection) {
-  auto request = bindingConfig(1001, 0);
-  ASSERT_EQ(hvac->handleChannelConfig(&request, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  ASSERT_TRUE(storage.eraseKey("4_fnc"));
-  ASSERT_TRUE(storage.commit());
-  delete hvac;
-  storage.reboot();
-  hvac = new FollowupHvac(&output);
-  ASSERT_EQ(hvac->getChannel()->getDefaultFunction(), 0);
-  hvac->onLoadConfig(nullptr);
-  EXPECT_EQ(hvac->getChannel()->getDefaultFunction(),
-            SUPLA_CHANNELFNC_HVAC_THERMOSTAT);
-  EXPECT_EQ(hvac->bindingTarget(0), ChannelReference::server(1001));
-  hvac->onInit();
-  EXPECT_EQ(hvac->bindingTarget(0), ChannelReference::server(1001));
-}
-
-
-TEST_F(M4bDevice, CoherenceNewMarkerWithOldFunctionFailsClosedAfterCrash) {
-  for (int family = 0; family < 3; ++family) {
-    auto element = familyElement(family);
-    const auto oldFunction = element->getChannel()->getDefaultFunction();
-    auto request = familyRequest(family, true);
-    ASSERT_EQ(element->handleChannelConfig(&request, false),
-              SUPLA_CONFIG_RESULT_TRUE);
-    // Emulate a multi-key power cut exposing the new blob but old selector.
-    ASSERT_TRUE(storage.setChannelFunction(element->getChannelNumber(),
-                                          oldFunction));
-    ASSERT_TRUE(storage.commit());
-    storage.reboot();
-    loadFamily(family);
-    EXPECT_EQ(element->getChannel()->getDefaultFunction(), oldFunction);
-    EXPECT_EQ(familyReference(family).kind, ChannelReferenceKind::NONE);
-  }
-}
-
-TEST_F(M4bDevice, CoherenceFullActiveFunctionReplacementSurvivesReboot) {
-  for (int family : {0, 2}) {
-    auto request = familyRequest(family);
-    auto element = familyElement(family);
-    ASSERT_EQ(element->handleChannelConfig(&request, false),
-              SUPLA_CONFIG_RESULT_TRUE);
-    request.Func = familyRequest(family, true).Func;
-    if (family == 0) {
-      auto wire = reinterpret_cast<TChannelConfig_Container *>(request.Config);
-      wire->WarningAboveLevel = 90;
-    } else {
-      auto wire = reinterpret_cast<TChannelConfig_HVAC *>(request.Config);
-      wire->OutputValueOnError = 50;
-    }
-    ASSERT_EQ(element->handleChannelConfig(&request, false),
-              SUPLA_CONFIG_RESULT_TRUE);
-    ASSERT_TRUE(storage.commit());
-  storage.reboot();
-    loadFamily(family);
-    EXPECT_EQ(element->getChannel()->getDefaultFunction(), request.Func);
-    EXPECT_EQ(familyReference(family), ChannelReference::server(1001));
-    if (family == 2) {
-      EXPECT_EQ(storedHvac().scalars.OutputValueOnError, 50);
-    }
-  }
-}
-
-
-TEST_F(M4bDevice, CoherenceRestartBeforeSaveRestoresOldPairAndReplayConverges) {
-  for (int family = 0; family < 3; ++family) {
-    auto element = familyElement(family);
-    auto request = familyRequest(family);
-    ASSERT_EQ(element->handleChannelConfig(&request, false),
-              SUPLA_CONFIG_RESULT_TRUE);
-    ASSERT_TRUE(storage.commit());
-    const auto previous = element->getChannel()->getDefaultFunction();
-    request = familyRequest(family, true);
-    ASSERT_EQ(element->handleChannelConfig(&request, false),
-              SUPLA_CONFIG_RESULT_TRUE);
-    // Power loss drops staged B and restores the coherent durable A.
-    storage.reboot();
-    loadFamily(family);
-    EXPECT_EQ(element->getChannel()->getDefaultFunction(), previous);
-    EXPECT_EQ(familyReference(family), ChannelReference::server(1001));
-    // An unchanged-identity replay converges immediately without a commit.
-    const int commits = storage.commits;
-    ASSERT_EQ(element->handleChannelConfig(&request, false),
-              SUPLA_CONFIG_RESULT_TRUE);
-    EXPECT_EQ(element->getChannel()->getDefaultFunction(), request.Func);
-    EXPECT_EQ(storage.commits, commits);
-  }
-}
-
-
-TEST_F(M4bDevice, CoherenceMalformedVersionAndLengthRejectWholeRecord) {
-  for (int family = 0; family < 3; ++family) {
-    auto element = familyElement(family);
-    auto request = familyRequest(family);
-    ASSERT_EQ(element->handleChannelConfig(&request, false),
-              SUPLA_CONFIG_RESULT_TRUE);
-    const auto function = element->getChannel()->getDefaultFunction();
-    const int size = storage.getBlobSize(familyKey(family));
-    std::vector<char> original(size);
-    ASSERT_TRUE(storage.getBlob(familyKey(family), original.data(), size));
-    for (bool badVersion : {true, false}) {
-      auto bytes = original;
-      if (badVersion) bytes[0] = 99;
-      ASSERT_TRUE(storage.setBlob(familyKey(family), bytes.data(),
-                                   badVersion ? size : size - 1));
-      ASSERT_TRUE(storage.commit());
-      storage.reboot();
-      loadFamily(family);
-      EXPECT_EQ(element->getChannel()->getDefaultFunction(), function);
-      EXPECT_EQ(familyReference(family).kind, ChannelReferenceKind::NONE);
-    }
-  }
-}
-
-}  // namespace
-
 #ifdef SUPLAN_R2_PRODUCT_TESTS
 // Nine independent Sources (8 x 20 HVAC + 10 HVAC), each with two binding
 // outputs on this Destination. Exercise production association/binding APIs,
 // not synthetic ChannelHandle pairs pretending to be persisted bindings.
-TEST_F(M4bDevice, R2Product170Resources340ContributorsQ40) {
+TEST_F(SupLanBindings, LargeProfileServes170ResourcesWith340Contributors) {
   static_assert(SUPLAN_MAX_READ_DEPENDENCIES == 170, "Product resource bound");
   static_assert(SUPLAN_MAX_D2D_CONSUMERS == 340, "Product consumer bound");
   static_assert(SUPLAN_MAX_RESOURCE_BINDINGS == 340, "Product binding bound");
@@ -3165,7 +2045,7 @@ TEST_F(M4bDevice, R2Product170Resources340ContributorsQ40) {
   EXPECT_EQ(storage.events.size(), beforeQ);
   EXPECT_EQ(bindings->bindingCount(), 339);
 }
-TEST_F(M4bDevice,
+TEST_F(SupLanBindings,
        R2SourceTwentyHvacCreatesFortyShareEdgesWithoutReadConsumers) {
   std::vector<std::unique_ptr<FollowupHvac>> extra;
   std::vector<Control::HvacBase *> sources{hvac};
@@ -3237,53 +2117,7 @@ TEST_F(M4bDevice,
 }
 #endif  // SUPLAN_R2_PRODUCT_TESTS
 
-TEST_F(M4bDevice, DeviceIdMigrationSanitizesLiveFallbackBeforeCloudUpload) {
-  auto c = containerWire();
-  auto v = valveWire();
-  auto h = bindingConfig(1001, 0);
-  ASSERT_EQ(container->handleChannelConfig(&c), SUPLA_CONFIG_RESULT_TRUE);
-  ASSERT_EQ(valve->handleChannelConfig(&v), SUPLA_CONFIG_RESULT_TRUE);
-  ASSERT_EQ(hvac->handleChannelConfig(&h), SUPLA_CONFIG_RESULT_TRUE);
-  SuplaDeviceClass device;
-  CoherenceSrpc srpc(&device);
-  int handle = 0;
-  srpc.prepare(&handle);
-  auto &current = srpc.serverIdentity();
-  current.load(&storage);
-  ASSERT_TRUE(current.registrationStarted());
-  current.registrationSucceeded();
-  TSD_SuplaDeviceIdentities ids = {};
-  ids.DeviceId = 303;
-  ids.ChannelCount = 5;
-  for (int i = 0; i < 5; ++i) ids.ChannelId[i] = 701 + i;
-  ASSERT_EQ(current.accept(ids).Result, SUPLA_SUPLAN_RESULT_OK);
-  EXPECT_EQ(container->sensorReference(0), ChannelReference());
-  EXPECT_EQ(valve->sensorReference(0), ChannelReference());
-  EXPECT_EQ(hvac->bindingTarget(0), ChannelReference());
-  EXPECT_EQ(adapter.remoteResources()->consumerCount(), 0);
-  // Empty Cloud config accepts the durable sanitized fallback for each family.
-  for (int family = 0; family < 3; ++family) {
-    auto request = familyRequest(family);
-    request.ConfigSize = 0;
-    ASSERT_EQ(familyElement(family)->handleChannelConfig(&request),
-              SUPLA_CONFIG_RESULT_TRUE);
-  }
-  TChannelConfig_HVAC wire;
-  int size = 0;
-  hvac->fillChannelConfig(&wire, &size, SUPLA_CONFIG_TYPE_DEFAULT);
-  ASSERT_EQ(size, sizeof(wire));
-  EXPECT_EQ(wire.PumpSwitchChannelId, 0u);
-  EXPECT_EQ(wire.HeatOrColdSourceSwitchChannelId, 0u);
-  // SYNC_DONE precedes upload ACK; the sanitized identity is already durable.
-  srpc.onDeviceSyncDone();
-  EXPECT_TRUE(current.serverSyncComplete());
-  // Later authoritative Cloud configuration replaces the sanitized fallback.
-  h = bindingConfig(9009, 0);
-  ASSERT_EQ(hvac->handleChannelConfig(&h), SUPLA_CONFIG_RESULT_TRUE);
-  EXPECT_EQ(hvac->bindingTarget(0), ChannelReference::server(9009));
-}
-
-TEST_F(M4bDevice, FencedIdleLoopsDoNotRepeatIdentityTeardown) {
+TEST_F(SupLanBindings, FencedIdleLoopsDoNotRepeatIdentityTeardown) {
   const int before = adapter.identityNotifications;
   adapter.iterate(0);
   EXPECT_EQ(adapter.identityNotifications, before);
@@ -3303,7 +2137,7 @@ TEST_F(M4bDevice, FencedIdleLoopsDoNotRepeatIdentityTeardown) {
   EXPECT_GT(adapter.identityNotifications, notifications);
 }
 
-TEST_F(M4bDevice, LoadersDoNotProbeAbsentPeerOrBindingSlots) {
+TEST_F(SupLanBindings, LoadersDoNotProbeAbsentPeerOrBindingSlots) {
   storage.missingSlotReads = 0;
   associations.load(&storage, &identity);
   auto bindings = adapter.resourceBindings();
@@ -3314,7 +2148,7 @@ TEST_F(M4bDevice, LoadersDoNotProbeAbsentPeerOrBindingSlots) {
   ASSERT_NE(peers.get(0), nullptr);  // Existing persisted peer was restored.
 }
 
-TEST_F(M4bDevice, BindingEnumerationFailureDoesNotAcceptNewPersistentSet) {
+TEST_F(SupLanBindings, BindingEnumerationFailureDoesNotAcceptNewPersistentSet) {
   auto bindings = adapter.resourceBindings();
   ASSERT_NE(bindings, nullptr);
   bindings->attachAssociations(&associations);
@@ -3326,7 +2160,7 @@ TEST_F(M4bDevice, BindingEnumerationFailureDoesNotAcceptNewPersistentSet) {
   EXPECT_EQ(bindings->accept(0, empty, sizeof(empty)), 3);
 }
 
-TEST_F(M4bDevice, PeerStoreRetryUsesLiveClockAndHandlesWrap) {
+TEST_F(SupLanBindings, PeerStoreRetryUsesLiveClockAndHandlesWrap) {
   time.value = 0xffffff00u;
   storage.failedBlobKey = "sl-peers";
   associations.load(&storage, &identity);
@@ -3349,7 +2183,7 @@ TEST_F(M4bDevice, PeerStoreRetryUsesLiveClockAndHandlesWrap) {
   EXPECT_NE(peers.get(0), nullptr);
 }
 
-TEST_F(M4bDevice, PeerEnumerationFailureCannotRestoreOldGrant) {
+TEST_F(SupLanBindings, PeerEnumerationFailureCannotRestoreOldGrant) {
   storage.failEnumeration = true;
   associations.load(&storage, &identity);
   EXPECT_EQ(peers.get(0), nullptr);
@@ -3358,207 +2192,7 @@ TEST_F(M4bDevice, PeerEnumerationFailureCannotRestoreOldGrant) {
   EXPECT_NE(peers.get(0), nullptr);
 }
 
-TEST_F(M4bDevice, IndependentD2dValidityDoesNotChangeD2sOrLocalSnapshots) {
-  auto channel = relay->getChannel();
-  auto other = sensor->getChannel();
-  EXPECT_EQ(channel->getSupLanValidityTimeSec(), 180U);
-  EXPECT_EQ(other->getSupLanValidityTimeSec(), 180U);
-  for (uint32_t d2s : {0U, 777U}) {
-    channel->setValidityTimeSec(d2s);
-    TDS_SuplaDeviceChannel_E snapshot;
-    bool eventOnly = false;
-    size_t size = 0;
-    ASSERT_TRUE(adapter.readResource({1, 604}, &eventOnly,
-        reinterpret_cast<uint8_t *>(&snapshot), sizeof(snapshot), &size));
-    EXPECT_EQ(snapshot.ValueValidityTimeSec, 180U);
-  }
-  EXPECT_TRUE(channel->isSleepingEnabled());
-  for (uint32_t ttl : {30U, 600U, 0U}) {
-    channel->setSupLanValidityTimeSec(ttl);
-    EXPECT_EQ(channel->getValidityTimeSec(), 777U);
-    EXPECT_TRUE(channel->isSleepingEnabled());
-    EXPECT_EQ(other->getSupLanValidityTimeSec(), 180U);
-    TDS_SuplaDeviceChannel_E snapshot;
-    bool eventOnly = true;
-    size_t size = 0;
-    ASSERT_TRUE(adapter.readResource({1, 604}, &eventOnly,
-        reinterpret_cast<uint8_t *>(&snapshot), sizeof(snapshot), &size));
-    EXPECT_EQ(snapshot.ValueValidityTimeSec, ttl);
-    ASSERT_TRUE(buildChannelSnapshot(channel, &snapshot));
-    EXPECT_EQ(snapshot.ValueValidityTimeSec, 777U);
-    EXPECT_EQ(ChannelState(channel).validityTimeSec(), 777U);
-  }
-  channel->setValidityTimeSec(0);
-  EXPECT_FALSE(channel->isSleepingEnabled());
-  EXPECT_EQ(channel->getSupLanValidityTimeSec(), 0U);
-}
-
-TEST_F(M4bDevice, D2dLeaseSurvivesSessionLossButExpiresAt180Seconds) {
-  auto manager = adapter.remoteResources();
-  ASSERT_TRUE(manager->consume({123, {1, 1001}, 1}));
-  time.value = 100;
-  binary(true, SUPLA_CHANNELFNC_FLOOD_SENSOR, 180);
-  runtime.forgetSession(0);
-  manager->sessionChanged(0);
-  EXPECT_TRUE(manager->state({1, 1001}, 179100).available());
-  EXPECT_FALSE(manager->state({1, 1001}, 180100).available());
-  EXPECT_FALSE(manager->state({1, 1001}, 180101).available());
-  // A later complete millis cycle cannot revive an expired cache.
-  EXPECT_FALSE(manager->state({1, 1001}, 200).available());
-  time.value = 181000;
-  binary(true, SUPLA_CHANNELFNC_FLOOD_SENSOR, 180);
-  EXPECT_TRUE(manager->state({1, 1001}, time.value).available());
-}
-
-TEST_F(M4bDevice, UnchangedSnapshotRenewsButAckAndSleepHintsDoNot) {
-  auto manager = adapter.remoteResources();
-  ASSERT_TRUE(manager->consume({123, {1, 1001}, 1}));
-  time.value = 100;
-  binary(true, SUPLA_CHANNELFNC_FLOOD_SENSOR, 180);
-  time.value = 179000;
-  binary(true, SUPLA_CHANNELFNC_FLOOD_SENSOR, 180);
-  EXPECT_TRUE(manager->state({1, 1001}, 180100).available());
-  adapter.operationAcknowledged(0, {1, 1001}, 3, 3);
-  runtime.setPeerSleeping(0, true);
-  uint8_t nonce[16] = {1};
-  manager->peerAwake(0, 40000, false, nonce, time.value);
-  EXPECT_TRUE(manager->state({1, 1001}, 358999).available());
-  EXPECT_FALSE(manager->state({1, 1001}, 359000).available());
-}
-
-TEST_F(M4bDevice, D2dZeroWrapOfflineAndRevocation) {
-  auto manager = adapter.remoteResources();
-  ASSERT_TRUE(manager->consume({123, {1, 1001}, 1}));
-  time.value = UINT32_MAX - 5000;
-  binary(true, SUPLA_CHANNELFNC_FLOOD_SENSOR, 30);
-  EXPECT_TRUE(manager->state({1, 1001}, 24998).available());
-  EXPECT_FALSE(manager->state({1, 1001}, 24999).available());
-  time.value = 100;
-  binary(true, SUPLA_CHANNELFNC_FLOOD_SENSOR, 0);
-  EXPECT_TRUE(manager->state({1, 1001}, 10000000).available());
-  auto borrowed = manager->state({1, 1001}, 1000);
-  ASSERT_TRUE(peers.replaceAcl(0, 2, nullptr, 0));
-  manager->authorizationChanged();
-  EXPECT_FALSE(borrowed.available());
-  EXPECT_FALSE(manager->state({1, 1001}, 1000).available());
-}
-
-TEST_F(M4bDevice, ShortD2dTtlRefreshesWithinSpreadHalfLeaseMargin) {
-  auto manager = adapter.remoteResources();
-  ASSERT_TRUE(manager->consume({123, {1, 1001}, 1}));
-  time.value = 100;
-  manager->iterate(time.value);
-  binary(true, SUPLA_CHANNELFNC_FLOOD_SENSOR, 30);
-  runtime.removeReadDependency(0, {1, 1001});
-  // A 30 s lease refreshes in [11.25, 15] s, retaining half-lease margin.
-  time.value = 11349;
-  manager->iterate(time.value);
-  EXPECT_FALSE(runtime.readNeedsRefresh(0, {1, 1001}));
-  for (time.value = 11350; time.value <= 15100; ++time.value) {
-    manager->iterate(time.value);
-    if (runtime.readNeedsRefresh(0, {1, 1001})) break;
-  }
-  EXPECT_LE(time.value, 15100U);
-  EXPECT_TRUE(runtime.readNeedsRefresh(0, {1, 1001}));
-  EXPECT_TRUE(manager->state({1, 1001}, time.value).available());
-}
-
-TEST_F(M4bDevice, FullD2dReadAndMetadataChangeRespectMeasurementValidity) {
-  Sensor::VirtualThermometer thermometer;
-  ASSERT_TRUE(identity.registrationStarted());
-  identity.registrationSucceeded();
-  TSD_SuplaDeviceIdentities ids = {};
-  ids.DeviceId = 202;
-  ids.ChannelCount = 6;
-  for (int i = 0; i < 6; ++i) ids.ChannelId[i] = 601 + i;
-  ASSERT_EQ(identity.accept(ids).Result, SUPLA_SUPLAN_RESULT_OK);
-  identity.syncDone();
-  TSDS_SuplaSetSuplanSourceAssociation source = {};
-  source.PeerContext = {1, 0, 1, 202, 1, 303, identity.rootEpoch(), 1};
-  source.AclRevision = 1;
-  source.AclEntryCount = 1;
-  source.Acl[0] = {1, 606, 1};
-  source.Flags = SUPLA_SUPLAN_SOURCE_FLAG_RETURN_PEER_KEY;
-  const auto provisioned = associations.accept(source);
-  ASSERT_EQ(provisioned.Result, SUPLA_SUPLAN_RESULT_OK);
-  PeerContext context;
-  ASSERT_TRUE(decodePeerContext(peers.get(1)->contextBytes, &context));
-  PeerTable destinationPeers;
-  const AclEntry expected = {{1, 606}, 1};
-  uint8_t index = 0;
-  ASSERT_TRUE(destinationPeers.addPeer(&context, provisioned.PeerKey, 1,
-                                      &expected, 1, &index, true));
-  IdlePort destinationPort;
-  destinationPort.time = &time;
-  destinationPort.address = {0x0200007f, 2016};
-  datagrams.linked = &destinationPort;
-  destinationPort.linked = &datagrams;
-  BindingReceiver receiver;
-  Runtime destination(&crypto, &destinationPort, &receiver, &destinationPeers,
-                      {1, 303}, 29);
-  auto pump = [&]() {
-    for (int i = 0; i < 50; ++i) {
-      time.advance(10);
-      runtime.iterate();
-      destination.iterate();
-    }
-  };
-  thermometer.setValue(21);
-  thermometer.onInit();
-  thermometer.getChannel()->setValidityTimeSec(999);
-  ASSERT_TRUE(destination.requestRead(index, {1, 606}));
-  pump();
-  EXPECT_EQ(receiver.state.ValueValidityTimeSec, 180U);
-  EXPECT_EQ(receiver.state.Offline, SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE);
-  const auto publications = runtime.diagnostics().stateNotificationTx;
-  thermometer.getChannel()->setSupLanValidityTimeSec(30);
-  pump();
-  EXPECT_EQ(runtime.diagnostics().stateNotificationTx, publications + 1);
-  EXPECT_EQ(receiver.state.ValueValidityTimeSec, 30U);
-  EXPECT_EQ(thermometer.getChannel()->getValidityTimeSec(), 999U);
-  ASSERT_TRUE(destination.requestRead(index, {1, 606}));
-  pump();
-  EXPECT_EQ(receiver.state.ValueValidityTimeSec, 30U);
-  // Acquisition reports failure. READ must not invoke a new measurement or
-  // make this sentinel look like a fresh usable temperature.
-  thermometer.setValue(TEMPERATURE_NOT_AVAILABLE);
-  thermometer.onInit();
-  thermometer.setValue(25);  // Not acquired into the Channel yet.
-  for (int i = 0; i < 3; ++i) {
-    ASSERT_TRUE(destination.requestRead(index, {1, 606}));
-    pump();
-    EXPECT_EQ(receiver.state.Offline,
-              SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE);
-    EXPECT_EQ(thermometer.getChannel()->getLastTemperature(),
-              TEMPERATURE_NOT_AVAILABLE);
-  }
-  datagrams.linked = nullptr;
-}
-
-TEST_F(M4bDevice, ExpiredUnpolledLeaseBreaksBorrowedObserverContinuity) {
-  auto manager = adapter.remoteResources();
-  ASSERT_TRUE(manager->consume({123, {1, 1001}, 1}));
-  time.value = 100;
-  binary(true, SUPLA_CHANNELFNC_FLOOD_SENSOR, 1);
-  auto old = manager->state({1, 1001}, time.value);
-  const auto continuity = manager->continuity({1, 1001});
-  time.value = 2100;
-  binary(false, SUPLA_CHANNELFNC_FLOOD_SENSOR, 1);
-  EXPECT_FALSE(old.available());
-  EXPECT_NE(manager->continuity({1, 1001}), continuity);
-  EXPECT_TRUE(manager->state({1, 1001}, time.value).available());
-  TDS_SuplaDeviceChannel_E snapshot = {};
-  snapshot.Number = 0xff;
-  snapshot.Type = SUPLA_CHANNELTYPE_BINARYSENSOR;
-  snapshot.Default = SUPLA_CHANNELFNC_FLOOD_SENSOR;
-  snapshot.ValueValidityTimeSec = 600;
-  snapshot.Offline = SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE;
-  manager->receive(0, {1, 1001}, reinterpret_cast<uint8_t *>(&snapshot),
-                   sizeof(snapshot), time.value);
-  EXPECT_FALSE(manager->state({1, 1001}, time.value).available());
-}
-
-TEST_F(M4bDevice, RemovedTargetBindingCannotActuateReusedChannelId) {
+TEST_F(SupLanBindings, RemovedTargetBindingCannotActuateReusedChannelId) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
   ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
@@ -3607,7 +2241,7 @@ TEST_F(M4bDevice, RemovedTargetBindingCannotActuateReusedChannelId) {
   EXPECT_FALSE(configured);
 }
 
-TEST_F(M4bDevice, RemovalPreservesUnrelatedBindingAndSharedConsumer) {
+TEST_F(SupLanBindings, RemovalPreservesUnrelatedBindingAndSharedConsumer) {
   auto other = std::unique_ptr<Control::Relay>(new Control::Relay(2));
   other->getChannel()->setDefault(SUPLA_CHANNELFNC_PUMPSWITCH);
   other->onLoadConfig(nullptr);
@@ -3672,7 +2306,7 @@ TEST_F(M4bDevice, RemovalPreservesUnrelatedBindingAndSharedConsumer) {
   EXPECT_TRUE(configured);
 }
 
-TEST_F(M4bDevice, BindingRemovalCommitFailureAbortsAndReplaysAfterReboot) {
+TEST_F(SupLanBindings, BindingRemovalCommitFailureAbortsAndReplaysAfterReboot) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
   ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
@@ -3694,7 +2328,7 @@ TEST_F(M4bDevice, BindingRemovalCommitFailureAbortsAndReplaysAfterReboot) {
   EXPECT_EQ(manager->bindingCount(), 0);
 }
 
-TEST_F(M4bDevice, ServerIdentityChangesAdvancePeerTableRevision) {
+TEST_F(SupLanBindings, ServerIdentityChangesAdvancePeerTableRevision) {
   associations.refreshOwnership();
   const auto settled = peers.revision();
   for (int i = 0; i < 3; ++i) associations.refreshOwnership();
@@ -3709,3 +2343,5 @@ TEST_F(M4bDevice, ServerIdentityChangesAdvancePeerTableRevision) {
   associations.refreshOwnership();
   EXPECT_NE(peers.revision(), renumbered);
 }
+
+}  // namespace BindingTest

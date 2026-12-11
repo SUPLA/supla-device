@@ -26,8 +26,7 @@
 // The 6 KiB gate belongs to the constrained profile. Larger profiles reserve
 // additional peers/sessions/interests; retain an independent bound for each.
 #if SUPLAN_PROFILE == SUPLAN_PROFILE_CONSTRAINED
-// The PoC1 plan targets 6 KiB and requires review above 8 KiB. DEVICE READ
-// state per session adds 8 B over the target (measured 6152 B on host).
+// The constrained profile budget includes the per-session DEVICE READ state.
 constexpr size_t kCoreWorkspaceBudget = 6 * 1024 + 8;
 #elif SUPLAN_PROFILE == SUPLAN_PROFILE_STANDARD
 constexpr size_t kCoreWorkspaceBudget = 12 * 1024;
@@ -161,6 +160,7 @@ class FakeApplication : public Supla::SupLan::ApplicationPort {
   void (*beforeRead)(void *) = nullptr;
   void *beforeReadContext = nullptr;
   uint8_t snapshotOffline = 0;
+  size_t snapshotLength = sizeof(TDS_SuplaDeviceChannel_E);
   uint8_t receivedOffline = 0;
   uint32_t diagnosticEvents[static_cast<unsigned>(
       Supla::SupLan::DiagnosticEvent::RejectReplay) + 1] = {};
@@ -208,32 +208,22 @@ class FakeApplication : public Supla::SupLan::ApplicationPort {
     }
     if (unavailableResource && resource.id == unavailableResource) return false;
     ++readCalls;
-    if (fullSnapshots && stateAvailable && capacity >=
-        sizeof(TDS_SuplaDeviceChannel_E)) {
+    if (stateAvailable && capacity >= sizeof(TDS_SuplaDeviceChannel_E)) {
       TDS_SuplaDeviceChannel_E snapshot = {};
       snapshot.Number = 0xff;
       snapshot.Type = SUPLA_CHANNELTYPE_RELAY;
       snapshot.Default = SUPLA_CHANNELFNC_POWERSWITCH;
       snapshot.ValueValidityTimeSec = 60;
+      snapshot.Offline = snapshotOffline;
       snapshot.value[0] = value;
       memcpy(payload, &snapshot, sizeof(snapshot));
       *eventOnly = false;
-      *payloadLength = sizeof(snapshot);
+      *payloadLength = snapshotLength;
       return true;
     }
-    if (!stateAvailable || capacity < 14) {
-      *eventOnly = false;
-      *payloadLength = 0;
-      return false;
-    }
     *eventOnly = false;
-    std::memset(payload, 0, 14);
-    payload[0] = 0xFF;
-    payload[1] = snapshotOffline;
-    payload[5] = 60;
-    payload[6] = value;
-    *payloadLength = 14;
-    return true;
+    *payloadLength = 0;
+    return false;
   }
 
   uint8_t dispatchControl(const ResourceId &, uint32_t,
@@ -287,6 +277,7 @@ class FakeApplication : public Supla::SupLan::ApplicationPort {
     } else if (payloadLength == sizeof(TDS_SuplaDeviceChannel_E)) {
       TDS_SuplaDeviceChannel_E snapshot;
       memcpy(&snapshot, payload, sizeof(snapshot));
+      receivedOffline = snapshot.Offline;
       value = snapshot.value[0];
     }
   }
@@ -327,8 +318,6 @@ class FakeApplication : public Supla::SupLan::ApplicationPort {
   void sessionChanged(uint8_t peerIndex) override {
     if (remoteResources) remoteResources->sessionChanged(peerIndex);
   }
-  bool fullChannelSnapshots() const override { return fullSnapshots; }
-  bool fullSnapshots = false;
   uint32_t readCalls = 0;
   Supla::Element *nativeElement = nullptr;
   Supla::Device::RemoteResourceManager *remoteResources = nullptr;
@@ -670,6 +659,23 @@ TEST(SupLanRuntime,
   EXPECT_EQ(readTransmissions[0], readTransmissions[1]);
 }
 
+TEST(SupLanRuntime, TruncatedChannelSnapshotCannotCompleteRead) {
+  RuntimePair pair;
+  pair.appA.snapshotLength = sizeof(TDS_SuplaDeviceChannelValue_C);
+  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
+  pair.pump(20);
+  EXPECT_EQ(pair.runtimeA.diagnostics().readDispatched, 0U);
+  EXPECT_EQ(pair.appB.stateCalls, 0U);
+  EXPECT_EQ(pair.appB.acknowledged, 0U);
+  EXPECT_TRUE(pair.runtimeB.readNeedsRefresh(pair.peerB, pair.resource));
+
+  pair.appA.snapshotLength = sizeof(TDS_SuplaDeviceChannel_E);
+  pair.pumpMs(1000);
+  EXPECT_EQ(pair.appB.stateCalls, 1U);
+  EXPECT_EQ(pair.appB.lastStateType, 6U);
+  EXPECT_FALSE(pair.runtimeB.readNeedsRefresh(pair.peerB, pair.resource));
+}
+
 TEST(SupLanRuntime, StatefulReadWithoutStateResponseIssuesNewRead) {
   RuntimePair pair;
   ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
@@ -696,7 +702,6 @@ TEST(SupLanRuntime, StatefulReadWithoutStateResponseIssuesNewRead) {
 
 TEST(SupLanRuntime, LateSnapshotCompletesReadAfterRecoveryDiscardedRetry) {
   RuntimePair pair;
-  pair.appA.fullSnapshots = true;
   ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
   pair.pump(20);
   ASSERT_FALSE(pair.runtimeB.readNeedsRefresh(pair.peerB, pair.resource));
@@ -728,7 +733,6 @@ TEST(SupLanRuntime, LateSnapshotCompletesReadAfterRecoveryDiscardedRetry) {
 
 TEST(SupLanRuntime, QueuedAckAndSnapshotAreReceivedBeforeAckRetry) {
   RuntimePair pair;
-  pair.appA.fullSnapshots = true;
   ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
   pair.pump(20);
   ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
@@ -750,7 +754,6 @@ TEST(SupLanRuntime, QueuedAckAndSnapshotAreReceivedBeforeAckRetry) {
 
 TEST(SupLanRuntime, QueuedSnapshotIsReceivedBeforeReadStateTimeout) {
   RuntimePair pair;
-  pair.appA.fullSnapshots = true;
   ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
   pair.pump(20);
   ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
@@ -781,7 +784,6 @@ TEST(SupLanRuntime, DeviceReadBatchesExactGrantsAndRepairsMissingState) {
   using namespace Supla::SupLan;  // NOLINT(build/namespaces)
   for (bool missing : {false, true}) {
     RuntimePair pair;
-    pair.appA.fullSnapshots = true;
     constexpr unsigned kChannelCount = 15;
     AclEntry grants[kChannelCount];
     for (unsigned i = 0; i < kChannelCount; ++i) {
@@ -914,7 +916,6 @@ TEST(SupLanRuntime, ContinuousReceiveBudgetExhaustionCannotStarveRetry) {
 
 TEST(SupLanRuntime, SnapshotBeforeAckCompletesDemandButRetainsAckRetry) {
   RuntimePair pair;
-  pair.appA.fullSnapshots = true;
   ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
   pair.pump(20);
   const uint32_t states = pair.appB.stateCalls;
@@ -2605,7 +2606,6 @@ TEST(SupLanRecovery, SourcePublicationsWithSessionDoNotCreateRecoveryCycles) {
   for (bool full : {false, true}) {
     SCOPED_TRACE(full);
     RuntimePair pair;
-    pair.appA.fullSnapshots = full;
     // Match the SDK Source callback: grants require a session, not a READ.
     pair.appA.bindingPoolEnabled = true;
     ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
@@ -2618,8 +2618,14 @@ TEST(SupLanRecovery, SourcePublicationsWithSessionDoNotCreateRecoveryCycles) {
       uint8_t payload[36] = {};
       size_t length = 0;
       bool eventOnly = false;
-      ASSERT_TRUE(pair.appA.readResource(pair.resource, &eventOnly,
-          payload, sizeof(payload), &length));
+      if (full) {
+        ASSERT_TRUE(pair.appA.readResource(pair.resource, &eventOnly,
+            payload, sizeof(payload), &length));
+      } else {
+        length = sizeof(TDS_SuplaDeviceChannelValue_C);
+        payload[0] = 0xff;
+        payload[6] = pair.appA.value;
+      }
       ASSERT_TRUE(pair.runtimeA.publishStateParts(pair.peerA, pair.resource,
           full ? 6 : Supla::SupLan::kSuplaCallDeviceChannelValueChangedC,
           nullptr, 0, payload, length, full));
@@ -2688,7 +2694,6 @@ TEST(SupLanRecovery, SourcePublicationsRespectBackoffAndRecoverFreshState) {
 TEST(SupLanRecovery, SourceSnapshotBuildFailureDoesNotLeaveRecoveryActive) {
   using E = Supla::SupLan::DiagnosticEvent;
   RuntimePair pair;
-  pair.appA.fullSnapshots = true;
   pair.appA.bindingPoolEnabled = true;
   ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
   pair.pump(20);
@@ -2831,7 +2836,9 @@ TEST(SupLanRecovery, SummaryCountsDemandAndUnavailableRepliesCompleteRead) {
     EXPECT_EQ(pair.network.history.size(), before);
     pair.pump(30);
     EXPECT_EQ(pair.appB.stateCalls, 1U);
-    EXPECT_EQ(pair.appA.readCalls, 1U);
+    EXPECT_EQ(pair.runtimeA.diagnostics().readDispatched, 1U);
+    EXPECT_EQ(pair.appB.lastStateType, 6U);
+    EXPECT_EQ(pair.appB.lastStateLength, sizeof(TDS_SuplaDeviceChannel_E));
     const auto complete = pair.runtimeB.recoverySummary();
     EXPECT_EQ(complete.peers, 1);
     EXPECT_EQ(complete.sessions, 1);
@@ -2973,7 +2980,6 @@ TEST(SupLanRecovery, SlowLoopStillBacksOffPeerThatStoppedAnswering) {
 
 TEST(SupLanRecovery, RevocationWhileDrainingStopsLaterQueuedStates) {
   RuntimePair pair;
-  pair.appA.fullSnapshots = pair.appB.fullSnapshots = true;
   const ResourceId second = {Supla::SupLan::kResourceTypeChannel, 50003};
   const Supla::SupLan::AclEntry acl[] = {
       {pair.resource, Supla::SupLan::kPermissionRead},
@@ -3107,7 +3113,6 @@ TEST(SupLanRecovery, HealthyRefreshIsSpreadAndWorksAcrossClockWrap) {
     SCOPED_TRACE(start);
     RuntimePair pair;
     pair.network.now = start;
-    pair.appA.fullSnapshots = true;
     pair.appB.runtime = &pair.runtimeB;
     Supla::Device::RemoteResourceManager manager(&pair.peersB, &pair.runtimeB,
                                                  nullptr);
@@ -4098,7 +4103,6 @@ TEST(SupLanSleepySource, ColdSourcesRepairOneContinuousConsumer) {
       // adapter and Runtime, including all sessions, interests and endpoints.
       auto sourcePeers = sourceAuthorization;
       FakeApplication sensor;
-      sensor.fullSnapshots = true;
       sensor.value = cycle;
       Supla::SupLan::Runtime cold(&pair.crypto, &pair.datagramsA, &sensor,
           &sourcePeers, RuntimePair::nodeAddress(1001), 29);
@@ -4301,7 +4305,6 @@ TEST(SupLanSleepySource, LostResetHealthyReadRepairRevocationAndLocalActuator) {
   RuntimePair pair;
   pair.peersB.get(pair.peerB)->destination = true;
   pair.appB.runtime = &pair.runtimeB;
-  pair.appA.fullSnapshots = true;
   Supla::Device::RemoteResourceManager manager(&pair.peersB, &pair.runtimeB,
                                                nullptr);
   pair.appB.remoteResources = &manager;
@@ -4341,7 +4344,6 @@ TEST(SupLanSleepySource, LostResetHealthyReadRepairRevocationAndLocalActuator) {
 
 TEST(SupLanSleepySource, LongIntentionalSleepRetainsAuthorizedReadRecipients) {
   RuntimePair pair;
-  pair.appA.fullSnapshots = true;
   Supla::Device::ServerAssociations associations(&pair.peersA, &pair.runtimeA);
   Supla::Protocol::SupLan source(nullptr, &pair.peersA);
   source.attachRuntime(&pair.runtimeA);
@@ -4609,7 +4611,6 @@ TEST(SupLanRuntime, NativeToggleAndGateSbsDeduplicateRealSourceRelayDispatch) {
 TEST(SupLanRuntime, ControlDemandAutomaticallyReadsAndSharesHealthySnapshot) {
   RuntimePair pair;
   pair.peersB.get(pair.peerB)->destination = true;
-  pair.appA.fullSnapshots = true;
   pair.appA.value = 1;
   Supla::Device::RemoteResourceManager manager(&pair.peersB, &pair.runtimeB,
                                                nullptr);
@@ -4740,7 +4741,6 @@ TEST(SupLanSleepySource, SharedPeerResetRepairsOnlyAuthorizedResourceReads) {
       &pair.peersB, &pair.runtimeB, nullptr);
   pair.appB.remoteResources = &resources;
   pair.appB.runtime = &pair.runtimeB;
-  pair.appA.fullSnapshots = pair.appB.fullSnapshots = true;
   for (const auto &entry : acl)
     ASSERT_TRUE(resources.consume({entry.resource.id, entry.resource,
                                    kPermissionRead}));
@@ -5007,7 +5007,7 @@ TEST(SupLanHandshake, SimultaneousReadWaitsForResponderAndUsesFirstSession) {
   pair.pump(20);
   EXPECT_EQ(pair.appB.bindingCalls, 1);
   EXPECT_EQ(pair.appB.lastBindings, std::vector<uint8_t>{0});
-  EXPECT_EQ(pair.appA.readCalls, 1U);
+  EXPECT_EQ(pair.runtimeA.diagnostics().readDispatched, 1U);
   EXPECT_EQ(pair.appB.stateCalls, 1U);
   EXPECT_FALSE(pair.runtimeB.readNeedsRefresh(pair.peerB, pair.resource));
   EXPECT_EQ(pair.runtimeA.diagnostics().sessionInitTx, 1U);
@@ -5110,7 +5110,7 @@ TEST(SupLanHandshake, LostFirstBindingsFrameConfirmsSessionOnBoundedRetry) {
   EXPECT_EQ(pair.appB.bindingCalls, 0);
   pair.pumpMs(kAckRetryMs + 200);
   EXPECT_EQ(pair.appB.bindingCalls, 1);
-  EXPECT_EQ(pair.appA.readCalls, 1U);
+  EXPECT_EQ(pair.runtimeA.diagnostics().readDispatched, 1U);
   EXPECT_EQ(pair.appB.stateCalls, 1U);
   EXPECT_EQ(pair.runtimeB.diagnostics().sessionInitTx, 1U);
   EXPECT_EQ(pair.runtimeA.diagnostics().sessionReplaced, 0U);

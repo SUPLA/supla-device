@@ -802,7 +802,7 @@ TEST_F(ServerAssociationTests, SrpcVersionAndRegistrationGates) {
 
 // Separate address spaces preserve the real SDK's singleton Channel topology.
 // Both children use the production manager and adapter, with an in-memory UDP
-// transport only. No Server, YAML peer credentials or PoC profile is involved.
+// transport and no live Server.
 class ProcessDatagrams : public DatagramPort {
  public:
   explicit ProcessDatagrams(int socket) : socket_(socket) {}

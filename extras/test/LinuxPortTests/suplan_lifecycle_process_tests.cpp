@@ -40,8 +40,7 @@ class DynamicTopology : public Supla::Element {
 };
 
 // Uses the production Linux persistence and the complete SDK begin lifecycle.
-// Only authoritative Server inputs are injected; M3/M4 Server conversion and
-// RemoteChannel dataplane are deliberately absent from this Device fixture.
+// Injects authoritative Server inputs to exercise local persistence.
 class ProcessDevice {
  public:
   explicit ProcessDevice(const std::string &yaml)
@@ -95,7 +94,7 @@ class SupLanLifecycleProcessTests : public ::testing::Test {
     directory = writablePattern.data();
     yaml = directory + "/device.yaml";
     std::ofstream file(yaml);
-    file << "name: M1B lifecycle process fixture\nstate_files_path: "
+    file << "name: SupLAN lifecycle test\nstate_files_path: "
          << directory << "\nsecurity_level: 0\nsupla:\n  proto: "
          << SUPLA_SUPLAN_MIN_PROTO_VERSION << "\n"
          << "  server: 127.0.0.2\n  mail: fixture@example.invalid\n"

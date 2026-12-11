@@ -174,7 +174,7 @@ void setup() {
   new Supla::Html::ProtocolParameters;
   SuplaDevice.setInitialMode(Supla::InitialMode::StartInCfgMode);
   SuplaDevice.setName("SupLAN Arduino validation");
-  SuplaDevice.setSwVersion("M1B-SD1-Arduino");
+  SuplaDevice.setSwVersion("SupLAN-Arduino");
   SuplaDevice.setAutomaticResetOnConnectionProblem(0);
   const bool initialized = SuplaDevice.begin(SUPLA_PROTO_VERSION);
   Serial.printf("VALIDATION INIT ok=%d srpc_size=%u identity_size=%u "

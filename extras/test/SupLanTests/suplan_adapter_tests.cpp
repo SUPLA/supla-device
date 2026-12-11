@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright 2026 AC SOFTWARE SP. Z O.O.
 
+#include <config_simulator.h>
 #include <supla/control/virtual_relay.h>
+#include <supla/suplan/suplan_server_associations.h>
+#include <supla/suplan/suplan_server_identity.h>
 #include <supla/protocol/suplan_protocol.h>
 #include <suplan/suplan_crypto.h>
 #include <SuplaDevice.h>
@@ -19,7 +22,6 @@
 #include <vector>
 
 #include "suplan_crypto_openssl.h"
-#include "suplan_poc1_profile.h"
 #include "protocol_layer_mock.h"
 
 namespace {
@@ -193,13 +195,18 @@ class FanoutApplication : public Supla::SupLan::ApplicationPort {
   bool readResource(const ResourceId &, bool *eventOnly, uint8_t *payload,
                     size_t capacity, size_t *payloadLength) override {
     if (eventOnly == nullptr || payload == nullptr ||
-        payloadLength == nullptr || capacity < 14) {
+        payloadLength == nullptr ||
+        capacity < sizeof(TDS_SuplaDeviceChannel_E)) {
       return false;
     }
     *eventOnly = false;
-    std::memset(payload, 0, 14);
-    payload[0] = Supla::SupLan::kChannelNumberUnresolved;
-    *payloadLength = 14;
+    TDS_SuplaDeviceChannel_E snapshot = {};
+    snapshot.Number = Supla::SupLan::kChannelNumberUnresolved;
+    snapshot.Type = SUPLA_CHANNELTYPE_RELAY;
+    snapshot.Default = SUPLA_CHANNELFNC_POWERSWITCH;
+    snapshot.ValueValidityTimeSec = 60;
+    std::memcpy(payload, &snapshot, sizeof(snapshot));
+    *payloadLength = sizeof(snapshot);
     return true;
   }
 
@@ -227,8 +234,14 @@ class FanoutApplication : public Supla::SupLan::ApplicationPort {
   uint32_t actionCalls;
 };
 
+class InMemoryConfig : public ConfigSimulator {
+ public:
+  bool commit() override { return true; }
+};
+
 class AdapterFanoutPair {
  public:
+  SimpleTime time;
   ScopedCryptoTestState rng{3};
   Supla::SupLan::OpenSslCryptoPort crypto;
   FanoutNetwork network;
@@ -244,13 +257,14 @@ class AdapterFanoutPair {
   Supla::SupLan::PeerTable peersB;
   Supla::SupLan::PeerTable peersC;
   Supla::Control::VirtualRelay relay;
-  Supla::Protocol::SupLanResourceMapping mappings[2];
+  InMemoryConfig storage;
+  Supla::Device::ServerIdentity identity;
   Supla::Protocol::SupLan protocolA;
   Supla::SupLan::Runtime runtimeA;
   Supla::SupLan::Runtime runtimeB;
   Supla::SupLan::Runtime runtimeC;
-  ResourceId resourceB;
-  ResourceId resourceC;
+  Supla::Device::ServerAssociations associations;
+  ResourceId resource;
   uint8_t peerAForB;
   uint8_t peerAForC;
   uint8_t peerB;
@@ -263,43 +277,49 @@ class AdapterFanoutPair {
         endpointC({0x0300007F, 2016}),
         datagramsA(&network, endpointA), datagramsB(&network, endpointB),
         datagramsC(&network, endpointC), appB(), appC(), peersA(), peersB(),
-        peersC(), relay(), mappings(),
-        protocolA(nullptr, &peersA, mappings, 2),
+        protocolA(nullptr, &peersA),
         runtimeA(&crypto, &datagramsA, &protocolA, &peersA,
-                 nodeAddress(1001), 27),
+                 nodeAddress(1001), SUPLA_SUPLAN_MIN_PROTO_VERSION),
         runtimeB(&crypto, &datagramsB, &appB, &peersB,
-                 nodeAddress(1002), 27),
+                 nodeAddress(1002), SUPLA_SUPLAN_MIN_PROTO_VERSION),
         runtimeC(&crypto, &datagramsC, &appC, &peersC,
-                 nodeAddress(1003), 27),
-        resourceB({Supla::SupLan::kResourceTypeChannel, 50001}),
-        resourceC({Supla::SupLan::kResourceTypeChannel, 50003}),
+                 nodeAddress(1003), SUPLA_SUPLAN_MIN_PROTO_VERSION),
+        associations(&peersA, &runtimeA),
+        resource({Supla::SupLan::kResourceTypeChannel, 50001}),
         peerAForB(0), peerAForC(0), peerB(0), peerC(0), configured(false) {
-    uint8_t rootKey[32];
-    for (uint8_t i = 0; i < sizeof(rootKey); ++i) rootKey[i] = i;
-    configured = addRelation(1002, resourceB, &peersB, &peerAForB, &peerB,
-                             rootKey) &&
-        addRelation(1003, resourceC, &peersC, &peerAForC, &peerC, rootKey);
-    const uint8_t channelNumber =
-        static_cast<uint8_t>(relay.getChannelNumber());
-    mappings[0] = {resourceB.id, channelNumber, peerAForB, false};
-    mappings[1] = {resourceC.id, channelNumber, peerAForC, false};
+    relay.setDefaultStateOff();
+    relay.onInit();
     protocolA.attachRuntime(&runtimeA);
+    protocolA.attachServerAssociations(&associations);
+    identity.load(&storage);
+    if (!identity.registrationStarted()) return;
+    identity.registrationSucceeded();
+
+    TSD_SuplaDeviceIdentities ids = {};
+    ids.DeviceId = 1001;
+    ids.ChannelCount = 1;
+    ids.ChannelId[0] = resource.id;
+    if (identity.accept(ids).Result != SUPLA_SUPLAN_RESULT_OK) return;
+    identity.syncDone();
+    associations.load(&storage, &identity);
+    configured = addRelation(1002, &peersB, &peerAForB, &peerB) &&
+        addRelation(1003, &peersC, &peerAForC, &peerC);
   }
 
   static NodeAddress nodeAddress(uint32_t nodeId) {
     return {Supla::SupLan::kNodeIdDevice, nodeId};
   }
 
-  bool addRelation(uint32_t destinationId, const ResourceId &resource,
+  bool addRelation(uint32_t destinationId,
                    Supla::SupLan::PeerTable *destinationPeers,
-                   uint8_t *sourcePeer, uint8_t *destinationPeer,
-                   const uint8_t rootKey[32]) {
+                   uint8_t *sourcePeer, uint8_t *destinationPeer) {
     Supla::SupLan::PeerContext context = {};
     context.authorityType = Supla::SupLan::kAuthorityServer;
     context.source = nodeAddress(1001);
     context.destination = nodeAddress(destinationId);
-    context.rootEpoch = 1;
+    context.rootEpoch = identity.rootEpoch();
     context.peerGeneration = 1;
+    const auto *rootKey = identity.rootKey();
     Supla::SupLan::PeerMaterial material = {};
     if (!Supla::SupLan::derivePeerMaterial(&context, rootKey,
                                            &material)) {
@@ -317,7 +337,8 @@ class AdapterFanoutPair {
 
   void pump(uint8_t count) {
     for (uint8_t i = 0; i < count; ++i) {
-      network.now += 10;
+      time.advance(10);
+      network.now = time.value;
       runtimeA.iterate();
       runtimeB.iterate();
       runtimeC.iterate();
@@ -325,16 +346,16 @@ class AdapterFanoutPair {
   }
 };
 
-TEST(SupLanAdapter, FansOutStateExtendedStateAndActionToMappedPeers) {
+TEST(SupLanAdapter, FansOutStateExtendedStateAndActionToAuthorizedPeers) {
   AdapterFanoutPair pair;
   ASSERT_TRUE(pair.configured);
   ASSERT_TRUE(pair.protocolA.verifyConfig());
 
-  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resourceB));
+  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
   pair.runtimeB.iterate();
   pair.pump(24);
   ASSERT_EQ(pair.runtimeA.poolDiagnostics().interests.used, 1U);
-  ASSERT_TRUE(pair.runtimeC.requestRead(pair.peerC, pair.resourceC));
+  ASSERT_TRUE(pair.runtimeC.requestRead(pair.peerC, pair.resource));
   pair.runtimeC.iterate();
   pair.pump(24);
   ASSERT_EQ(pair.runtimeA.poolDiagnostics().interests.used, 2U);
@@ -374,7 +395,7 @@ TEST(SupLanAdapter, FansOutStateExtendedStateAndActionToMappedPeers) {
 TEST(SupLanAdapter, DisconnectInvalidatesSessionsButPreservesReadInterest) {
   AdapterFanoutPair pair;
   ASSERT_TRUE(pair.configured);
-  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resourceB));
+  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
   pair.runtimeB.iterate();
   pair.pump(24);
   ASSERT_EQ(pair.runtimeA.poolDiagnostics().sessions.used, 1U);
@@ -400,7 +421,7 @@ TEST(SupLanAdapter, DisconnectInvalidatesSessionsButPreservesReadInterest) {
 
   EXPECT_TRUE(pair.protocolA.iterate(pair.network.now));
   const uint32_t statesBefore = pair.appB.stateCalls;
-  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resourceB));
+  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
   pair.runtimeB.iterate();
   pair.pump(100);
   EXPECT_GT(pair.appB.stateCalls, statesBefore);
@@ -408,17 +429,11 @@ TEST(SupLanAdapter, DisconnectInvalidatesSessionsButPreservesReadInterest) {
 }
 
 TEST(SupLanAdapter, DispatchesControlToInitializedSuplaRelay) {
-  testing::NiceMock<ProtocolLayerMock> srpc;
-  testing::NiceMock<ProtocolLayerMock> suplanPeer;
-  Supla::Control::VirtualRelay relay;
-  Supla::SupLan::Poc1::initializeRelay(&relay);
-
-  const uint32_t resourceId = 50001;
-  const Supla::Protocol::SupLanResourceMapping mapping = {
-      resourceId, static_cast<uint8_t>(relay.getChannelNumber()), 0, false};
-  Supla::Protocol::SupLan protocol(nullptr, nullptr, &mapping, 1);
-  const ResourceId resource = {Supla::SupLan::kResourceTypeChannel,
-                               resourceId};
+  AdapterFanoutPair pair;
+  ASSERT_TRUE(pair.configured);
+  auto &relay = pair.relay;
+  auto &protocol = pair.protocolA;
+  const auto &resource = pair.resource;
   uint8_t payload[17] = {};
   payload[0] = 1;
   payload[4] = Supla::SupLan::kChannelNumberUnresolved;
@@ -430,29 +445,24 @@ TEST(SupLanAdapter, DispatchesControlToInitializedSuplaRelay) {
                 sizeof(payload)),
             SUPLA_RESULTCODE_TRUE);
   EXPECT_TRUE(relay.isOn());
-
-  EXPECT_CALL(srpc, sendChannelValueChanged(
-                       0, testing::_, testing::_, testing::_)).Times(1);
-  EXPECT_CALL(suplanPeer, sendChannelValueChanged(
-                              0, testing::_, testing::_, testing::_)).Times(1);
-  relay.getChannel()->sendUpdate();
 }
 
 TEST(SupLanAdapter, TransportLifecycleIsIndependentAndRestartable) {
+  SimpleTime time;
   Supla::SupLan::OpenSslCryptoPort crypto;
   ScopedCryptoTestState rng(3);
   FanoutNetwork network;
   const Endpoint endpoint = {0x0100007F, 2016};
   FanoutDatagramPort datagrams(&network, endpoint);
-  FanoutApplication application;
   Supla::SupLan::PeerTable peers;
-  const Supla::Protocol::SupLanResourceMapping mapping = {50001, 0, 0, false};
   FakeTransportLifecycle transport;
-  Supla::Protocol::SupLan protocol(nullptr, &peers, &mapping, 1);
+  Supla::Protocol::SupLan protocol(nullptr, &peers);
   Supla::SupLan::Runtime runtime(
       &crypto, &datagrams, &protocol, &peers,
       {Supla::SupLan::kNodeIdDevice, 1001},
       Supla::SupLan::kMinimumSuplaProtoVersion);
+  Supla::Device::ServerAssociations associations(&peers, &runtime);
+  protocol.attachServerAssociations(&associations);
   protocol.attachRuntime(&runtime);
   protocol.attachTransportLifecycle(&transport);
 
@@ -495,7 +505,8 @@ TEST(SupLanAdapter, LocalChannelUpdateFansOutToBothProtocolLayers) {
   testing::NiceMock<ProtocolLayerMock> srpc;
   testing::NiceMock<ProtocolLayerMock> suplanPeer;
   Supla::Control::VirtualRelay relay;
-  Supla::SupLan::Poc1::initializeRelay(&relay);
+  relay.setDefaultStateOff();
+  relay.onInit();
   relay.turnOn();
 
   EXPECT_CALL(srpc, sendChannelValueChanged(
@@ -509,13 +520,11 @@ TEST(SupLanAdapter, LocalChannelUpdateFansOutToBothProtocolLayers) {
 
 TEST(SupLanAdapter, NativeActionUsesFunctionGuardAndRealSourceRelay) {
   Supla::Channel::resetToDefaults();
-  SimpleTime time;
-  Supla::Control::VirtualRelay relay;
-  Supla::SupLan::Poc1::initializeRelay(&relay);
-  const Supla::Protocol::SupLanResourceMapping mapping = {
-      50001, static_cast<uint8_t>(relay.getChannelNumber()), 0, false};
-  Supla::Protocol::SupLan protocol(nullptr, nullptr, &mapping, 1);
-  const ResourceId resource = {Supla::SupLan::kResourceTypeChannel, 50001};
+  AdapterFanoutPair pair;
+  ASSERT_TRUE(pair.configured);
+  auto &relay = pair.relay;
+  auto &protocol = pair.protocolA;
+  const auto &resource = pair.resource;
   EXPECT_EQ(protocol.dispatchControlAction(resource, ACTION_TOGGLE,
                                            nullptr, 0), 33);
   EXPECT_FALSE(relay.isOn());
@@ -541,37 +550,36 @@ TEST(SupLanAdapter,
      D2dValidityReadAndMetadataPublicationAgreeWithoutValueChange) {
   AdapterFanoutPair pair;
   ASSERT_TRUE(pair.configured);
-  Supla::SupLan::Poc1::initializeRelay(&pair.relay);
   pair.relay.getChannel()->setValidityTimeSec(999);
-  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resourceB));
+  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
   pair.runtimeB.iterate();  // Deliver the fixture multicast to Source first.
   pair.pump(40);
-  ASSERT_EQ(pair.appB.lastState.size(), 14U);
-  auto ttl = [&pair]() {
-    const auto &b = pair.appB.lastState;
-    return static_cast<uint32_t>(b[2]) | static_cast<uint32_t>(b[3]) << 8 |
-           static_cast<uint32_t>(b[4]) << 16 |
-           static_cast<uint32_t>(b[5]) << 24;
+  auto snapshot = [&pair]() {
+    TDS_SuplaDeviceChannel_E state = {};
+    EXPECT_EQ(pair.appB.lastState.size(), sizeof(state));
+    if (pair.appB.lastState.size() == sizeof(state)) {
+      memcpy(&state, pair.appB.lastState.data(), sizeof(state));
+    }
+    return state;
   };
-  EXPECT_EQ(ttl(), 180U);
+  EXPECT_EQ(snapshot().ValueValidityTimeSec, 180U);
   const auto count = pair.appB.stateCalls;
   pair.relay.getChannel()->setSupLanValidityTimeSec(30);
   pair.pump(10);
   EXPECT_EQ(pair.appB.stateCalls, count + 1);
-  EXPECT_EQ(ttl(), 30U);
+  EXPECT_EQ(snapshot().ValueValidityTimeSec, 30U);
   EXPECT_EQ(pair.relay.getChannel()->getValidityTimeSec(), 999U);
   pair.relay.getChannel()->setSupLanValidityTimeSec(30);
   pair.pump(10);
   EXPECT_EQ(pair.appB.stateCalls, count + 1);
-  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resourceB));
+  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
   pair.pump(40);
-  EXPECT_EQ(ttl(), 30U);
-  int8_t value[8] = {};
-  pair.protocolA.sendChannelValueChanged(pair.relay.getChannelNumber(), value,
-      SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE, 999);
+  EXPECT_EQ(snapshot().ValueValidityTimeSec, 30U);
+  pair.relay.getChannel()->setStateOffline();
+  pair.relay.getChannel()->sendUpdate();
   pair.pump(10);
-  EXPECT_EQ(pair.appB.lastState[1], SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE);
-  EXPECT_EQ(ttl(), 30U);
+  EXPECT_EQ(snapshot().Offline, SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE);
+  EXPECT_EQ(snapshot().ValueValidityTimeSec, 30U);
 }
 
 TEST(SupLanAdapter, D2dOnlyMetadataDoesNotDirtyOrdinaryProtocolValue) {
@@ -599,10 +607,10 @@ TEST(SupLanAdapter, HealthyReadTraceIsOptionalButFailuresRemainVisible) {
   for (const auto event : {E::ReadAccepted, E::ReadQueued, E::ReadTransmit,
                            E::AckWithoutState, E::AckWithState,
                            E::ReadReceive, E::StateTransmit})
-    pair.protocolA.diagnostic(event, 0, pair.resourceB, 1);
+    pair.protocolA.diagnostic(event, 0, pair.resource, 1);
   EXPECT_EQ(supla_test_log_calls(),
             calls + (SUPLAN_READ_TRACE_ENABLED ? 7 : 0));
-  pair.protocolA.diagnostic(E::ReadRetry, 0, pair.resourceB, (2U << 1) | 1U);
+  pair.protocolA.diagnostic(E::ReadRetry, 0, pair.resource, (2U << 1) | 1U);
   EXPECT_NE(std::string(supla_test_get_last_log()).find(
       "READ retry attempt=2 result=SENT"), std::string::npos);
   supla_log_set_level(LOG_INFO);
@@ -610,9 +618,9 @@ TEST(SupLanAdapter, HealthyReadTraceIsOptionalButFailuresRemainVisible) {
                            E::ReadAckTimeout, E::ReadStateTimeout}) {
     pair.network.now += 5000;
     const auto before = supla_test_log_calls();
-    pair.protocolA.diagnostic(event, 0, pair.resourceB, 0);
+    pair.protocolA.diagnostic(event, 0, pair.resource, 0);
     EXPECT_EQ(supla_test_log_calls(), before + 1);
-    pair.protocolA.diagnostic(event, 0, pair.resourceB, 0);
+    pair.protocolA.diagnostic(event, 0, pair.resource, 0);
     EXPECT_EQ(supla_test_log_calls(), before + 1);
   }
   EXPECT_NE(std::string(supla_test_get_last_log()).find(
@@ -627,13 +635,13 @@ TEST(SupLanAdapter, DiagnosticRejectFloodIsRateLimitedAndNeverSends) {
   const auto packets = pair.network.count;
   for (int i = 0; i < 1000; ++i) {
     pair.protocolA.diagnostic(Supla::SupLan::DiagnosticEvent::RejectPacket,
-                             0, pair.resourceB, 0);
+                             0, pair.resource, 0);
   }
   EXPECT_EQ(supla_test_log_calls(), calls + 1);
   EXPECT_EQ(pair.network.count, packets);
   pair.network.now += 5000;
   pair.protocolA.diagnostic(Supla::SupLan::DiagnosticEvent::RejectPacket,
-                           0, pair.resourceB, 0);
+                           0, pair.resource, 0);
   EXPECT_EQ(supla_test_log_calls(), calls + 2);
   EXPECT_EQ(pair.network.count, packets);
   const int oldLevel = supla_log_get_level();
@@ -641,11 +649,11 @@ TEST(SupLanAdapter, DiagnosticRejectFloodIsRateLimitedAndNeverSends) {
   pair.network.now += 5000;
   for (int i = 0; i < 1000; ++i)
     pair.protocolA.diagnostic(Supla::SupLan::DiagnosticEvent::RejectPacket,
-                             0, pair.resourceB, 0);
+                             0, pair.resource, 0);
   EXPECT_EQ(supla_test_log_calls(), calls + 2);
   // Disabled DEBUG must not consume the first WARNING opportunity.
   pair.protocolA.diagnostic(Supla::SupLan::DiagnosticEvent::RecoveryFailed,
-                           0, pair.resourceB, 0);
+                           0, pair.resource, 0);
   EXPECT_EQ(supla_test_log_calls(), calls + 3);
   supla_log_set_level(oldLevel);
 }
@@ -697,7 +705,9 @@ TEST(SupLanAdapter, RecoveryReportIsAggregatedAndCompletesOnce) {
   supla_log_set_level(LOG_INFO);
   ASSERT_TRUE(pair.configured);
   ASSERT_TRUE(pair.protocolA.verifyConfig());
-  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resourceB));
+  // Exercise recovery with retained authorization while SRPC is disconnected.
+  pair.identity.disconnected();
+  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
   pair.runtimeB.iterate();
   pair.pump(24);
   ASSERT_TRUE(pair.runtimeA.hasSession(pair.peerAForB));
@@ -705,7 +715,7 @@ TEST(SupLanAdapter, RecoveryReportIsAggregatedAndCompletesOnce) {
   pair.network.count = 0;
   const uint32_t start = pair.network.now;
   const uint8_t value[8] = {};
-  ASSERT_TRUE(pair.runtimeA.publishState(pair.peerAForB, pair.resourceB,
+  ASSERT_TRUE(pair.runtimeA.publishState(pair.peerAForB, pair.resource,
       Supla::SupLan::kSuplaCallDeviceChannelValueChangedC,
       value, sizeof(value)));
   const auto calls = supla_test_log_calls();

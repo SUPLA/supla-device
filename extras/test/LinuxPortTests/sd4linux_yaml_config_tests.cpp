@@ -1360,24 +1360,17 @@ TEST(Sd4linuxYamlConfigTests, SupLanIsDisabledWhenSectionIsAbsent) {
   config.config = YAML::Load("supla: {}\n");
   ASSERT_TRUE(config.getSupLanConfig(&suplan));
   EXPECT_FALSE(suplan.enabled);
-  EXPECT_EQ(suplan.role, 0);
   EXPECT_EQ(suplan.unicastPort, 2016);
   EXPECT_EQ(suplan.bindAddress, "0.0.0.0");
 }
 
-TEST(Sd4linuxYamlConfigTests, ReadsSupLanRoleAndUnicastPort) {
+TEST(Sd4linuxYamlConfigTests, ReadsSupLanUnicastPort) {
   TestLinuxYamlConfig config;
   Supla::LinuxSupLanConfig suplan;
-
   config.config = YAML::Load(
-      "suplan:\n"
-      "  enabled: true\n"
-      "  mode: poc\n"
-      "  role: B\n"
-      "  unicast_port: 2018\n");
+      "suplan:\n  enabled: true\n  unicast_port: 2018\n");
   ASSERT_TRUE(config.getSupLanConfig(&suplan));
   EXPECT_TRUE(suplan.enabled);
-  EXPECT_EQ(suplan.role, 'B');
   EXPECT_EQ(suplan.unicastPort, 2018);
 }
 
@@ -1385,8 +1378,7 @@ TEST(Sd4linuxYamlConfigTests, SupLanCanSelectAnIPv4Interface) {
   TestLinuxYamlConfig config;
   Supla::LinuxSupLanConfig suplan;
   config.config = YAML::Load(
-      "suplan:\n  enabled: true\n  mode: poc\n  role: B\n"
-      "  bind_address: 192.168.0.177\n");
+      "suplan:\n  enabled: true\n  bind_address: 192.168.0.177\n");
   ASSERT_TRUE(config.getSupLanConfig(&suplan));
   EXPECT_EQ(suplan.bindAddress, "192.168.0.177");
   for (const char* invalid : {"localhost", "::1", "256.0.0.1", "''"}) {
@@ -1396,55 +1388,34 @@ TEST(Sd4linuxYamlConfigTests, SupLanCanSelectAnIPv4Interface) {
   }
 }
 
-TEST(Sd4linuxYamlConfigTests, DisabledSupLanDoesNotRequireFixtureRole) {
+TEST(Sd4linuxYamlConfigTests, DisabledSupLanAcceptsUnicastPort) {
   TestLinuxYamlConfig config;
   Supla::LinuxSupLanConfig suplan;
-
   config.config = YAML::Load(
-      "suplan:\n"
-      "  enabled: false\n"
-      "  unicast_port: 2018\n");
+      "suplan:\n  enabled: false\n  unicast_port: 2018\n");
   ASSERT_TRUE(config.getSupLanConfig(&suplan));
   EXPECT_FALSE(suplan.enabled);
-  EXPECT_EQ(suplan.role, 0);
   EXPECT_EQ(suplan.unicastPort, 2018);
 }
 
-TEST(Sd4linuxYamlConfigTests, SupLanDefaultsToServerProvisioning) {
+TEST(Sd4linuxYamlConfigTests, RejectsObsoleteSupLanModeAndRole) {
   TestLinuxYamlConfig config;
   Supla::LinuxSupLanConfig suplan;
-  config.config = YAML::Load("suplan:\n  enabled: true\n");
-  ASSERT_TRUE(config.getSupLanConfig(&suplan));
-  EXPECT_TRUE(suplan.enabled);
-  EXPECT_TRUE(suplan.serverProvisioning);
-  EXPECT_EQ(suplan.role, 0);
+  for (const char* obsolete : {"mode: server", "mode: poc", "role: A"}) {
+    config.config = YAML::Load(std::string("suplan:\n  enabled: true\n  ") +
+                               obsolete + "\n");
+    EXPECT_FALSE(config.getSupLanConfig(&suplan)) << obsolete;
+  }
 }
 
-TEST(Sd4linuxYamlConfigTests, FixtureRoleRequiresExplicitPocMode) {
+TEST(Sd4linuxYamlConfigTests, RejectsInvalidSupLanUnicastPort) {
   TestLinuxYamlConfig config;
   Supla::LinuxSupLanConfig suplan;
-  config.config = YAML::Load("suplan:\n  enabled: true\n  role: A\n");
-  EXPECT_FALSE(config.getSupLanConfig(&suplan));
-  config.config = YAML::Load(
-      "suplan:\n  enabled: true\n  mode: server\n  role: B\n");
-  EXPECT_FALSE(config.getSupLanConfig(&suplan));
-}
-
-TEST(Sd4linuxYamlConfigTests, RejectsInvalidEnabledSupLanConfiguration) {
-  TestLinuxYamlConfig config;
-  Supla::LinuxSupLanConfig suplan;
-
-  config.config = YAML::Load("suplan:\n  enabled: true\n  mode: poc\n");
-  EXPECT_FALSE(config.getSupLanConfig(&suplan));
-
-  config.config = YAML::Load(
-      "suplan:\n  enabled: true\n  role: C\n");
-  EXPECT_FALSE(config.getSupLanConfig(&suplan));
-
-  config.config = YAML::Load(
-      "suplan:\n  enabled: true\n  mode: poc\n"
-      "  role: A\n  unicast_port: 65536\n");
-  EXPECT_FALSE(config.getSupLanConfig(&suplan));
+  for (const char* invalid : {"0", "65536"}) {
+    config.config = YAML::Load(std::string("suplan:\n  unicast_port: ") +
+                               invalid + "\n");
+    EXPECT_FALSE(config.getSupLanConfig(&suplan)) << invalid;
+  }
 }
 
 TEST(Sd4linuxYamlConfigTests, RejectsQosForMqttSource) {
@@ -2128,16 +2099,14 @@ TEST_F(Sd4linuxYamlCredentialTests,
   EXPECT_EQ(value, 42u);
 }
 
-TEST(Sd4linuxYamlConfigTests, ProductionSupLanNeedsNoPocRoleOrPeerFixture) {
+TEST(Sd4linuxYamlConfigTests, EnablesSupLanWithDefaultTransportSettings) {
   TestLinuxYamlConfig config;
   Supla::LinuxSupLanConfig suplan;
-  config.config = YAML::Load("suplan:\n  enabled: true\n  mode: server\n");
+  config.config = YAML::Load("suplan:\n  enabled: true\n");
   ASSERT_TRUE(config.getSupLanConfig(&suplan));
-  EXPECT_TRUE(suplan.serverProvisioning);
   EXPECT_TRUE(suplan.enabled);
-  EXPECT_EQ(suplan.role, 0);
-  config.config = YAML::Load("suplan:\n  mode: unknown\n");
-  EXPECT_FALSE(config.getSupLanConfig(&suplan));
+  EXPECT_EQ(suplan.unicastPort, 2016);
+  EXPECT_EQ(suplan.bindAddress, "0.0.0.0");
 }
 
 TEST(Sd4linuxYamlConfigTests, RejectsInvalidMultiDocumentConfiguration) {

@@ -1,18 +1,15 @@
 // SPDX-FileCopyrightText: AC SOFTWARE SP. Z O.O.
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include <math.h>
 #include <gtest/gtest.h>
 #include <simple_time.h>
 #include <output_mock.h>
 #include <supla/actions.h>
-#include <supla/channels/channel_state.h>
 #include <supla/control/hvac_base.h>
 #include <supla/control/lighting_pwm_base.h>
 #include <supla/control/roller_shutter.h>
 #include <supla/control/virtual_relay.h>
 #include <supla/control/virtual_valve.h>
 #include <supla/events.h>
-#include <supla/local_action.h>
 
 namespace {
 class RemoteRelay : public Supla::Control::VirtualRelay {
@@ -25,7 +22,7 @@ class RemoteRelay : public Supla::Control::VirtualRelay {
   int legacyCalls = 0;
   uint32_t lastDuration = 0;
 };
-TEST(M5Sdk, LegacyVirtualForwardingAndTimedDurationCodec) {
+TEST(RemoteChannelActions, LegacyVirtualForwardingAndTimedDurationCodec) {
   Supla::Channel::resetToDefaults();
   SimpleTime time;
   RemoteRelay relay;
@@ -44,7 +41,8 @@ TEST(M5Sdk, LegacyVirtualForwardingAndTimedDurationCodec) {
   EXPECT_FALSE(relay.isOn());
   EXPECT_EQ(relay.handleRemoteAction(ACTION_OPEN, nullptr, 0), 33);
 }
-TEST(M5Sdk, RelayModeParamsReservedBytesAndFunctionAwareActions) {
+TEST(RemoteChannelActions,
+     RelayModeParamsReservedBytesAndFunctionAwareActions) {
   Supla::Channel::resetToDefaults();
   SimpleTime time;
   RemoteRelay relay;
@@ -63,7 +61,8 @@ TEST(M5Sdk, RelayModeParamsReservedBytesAndFunctionAwareActions) {
   relay.setDefaultFunction(SUPLA_CHANNELFNC_PUMPSWITCH);
   EXPECT_EQ(relay.handleRemoteAction(ACTION_TURN_ON, nullptr, 0), 33);
 }
-TEST(M5Sdk, ValveActionsAreSeparateFromDirectionalGateAutomation) {
+TEST(RemoteChannelActions,
+     ValveActionsAreSeparateFromDirectionalGateAutomation) {
   Supla::Channel::resetToDefaults();
   SimpleTime time;
   Supla::Control::VirtualValve valve;
@@ -75,7 +74,8 @@ TEST(M5Sdk, ValveActionsAreSeparateFromDirectionalGateAutomation) {
   uint8_t params = 0;
   EXPECT_EQ(valve.handleRemoteAction(ACTION_OPEN, &params, 1), 35);
 }
-TEST(M5Sdk, ShadingUsesSourceSignedTiltDeltaAndRejectsUnknownFlags) {
+TEST(RemoteChannelActions,
+     ShadingUsesSourceSignedTiltDeltaAndRejectsUnknownFlags) {
   Supla::Channel::resetToDefaults();
   SimpleTime time;
   Supla::Control::RollerShutter shutter(1, 2, true, true);
@@ -96,7 +96,8 @@ TEST(M5Sdk, ShadingUsesSourceSignedTiltDeltaAndRejectsUnknownFlags) {
   EXPECT_EQ(shutter.getTargetTilt(), 25);
   EXPECT_EQ(shutter.handleRemoteAction(ACTION_OPEN, nullptr, 0), 33);
 }
-TEST(M5Sdk, ShadingDirectionDeltaAndAbsentFieldsMatchSourceSemantics) {
+TEST(RemoteChannelActions,
+     ShadingDirectionDeltaAndAbsentFieldsMatchSourceSemantics) {
   Supla::Channel::resetToDefaults();
   SimpleTime time;
   Supla::Control::RollerShutter shutter(1, 2, true, true);
@@ -141,7 +142,7 @@ class NativeLight : public Supla::Control::LightingPwmBase {
  public:
   void setRGBCCTValueOnDevice(uint32_t[5], int) override {}
 };
-TEST(M5Sdk, RgbwPackedParametersValidateBeforeMutation) {
+TEST(RemoteChannelActions, RgbwPackedParametersValidateBeforeMutation) {
   Supla::Channel::resetToDefaults();
   SimpleTime time;
   time.advance(500);
@@ -163,7 +164,7 @@ TEST(M5Sdk, RgbwPackedParametersValidateBeforeMutation) {
   EXPECT_EQ(light.handleRemoteAction(ACTION_SET_RGBW_PARAMETERS,
             params, 16), 33);
 }
-TEST(M5Sdk, HvacPackedNativeParametersUseExistingModeHandler) {
+TEST(RemoteChannelActions, HvacPackedNativeParametersUseExistingModeHandler) {
   Supla::Channel::resetToDefaults();
   SimpleTime time;
   OutputSimulator output;
@@ -183,35 +184,5 @@ TEST(M5Sdk, HvacPackedNativeParametersUseExistingModeHandler) {
   EXPECT_EQ(hvac.handleRemoteAction(ACTION_HVAC_SET_PARAMETERS,
             params, 10), 35);
   EXPECT_EQ(hvac.handleRemoteAction(ACTION_OPEN, nullptr, 0), 33);
-}
-class DeletingHandler : public Supla::ActionHandler {
- public:
-  Supla::LocalAction **trigger = nullptr;
-  void handleAction(int, int) override {
-    delete *trigger;
-    *trigger = nullptr;
-  }
-};
-TEST(M5Sdk, LocalActionRetiresExecutingRegistrationUntilDispatchReturns) {
-  auto trigger = new Supla::LocalAction;
-  DeletingHandler handler;
-  handler.trigger = &trigger;
-  trigger->addAction(1, handler, Supla::ON_CHANGE);
-  trigger->addAction(2, handler, Supla::ON_CHANGE);
-  trigger->runAction(Supla::ON_CHANGE);
-  EXPECT_EQ(trigger, nullptr);
-  EXPECT_EQ(Supla::ActionHandlerClient::begin, nullptr);
-}
-TEST(M5Sdk, UnavailableAndUnsupportedNumericStateAreNeverZero) {
-  Supla::ChannelState unavailable;
-  EXPECT_TRUE(std::isnan(unavailable.getValueDouble()));
-  TDS_SuplaDeviceChannel_E snapshot = {};
-  snapshot.Type = SUPLA_CHANNELTYPE_CONTAINER;
-  snapshot.Default = SUPLA_CHANNELFNC_CONTAINER;
-  snapshot.value[0] = 51;
-  Supla::ChannelState container(&snapshot, true);
-  EXPECT_DOUBLE_EQ(container.getValueDouble(), 50);
-  snapshot.Type = SUPLA_CHANNELTYPE_ELECTRICITY_METER;
-  EXPECT_TRUE(std::isnan(container.getValueDouble()));
 }
 }  // namespace

@@ -2,6 +2,7 @@
 // Copyright 2026 AC SOFTWARE SP. Z O.O.
 #include <gtest/gtest.h>
 #include <crypto_test_hooks.h>
+#include <supla-common/proto.h>
 #include <suplan/suplan_crypto.h>
 #include <suplan/suplan_runtime.h>
 #include <suplan/suplan_wire.h>
@@ -90,10 +91,14 @@ class Application : public ApplicationPort {
   bool readResource(const ResourceId &, bool *eventOnly, uint8_t *out,
                     size_t capacity, size_t *length) override {
     *eventOnly = false;
-    if (capacity < 14) return false;
-    std::memset(out, 0, 14);
-    out[0] = kChannelNumberUnresolved;
-    *length = 14;
+    if (capacity < sizeof(TDS_SuplaDeviceChannel_E)) return false;
+    TDS_SuplaDeviceChannel_E snapshot = {};
+    snapshot.Number = Supla::SupLan::kChannelNumberUnresolved;
+    snapshot.Type = SUPLA_CHANNELTYPE_RELAY;
+    snapshot.Default = SUPLA_CHANNELFNC_POWERSWITCH;
+    snapshot.ValueValidityTimeSec = 60;
+    std::memcpy(out, &snapshot, sizeof(snapshot));
+    *length = sizeof(snapshot);
     return true;
   }
   uint8_t dispatchControl(const ResourceId &, uint32_t, const uint8_t *,

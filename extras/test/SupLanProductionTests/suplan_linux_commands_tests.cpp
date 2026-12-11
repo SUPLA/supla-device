@@ -28,7 +28,7 @@ int main() {
   const char *mutations[] = {
       "local-valve-open", "local-channel-function", "sleep-hint", "wake-hint",
       "hvac-upload", "transport", "forget-session", "clear-endpoint",
-      "fault", "mtu", "set-resource-value", "emit-action"};
+      "fault", "mtu"};
   for (const auto *command : mutations) {
     writer.output.clear();
     // Missing arguments exercise command recognition without sending packets
@@ -41,6 +41,14 @@ int main() {
 #endif
       std::fprintf(stderr, "Unexpected command availability: %s\n", command);
       return 2;
+    }
+  }
+  for (const auto *command : {"set-resource-value", "emit-action"}) {
+    writer.output.clear();
+    if (runtime.processDebugCommand(command, &writer) ||
+        !writer.output.empty()) {
+      std::fprintf(stderr, "Obsolete command still recognized: %s\n", command);
+      return 5;
     }
   }
   const char *diagnostics[] = {"suplan-help", "show-status", "show-resources",
@@ -64,6 +72,6 @@ int main() {
       return 4;
     }
   }
-  std::puts("PASS: 12 mutation commands, 10 normal commands, help isolation");
+  std::puts("PASS: SupLAN debug command isolation");
   return 0;
 }

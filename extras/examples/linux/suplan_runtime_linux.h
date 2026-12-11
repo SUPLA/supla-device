@@ -54,15 +54,6 @@ class LinuxSupLanRuntime {
   bool debugControl(uint32_t resourceId, uint32_t value);
 
   LinuxSupLanConfig config_;
-#ifdef SUPLAN_TESTING
-  bool nodeA_ = false;
-#endif  // SUPLAN_TESTING
-#ifdef SUPLAN_TESTING
-  uint8_t primaryPeer_ = 0;
-#endif  // SUPLAN_TESTING
-#ifdef SUPLAN_TESTING
-  uint8_t actionPeer_ = 1;
-#endif  // SUPLAN_TESTING
   SupLan::OpenSslCryptoPort crypto_;
   class DiagnosticUdpPort : public SupLan::LinuxUdpPort {
    public:
@@ -81,9 +72,6 @@ class LinuxSupLanRuntime {
   };
   DiagnosticUdpPort datagrams_;
   SupLan::PeerTable peers_;
-#ifdef SUPLAN_TESTING
-  Protocol::SupLanResourceMapping mapping_ = {};
-#endif  // SUPLAN_TESTING
   std::unique_ptr<TransportLifecycle> transport_;
   std::unique_ptr<Protocol::SupLan> protocol_;
   std::unique_ptr<SupLan::Runtime> runtime_;

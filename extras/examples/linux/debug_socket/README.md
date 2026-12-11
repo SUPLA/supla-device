@@ -2,7 +2,7 @@
 
 This is a local debug/test interface for the sd4linux example. It listens on a
 Unix domain socket, reads one command per line, and executes it inside the
-running process. Existing device commands use JSON. When SupLAN PoC2 is enabled,
+running process. Existing device commands use JSON. When SupLAN is enabled,
 the socket also accepts the plain text SupLAN commands below.
 
 The interface is enabled only in builds compiled with
@@ -40,42 +40,29 @@ Results are returned as JSON lines on the same socket. CALCFG commands are
 injected locally with `SuplaDevice.handleCalcfgFromServer()` and do not send a
 reply to the SUPLA server.
 
-## SupLAN PoC2 Commands
+## SupLAN Commands
 
-With `suplan.enabled: true`, the same socket also accepts:
-
-The static resources below require a test binary built with
-`-DSUPLAN_BUILD_TEST_HARNESS=ON` and YAML `mode: poc`. Normal binaries use
-SERVER associations and exclude `set-resource-value`, `emit-action`, `fault`
-and `mtu`. Sleep/wake simulation, `local-valve-open`,
-`local-channel-function`, `hvac-upload`, `forget-session`, `clear-endpoint` and
-`transport on|off` also require this test build. Read-only `hvac-config`,
-`channel-state` and `remote-state` remain available in ordinary builds.
-Never deploy the legacy fixture build.
+With `suplan.enabled: true`, the socket accepts plain text SupLAN commands.
+`read` and `control` use the canonical Server ChannelId and the current
+peer authorization.
 
 ```sh
 printf 'show-status\n' | nc -U /tmp/sd4linux-debug.sock
 printf 'show-resources\n' | nc -U /tmp/sd4linux-debug.sock
 printf 'show-counters\n' | nc -U /tmp/sd4linux-debug.sock
 printf 'show-pools\n' | nc -U /tmp/sd4linux-debug.sock
-printf 'read 50001\n' | nc -U /tmp/sd4linux-debug.sock
-printf 'control 50001 1\n' | nc -U /tmp/sd4linux-debug.sock
-printf 'set-resource-value 50001 0\n' | nc -U /tmp/sd4linux-debug.sock
-printf 'emit-action 50002 12\n' | nc -U /tmp/sd4linux-debug.sock
-printf 'forget-session 0\n' | nc -U /tmp/sd4linux-debug.sock
-printf 'clear-endpoint 0\n' | nc -U /tmp/sd4linux-debug.sock
-printf 'transport off\n' | nc -U /tmp/sd4linux-debug.sock
-printf 'transport on\n' | nc -U /tmp/sd4linux-debug.sock
+printf 'read 12345\n' | nc -U /tmp/sd4linux-debug.sock
+printf 'control 12345 1\n' | nc -U /tmp/sd4linux-debug.sock
 ```
 
 `show-status` reports Linux network readiness, SRPC registration, SupLAN UDP
-state, active session count, fixture role and port. `set-resource-value`
-changes the role A `VirtualRelay` on channel 0 and calls its normal channel
-update path. `emit-action` accepts an Action Trigger action index from 0 to 31
-and queues it through the local channel. SupLAN commands are available only
-while the SupLAN layer is configured. In test builds, `transport on|off`
-controls only the SupLAN UDP transport and reports its enabled state;
-it does not disconnect the normal SRPC layer or alter the host network.
+state, active session count and port. `hvac-config`, `channel-state` and
+`remote-state` provide additional read-only diagnostics.
+
+The `-DSUPLAN_BUILD_TEST_HARNESS=ON` build also provides `fault`, `mtu`,
+`sleep-hint`, `wake-hint`, `local-valve-open`, `local-channel-function`,
+`hvac-upload`, `forget-session`, `clear-endpoint` and `transport on|off`.
+`transport on|off` controls only the SupLAN UDP transport.
 
 ## Channel Value Commands
 

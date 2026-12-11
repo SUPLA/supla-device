@@ -10,6 +10,7 @@
 
 #if SUPLAN_PROFILE == SUPLAN_PROFILE_LARGE
 
+#include <supla-common/proto.h>
 #include <suplan/suplan_crypto.h>
 #include <suplan/suplan_runtime.h>
 
@@ -130,11 +131,14 @@ class SimApplication : public Supla::SupLan::ApplicationPort {
   bool readResource(const ResourceId &, bool *eventOnly, uint8_t *payload,
                     size_t capacity, size_t *payloadLength) override {
     *eventOnly = false;
-    if (capacity < 14) return false;
-    std::memset(payload, 0, 14);
-    payload[0] = 0xFF;
-    payload[5] = 60;
-    *payloadLength = 14;
+    if (capacity < sizeof(TDS_SuplaDeviceChannel_E)) return false;
+    TDS_SuplaDeviceChannel_E snapshot = {};
+    snapshot.Number = Supla::SupLan::kChannelNumberUnresolved;
+    snapshot.Type = SUPLA_CHANNELTYPE_RELAY;
+    snapshot.Default = SUPLA_CHANNELFNC_POWERSWITCH;
+    snapshot.ValueValidityTimeSec = 60;
+    std::memcpy(payload, &snapshot, sizeof(snapshot));
+    *payloadLength = sizeof(snapshot);
     return true;
   }
   uint8_t dispatchControl(const ResourceId &, uint32_t, const uint8_t *,

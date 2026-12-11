@@ -149,7 +149,7 @@ You can specify your own config file:
 
 ## SupLAN
 
-Enable SupLAN using normal SERVER provisioning:
+Enable SupLAN with:
 
 ```yaml
 supla:
@@ -176,32 +176,18 @@ The existing Unix debug socket supports `show-status`, `show-resources`,
 `read` and `control`. These commands remain
 subject to the existing debug-socket configuration and current authorization.
 
-### Legacy PoC test harness
+### SupLAN test commands
 
-Only test builds configured with `-DSUPLAN_BUILD_TEST_HARNESS=ON` include fault
-injection and static PoC identities/keys. All SDK translation units must use
-the same `SUPLAN_TESTING` definition; the CMake option handles this consistently.
-Never deploy this build. To select its historical fixture explicitly:
+Remove `suplan.mode` and `suplan.role` from older YAML files. A previously used
+PoC fixture requires registration and real grants to communicate with peers.
 
-```yaml
-channels:
-  - type: VirtualRelay
-suplan:
-  enabled: true
-  mode: poc
-  role: A
-  unicast_port: 2016
-```
-
-Node B uses `role: B` and an `ActionTriggerParsed` channel 0. Roles select
-hard-coded test credentials and resource mappings. Ordinary builds reject
-`mode: poc` and `role`. The harness additionally supports `fault`, `mtu`,
-`set-resource-value`, `emit-action`, `sleep-hint`, `wake-hint`,
-`local-valve-open`, `local-channel-function`, `hvac-upload`, `forget-session`,
-`clear-endpoint` and `transport on|off`; `run_suplan_smoke.py` requires this build.
-Ordinary builds do not recognize these mutation/test commands. Read-only
-`hvac-config` remains available. For focused command-isolation tests, configure
-with `-DBUILD_TESTING=ON` and run CTest in that build directory.
+Test builds configured with `-DSUPLAN_BUILD_TEST_HARNESS=ON` enable
+`fault`, `mtu`, `sleep-hint`, `wake-hint`, `local-valve-open`,
+`local-channel-function`, `hvac-upload`, `forget-session`, `clear-endpoint`
+and `transport on|off`. The test build uses the same SupLAN configuration.
+Use `run_suplan_smoke.py` to check UDP startup and restart on a host with
+multicast support. Configure with `-DBUILD_TESTING=ON` to run the focused
+command-isolation test with CTest.
 
 ## GUID, AUTHKEY and persistent state files
 

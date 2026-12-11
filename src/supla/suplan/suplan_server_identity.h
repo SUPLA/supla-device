@@ -22,7 +22,7 @@ struct ServerChannelResolution {
   Channel *channel;
 };
 
-// Production SERVER state, independent of PoC mappings and peer/session state.
+// Accepted SERVER identity and channel IDs, independent of peer sessions.
 // ChannelIds are positional in registration order, never ChannelNumbers.
 class ServerIdentity {
  public:

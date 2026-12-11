@@ -59,11 +59,9 @@ target_include_directories(suplalinuxlib PUBLIC
 )
 
 option(SUPLAN_BUILD_TEST_HARNESS
-  "Enable legacy SupLAN fixtures and fault injection (never for production)" OFF)
+  "Enable SupLAN test commands and fault injection" OFF)
 if(SUPLAN_BUILD_TEST_HARNESS)
   target_compile_definitions(supladevicelib PUBLIC SUPLAN_TESTING)
-  target_include_directories(supla-device-linux PRIVATE
-    "${SUPLA_DEVICE_PATH}/extras/examples/suplan_poc1_common")
 endif()
 
 target_link_libraries(supladevicelib PRIVATE OpenSSL::Crypto)
@@ -95,10 +93,6 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_LIST_DIR}")
   target_compile_definitions(suplan-linux-command-tests PRIVATE
     MQTT_USE_BIO SUPLA_SUPLET_ENABLED=1 SUPLA_INSECURE_DEBUG_INTERFACE=1)
-  if(SUPLAN_BUILD_TEST_HARNESS)
-    target_include_directories(suplan-linux-command-tests PRIVATE
-      "${SUPLA_DEVICE_PATH}/extras/examples/suplan_poc1_common")
-  endif()
   target_link_libraries(suplan-linux-command-tests PRIVATE
     supladevicelib suplalinuxlib)
   supla_apply_warnings(suplan-linux-command-tests)

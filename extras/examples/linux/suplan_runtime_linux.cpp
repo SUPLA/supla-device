@@ -5,22 +5,16 @@
 
 #include <SuplaDevice.h>
 #include <supla/actions.h>
-#include <supla/at_channel.h>
 #include <supla/channels/channel.h>
 #include <supla/channels/channel_state.h>
-#include <supla/control/action_trigger.h>
 #include <supla/control/hvac_base.h>
 #include <supla/control/valve_base.h>
-#include <supla/control/virtual_relay.h>
 #include <supla/element.h>
 #include <supla/log_wrapper.h>
 #include <supla/network/network.h>
 #include <supla/protocol/supla_srpc.h>
 #include <supla/suplan/remote_resource_manager.h>
 #include <suplan/suplan_config.h>
-#ifdef SUPLAN_TESTING
-#include <suplan_poc1_profile.h>
-#endif  // SUPLAN_TESTING
 
 #include <cinttypes>
 #include <cstdio>
@@ -147,82 +141,32 @@ bool parsePeer(std::istringstream* input, uint8_t maxPeers, uint8_t* peer) {
 }  // namespace
 
 LinuxSupLanRuntime::LinuxSupLanRuntime(const LinuxSupLanConfig& config)
-    : config_(config) {
-#ifdef SUPLAN_TESTING
-  nodeA_ = config.role == 'A';
-#endif
-}
+    : config_(config) {}
 
 LinuxSupLanRuntime::~LinuxSupLanRuntime() = default;
 
 bool LinuxSupLanRuntime::initialize(uint8_t srpcVersion) {
   if (!config_.enabled) return false;
-  if (config_.serverProvisioning) {
-    if (srpcVersion < SUPLA_SUPLAN_MIN_PROTO_VERSION ||
-        srpcVersion > SUPLA_PROTO_VERSION) {
-      SUPLA_LOG_ERROR("SupLAN SERVER provisioning requires SUPLA proto %u..%u",
-                      static_cast<unsigned>(SUPLA_SUPLAN_MIN_PROTO_VERSION),
-                      static_cast<unsigned>(SUPLA_PROTO_VERSION));
-      return false;
-    }
-    transport_.reset(new TransportLifecycle(
-        &datagrams_, config_.unicastPort, config_.bindAddress));
-    protocol_.reset(new Protocol::SupLan(
-        &SuplaDevice, &peers_, onApplicationEvent, this));
-    runtime_.reset(new SupLan::Runtime(&crypto_, &datagrams_, protocol_.get(),
-                                       &peers_, {SupLan::kNodeIdDevice, 0},
-                                       srpcVersion));
-    associations_.reset(
-        new Device::ServerAssociations(&peers_, runtime_.get()));
-    protocol_->attachRuntime(runtime_.get());
-    protocol_->attachServerAssociations(associations_.get());
-    protocol_->attachTransportLifecycle(transport_.get());
-    return protocol_->verifyConfig();
-  }
-#ifdef SUPLAN_TESTING
-  if (config_.role != 'A' && config_.role != 'B') {
+  if (srpcVersion < SUPLA_SUPLAN_MIN_PROTO_VERSION ||
+      srpcVersion > SUPLA_PROTO_VERSION) {
+    SUPLA_LOG_ERROR("SupLAN SERVER provisioning requires SUPLA proto %u..%u",
+                    static_cast<unsigned>(SUPLA_SUPLAN_MIN_PROTO_VERSION),
+                    static_cast<unsigned>(SUPLA_PROTO_VERSION));
     return false;
   }
-  if (!SupLan::Poc1::configurePeerTable(
-          &peers_, nodeA_, &primaryPeer_, &actionPeer_)) {
-    SUPLA_LOG_ERROR("SupLAN PoC fixture configuration failed");
-    return false;
-  }
-
-  Element* element = Element::getElementByChannelNumber(0);
-  if (nodeA_ && dynamic_cast<Control::VirtualRelay*>(element) == nullptr) {
-    SUPLA_LOG_ERROR(
-        "SupLAN role A requires a VirtualRelay on local channel 0");
-    return false;
-  }
-  if (!nodeA_ && dynamic_cast<Control::ActionTrigger*>(element) == nullptr) {
-    SUPLA_LOG_ERROR("SupLAN role B requires an Action Trigger on channel 0");
-    return false;
-  }
-
-  mapping_ = nodeA_
-      ? Protocol::SupLanResourceMapping{SupLan::Poc1::kRelayResourceId, 0,
-                                        primaryPeer_, false}
-      : Protocol::SupLanResourceMapping{SupLan::Poc1::kActionResourceId, 0,
-                                        actionPeer_, true};
   transport_.reset(new TransportLifecycle(
       &datagrams_, config_.unicastPort, config_.bindAddress));
   protocol_.reset(new Protocol::SupLan(
-      &SuplaDevice, &peers_, &mapping_, 1, onApplicationEvent, this));
-  runtime_.reset(new SupLan::Runtime(
-      &crypto_, &datagrams_, protocol_.get(), &peers_,
-      SupLan::Poc1::localNodeAddress(nodeA_),
-      SupLan::kMinimumSuplaProtoVersion));
+      &SuplaDevice, &peers_, onApplicationEvent, this));
+  runtime_.reset(new SupLan::Runtime(&crypto_, &datagrams_, protocol_.get(),
+                                   &peers_, {SupLan::kNodeIdDevice, 0},
+                                   srpcVersion));
+  associations_.reset(
+      new Device::ServerAssociations(&peers_, runtime_.get()));
   protocol_->attachRuntime(runtime_.get());
+  protocol_->attachServerAssociations(associations_.get());
   protocol_->attachTransportLifecycle(transport_.get());
-  if (!protocol_->verifyConfig()) {
-    SUPLA_LOG_ERROR("SupLAN ProtocolLayer fixture validation failed");
-    return false;
-  }
-  return true;
-#else
-  return false;
-#endif  // SUPLAN_TESTING
+  return protocol_->verifyConfig();
 }
 
 void LinuxSupLanRuntime::onApplicationEvent(
@@ -293,9 +237,8 @@ bool LinuxSupLanRuntime::processDebugCommand(
         "sleep-hint <seconds>, wake-hint <seconds>, "
         "local-valve-open <channel>, "
         "local-channel-function <channel> <function>, "
-        "hvac-upload <channel> <main ChannelId> <MinOnTimeS>"
-        ", set-resource-value <resource> <0|1>, "
-        "emit-action <resource> <action>, mtu <48..250>, "
+        "hvac-upload <channel> <main ChannelId> <MinOnTimeS>, "
+        "mtu <48..250>, "
         "fault <drop-ack-rx|drop-fragment-tx|corrupt-data-tag> <0..3>"
 #endif
         "\n");
@@ -332,34 +275,16 @@ bool LinuxSupLanRuntime::processDebugCommand(
   } else if (command == "show-status") {
     writeStatus(writer);
   } else if (command == "show-resources") {
-    if (config_.serverProvisioning) {
-      for (auto channel = Channel::Begin(); channel;
-           channel = channel->next()) {
-        char output[128] = {};
-        snprintf(output, sizeof(output), "RESOURCE id=%" PRIu32
-                 " channel=%d type=%" PRIu32 "\n",
-                 channel->getServerChannelId(), channel->getChannelNumber(),
-                 channel->getChannelType());
-        writeText(writer, output);
-      }
-      return true;
+    for (auto channel = Channel::Begin(); channel;
+         channel = channel->next()) {
+      char output[128] = {};
+      snprintf(output, sizeof(output), "RESOURCE id=%" PRIu32
+               " channel=%d type=%" PRIu32 "\n",
+               channel->getServerChannelId(), channel->getChannelNumber(),
+               channel->getChannelType());
+      writeText(writer, output);
     }
 #ifdef SUPLAN_TESTING
-    const char* role = nodeA_ ? "A" : "B";
-    if (nodeA_) {
-      auto* relay = dynamic_cast<Control::VirtualRelay*>(
-          Element::getElementByChannelNumber(0));
-      char output[160] = {};
-      snprintf(output, sizeof(output),
-               "RESOURCES role=%s 50001=relay:%u channel=0\n", role,
-               relay != nullptr && relay->isOn() ? 1U : 0U);
-      writeText(writer, output);
-    } else {
-      char output[160] = {};
-      snprintf(output, sizeof(output),
-               "RESOURCES role=%s 50002=action-trigger channel=0\n", role);
-      writeText(writer, output);
-    }
   } else if (command == "local-valve-open") {
     unsigned number = 0;
     if (!(input >> number) || number > UINT8_MAX) {
@@ -542,49 +467,6 @@ bool LinuxSupLanRuntime::processDebugCommand(
                             : "ERROR control rejected\n");
     }
 #ifdef SUPLAN_TESTING
-  } else if (command == "set-resource-value") {
-    uint32_t resource = 0;
-    uint32_t value = 0;
-    if (!(input >> resource >> value) || !nodeA_ ||
-        resource != SupLan::Poc1::kRelayResourceId || value > 1) {
-      writeText(writer,
-          "ERROR expected local relay resource 50001 and value 0 or 1\n");
-    } else {
-      auto* relay = dynamic_cast<Control::VirtualRelay*>(
-          Element::getElementByChannelNumber(0));
-      if (relay == nullptr) {
-        writeText(writer, "ERROR local relay channel missing\n");
-      } else {
-        if (value != 0) {
-          relay->turnOn();
-        } else {
-          relay->turnOff();
-        }
-        Channel* channel = Channel::GetByChannelNumber(0);
-        if (channel != nullptr) {
-          channel->sendUpdate();
-        }
-        writeText(writer, "OK local SUPLA Channel updated\n");
-      }
-    }
-  } else if (command == "emit-action") {
-    uint32_t resource = 0;
-    uint32_t actionId = 0;
-    if (!(input >> resource >> actionId) || nodeA_ ||
-        resource != SupLan::Poc1::kActionResourceId || actionId >= 32) {
-      writeText(writer,
-          "ERROR expected local action resource 50002 and action id 0..31\n");
-    } else {
-      auto* actionChannel = dynamic_cast<AtChannel*>(
-          Channel::GetByChannelNumber(0));
-      if (actionChannel == nullptr) {
-        writeText(writer, "ERROR local Action Trigger channel missing\n");
-      } else {
-        actionChannel->pushAction(1U << actionId);
-        actionChannel->sendUpdate();
-        writeText(writer, "OK action queued through local Channel\n");
-      }
-    }
   } else if (command == "forget-session" || command == "clear-endpoint") {
     uint8_t peer = 0;
     if (!parsePeer(&input, SUPLAN_MAX_PERSISTENT_PEERS, &peer) ||
@@ -608,19 +490,10 @@ bool LinuxSupLanRuntime::processDebugCommand(
 bool LinuxSupLanRuntime::debugRead(uint32_t resourceId) {
   const SupLan::ResourceId resource = {
       SupLan::kResourceTypeChannel, resourceId};
-  if (config_.serverProvisioning) {
-    for (uint16_t i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
-      if (runtime_->requestRead(i, resource)) return true;
-    }
-    return false;
+  for (uint16_t i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
+    if (runtime_->requestRead(i, resource)) return true;
   }
-#ifdef SUPLAN_TESTING
-  const uint8_t peer = resourceId == SupLan::Poc1::kActionResourceId
-      ? actionPeer_ : primaryPeer_;
-  return runtime_->requestRead(peer, resource);
-#else
   return false;
-#endif  // SUPLAN_TESTING
 }
 
 bool LinuxSupLanRuntime::debugControl(uint32_t resourceId, uint32_t value) {
@@ -634,19 +507,11 @@ bool LinuxSupLanRuntime::debugControl(uint32_t resourceId, uint32_t value) {
   payload[4] = SupLan::kChannelNumberUnresolved;
   putLe32(payload + 5, 0);
   payload[9] = static_cast<uint8_t>(value);
-  if (config_.serverProvisioning) {
-    for (uint16_t i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
-      if (runtime_->sendControl(i, resource, payload, sizeof(payload)))
-        return true;
-    }
-    return false;
+  for (uint16_t i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i) {
+    if (runtime_->sendControl(i, resource, payload, sizeof(payload)))
+      return true;
   }
-#ifdef SUPLAN_TESTING
-  const uint8_t peer = primaryPeer_;
-  return runtime_->sendControl(peer, resource, payload, sizeof(payload));
-#else
   return false;
-#endif  // SUPLAN_TESTING
 }
 
 void LinuxSupLanRuntime::writeStatus(Debug::ResponseWriter* writer) const {
@@ -656,15 +521,11 @@ void LinuxSupLanRuntime::writeStatus(Debug::ResponseWriter* writer) const {
   const bool srpcConnected = SuplaDevice.getSrpcLayer() != nullptr &&
       SuplaDevice.getSrpcLayer()->isConnected();
   const int deviceStatus = SuplaDevice.getCurrentStatus();
-  char role = 'S';
-#ifdef SUPLAN_TESTING
-  if (!config_.serverProvisioning) role = config_.role;
-#endif
   snprintf(output, sizeof(output),
            "STATUS network_ready=%u srpc_connected=%u srpc_registered=%u "
            "device_status=%d "
            "suplan_enabled=%u "
-           "transport=%s transport_enabled=%u sessions=%u role=%c "
+           "transport=%s transport_enabled=%u sessions=%u "
            "port=%u\n",
            Network::IsReady() ? 1U : 0U, srpcConnected ? 1U : 0U,
            srpcReady ? 1U : 0U, deviceStatus,
@@ -672,7 +533,6 @@ void LinuxSupLanRuntime::writeStatus(Debug::ResponseWriter* writer) const {
            isTransportOpen() ? "open" : "closed",
            transport_ != nullptr && transport_->isEnabled() ? 1U : 0U,
            static_cast<unsigned>(runtime_->poolDiagnostics().sessions.used),
-           role,
            config_.unicastPort);
   writeText(writer, output);
 }

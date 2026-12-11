@@ -24,7 +24,6 @@
 #else
 #include "suplan_crypto_openssl.h"
 #endif
-#include "suplan_poc1_profile.h"
 
 namespace {
 
@@ -341,47 +340,36 @@ TEST(SupLanCrypto, ServerDevicePeerDerivationMatchesFixedVector) {
                 "ffef7b0490661b4804bcfe00"));
 }
 
-TEST(SupLanProfile, StaticPeerKeysMatchRootDerivationAndFixedVector) {
-  Supla::SupLan::PeerTable nodeA;
-  Supla::SupLan::PeerTable nodeB;
-  uint8_t primaryA = 0;
-  uint8_t actionA = 0;
-  uint8_t primaryB = 0;
-  uint8_t actionB = 0;
-  ASSERT_TRUE(Supla::SupLan::Poc1::configurePeerTable(
-      &nodeA, true, &primaryA, &actionA));
-  ASSERT_TRUE(Supla::SupLan::Poc1::configurePeerTable(
-      &nodeB, false, &primaryB, &actionB));
-
-  Supla::SupLan::PeerMaterial primaryMaterialA = {};
-  Supla::SupLan::PeerMaterial primaryMaterialB = {};
-  ASSERT_TRUE(nodeA.materialFor(primaryA, &primaryMaterialA));
-  ASSERT_TRUE(nodeB.materialFor(primaryB, &primaryMaterialB));
-  const std::vector<uint8_t> expectedPrimaryKey = fromHex(
+TEST(SupLanAcl, SourceAndDestinationImportMatchingPeerMaterial) {
+  using Supla::SupLan::AclEntry;
+  using Supla::SupLan::kPermissionRead;
+  using Supla::SupLan::kResourceTypeChannel;
+  using Supla::SupLan::PeerTable;
+  const PeerContext context = serverPeer();
+  std::array<uint8_t, 32> root = {};
+  for (uint8_t i = 0; i < root.size(); ++i) root[i] = i;
+  const auto peerKey = fromHex(
       "615620310e8a6abbf50536fdcb665e96341e8881"
       "4a5fcee5474636357ca7e985");
-  const std::vector<uint8_t> expectedPrimaryLocator =
-      fromHex("46521d2f6e26c5015da7c5748b606850");
-  EXPECT_EQ(std::vector<uint8_t>(primaryMaterialA.peerKey,
-                                 primaryMaterialA.peerKey + 32),
-            expectedPrimaryKey);
-  EXPECT_EQ(std::vector<uint8_t>(primaryMaterialB.peerKey,
-                                 primaryMaterialB.peerKey + 32),
-            expectedPrimaryKey);
-  EXPECT_EQ(std::vector<uint8_t>(primaryMaterialA.peerLocator,
-                                 primaryMaterialA.peerLocator + 16),
-            expectedPrimaryLocator);
-  EXPECT_EQ(std::memcmp(primaryMaterialA.peerLocator,
-                        primaryMaterialB.peerLocator, 16), 0);
-
-  Supla::SupLan::PeerMaterial actionMaterialA = {};
-  Supla::SupLan::PeerMaterial actionMaterialB = {};
-  ASSERT_TRUE(nodeA.materialFor(actionA, &actionMaterialA));
-  ASSERT_TRUE(nodeB.materialFor(actionB, &actionMaterialB));
-  EXPECT_EQ(std::memcmp(actionMaterialA.peerKey, actionMaterialB.peerKey, 32),
-            0);
-  EXPECT_EQ(std::memcmp(actionMaterialA.peerLocator,
-                        actionMaterialB.peerLocator, 16), 0);
+  const auto locator = fromHex("46521d2f6e26c5015da7c5748b606850");
+  const AclEntry acl = {{kResourceTypeChannel, 50001}, kPermissionRead};
+  PeerTable source;
+  PeerTable destination;
+  uint8_t sourceSlot = 0;
+  uint8_t destinationSlot = 0;
+  ASSERT_TRUE(source.addPeerFromRoot(&context, root.data(), 1, &acl, 1,
+                                     &sourceSlot));
+  ASSERT_TRUE(destination.addPeer(&context, peerKey.data(), 1, &acl, 1,
+                                   &destinationSlot, true));
+  for (auto *table : {&source, &destination}) {
+    const auto slot = table == &source ? sourceSlot : destinationSlot;
+    PeerMaterial material = {};
+    ASSERT_TRUE(table->materialFor(slot, &material));
+    EXPECT_EQ(std::vector<uint8_t>(material.peerKey, material.peerKey + 32),
+              peerKey);
+    EXPECT_EQ(std::vector<uint8_t>(material.peerLocator,
+                                   material.peerLocator + 16), locator);
+  }
 }
 
 TEST(SupLanCrypto, LocateMacsAndFramesMatchFixedVectors) {

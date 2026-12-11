@@ -29,6 +29,7 @@ class WorkTimer {
 };
 #endif
 
+static const size_t kChannelStateSize = 36;  // Packed TDS_SuplaDeviceChannel_E
 static const uint8_t kResultNotAllowed = 24;
 static const uint8_t kResultChannelNotFound = 25;
 static const uint8_t kResultTrue = 3;
@@ -1863,12 +1864,13 @@ bool Runtime::enqueueApplication(uint8_t peerIndex, const uint8_t *data,
                                  size_t length, bool mayEstablishSession,
                                  bool actionDelivery, uint32_t owner) {
   // Native current-state updates retain only their resource identity. Build
-  // the side-effect-free current snapshot when draining, keeping M1 RAM bounds.
+  // the side-effect-free current snapshot when draining the bounded queue.
   const bool snapshot = data &&
       (length == kApplicationHeaderSize + kResourceHeaderSize ||
-       length == kApplicationHeaderSize + kResourceHeaderSize + 36) &&
+       length == kApplicationHeaderSize + kResourceHeaderSize +
+                     kChannelStateSize) &&
       data[0] == kMessageClassNative && getUint32(data + 1) == 6 &&
-      data[5] == 0 && application_ && application_->fullChannelSnapshots();
+      data[5] == 0 && application_;
   if (snapshot) length = kApplicationHeaderSize + kResourceHeaderSize;
   if (data == nullptr || length == 0 || length > sizeof(deferred_[0].data) ||
       peers_->get(peerIndex) == nullptr) {
@@ -2192,7 +2194,8 @@ void Runtime::drainDeferred() {
       if (!application_ ||
           !application_->readResource(resource, &eventOnly,
               applicationBuffer_ + offset, sizeof(applicationBuffer_) - offset,
-              &snapshotLength) || eventOnly || snapshotLength != 36) {
+              &snapshotLength) || eventOnly ||
+          snapshotLength != kChannelStateSize) {
         queued->used = false;
         cancelPeerRecoveryIfIdle(queued->peerIndex);
         continue;
@@ -3233,20 +3236,7 @@ void Runtime::publishDeviceReads() {
       const ResourceId resource = {kResourceTypeChannel, id};
       if (!peers_->authorize(peerIndex, resource, kPermissionRead)) continue;
       --budget;
-      if (application_->fullChannelSnapshots()) {
-        publishStateParts(peerIndex, resource, 6, nullptr, 0, nullptr, 0, true);
-        if (!session.used || session.sessionId != sessionId) break;
-        continue;
-      }
-      uint8_t snapshot[14];
-      size_t length = 0;
-      bool eventOnly = false;
-      if (application_->readResource(resource, &eventOnly, snapshot,
-                                     sizeof(snapshot), &length) && !eventOnly &&
-          session.used && session.sessionId == sessionId) {
-        publishState(peerIndex, resource, kSuplaCallDeviceChannelValueChangedC,
-                     snapshot, length);
-      }
+      publishStateParts(peerIndex, resource, 6, nullptr, 0, nullptr, 0, true);
       if (!session.used || session.sessionId != sessionId) break;
     }
   }
@@ -3414,7 +3404,8 @@ void Runtime::handleNative(uint8_t peerIndex, SessionEntry *session,
     size_t length = 0;
     if (duplicate || application.flags != 0 ||
         !resourceFromApplication(application, &resource, &payload, &length) ||
-        resource.type != kResourceTypeChannel || length != 36 ||
+        resource.type != kResourceTypeChannel ||
+        length != kChannelStateSize ||
         payload[0] != kChannelNumberUnresolved ||
         !isLocalDestination(peers_->get(peerIndex)) ||
         !peers_->authorize(peerIndex, resource, kPermissionRead)) {
@@ -3603,7 +3594,7 @@ void Runtime::handleNative(uint8_t peerIndex, SessionEntry *session,
     ++diagnostics_.aclReject;
     return;
   }
-  if (!hasState || payloadLength > sizeof(applicationBuffer_) - payloadOffset) {
+  if (!hasState || payloadLength != kChannelStateSize) {
     ++diagnostics_.resourceNotFound;
     return;
   }
@@ -3617,12 +3608,8 @@ void Runtime::handleNative(uint8_t peerIndex, SessionEntry *session,
   }
   session->ackResults[static_cast<uint8_t>(sequence & 63U)] = kResultTrue;
   size_t responseLength = 0;
-  if (buildResourceApplication(
-          application_->fullChannelSnapshots() ? kMessageClassNative
-                                               : kMessageClassSuplaCall,
-          application_->fullChannelSnapshots() ? 6
-              : kSuplaCallDeviceChannelValueChangedC, 0,
-                               resource, applicationBuffer_ + payloadOffset,
+  if (buildResourceApplication(kMessageClassNative, 6, 0, resource,
+                               applicationBuffer_ + payloadOffset,
                                payloadLength, &responseLength)) {
     (void)enqueueApplication(peerIndex, applicationBuffer_, responseLength,
                              true);
@@ -4238,7 +4225,7 @@ void Runtime::resumeRetainedInterests() {
   }
 }
 void Runtime::publishCurrentInterests(uint8_t peerIndex) {
-  if (!application_ || !application_->fullChannelSnapshots()) return;
+  if (!application_) return;
   for (const auto &interest : interests_) {
     if (!interest.used ||
         (peerIndex != 0xff && interest.peerIndex != peerIndex)) continue;
@@ -4255,7 +4242,7 @@ void Runtime::publishCurrentInterests(uint8_t peerIndex) {
     if (!isLocalSource(peers_->get(interest.peerIndex)) ||
         !peers_->authorize(interest.peerIndex, interest.resource(),
                             kPermissionRead)) continue;
-    uint8_t snapshot[36];
+    uint8_t snapshot[kChannelStateSize];
     size_t size = 0;
     bool eventOnly = false;
     if (application_->readResource(interest.resource(), &eventOnly, snapshot,

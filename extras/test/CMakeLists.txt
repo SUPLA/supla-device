@@ -330,7 +330,6 @@ target_include_directories(supladevicetests PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/../esp-idf/supla-spi-driver
   ${CMAKE_CURRENT_SOURCE_DIR}/../porting/esp-idf
   ${CMAKE_CURRENT_SOURCE_DIR}/../porting/linux
-  ${CMAKE_CURRENT_SOURCE_DIR}/../examples/suplan_poc1_common
   ${cjson_SOURCE_DIR}
 )
 
@@ -396,13 +395,6 @@ endif()
 
 add_test(NAME supladevicetests COMMAND supladevicetests)
 add_test(NAME sd4linuxtests COMMAND sd4linuxtests)
-find_package(Python3 COMPONENTS Interpreter QUIET)
-if(Python3_Interpreter_FOUND)
-  add_test(NAME suplan_acceptance_runner_tests
-    COMMAND ${Python3_EXECUTABLE} -B -m unittest discover
-      -s ${CMAKE_CURRENT_SOURCE_DIR}/../examples/suplan_poc1_linux
-      -p test_run_acceptance.py)
-endif()
 add_test(NAME arduinoesp8266_client_factory_tests
   COMMAND arduinoesp8266_client_factory_tests)
 
@@ -436,7 +428,7 @@ target_link_libraries(suplanespudptests PRIVATE gtest_main)
 supla_apply_warnings(suplanespudptests)
 add_test(NAME suplanespudptests COMMAND suplanespudptests)
 
-# Compile a larger local RX/TX profile without changing PoC1/PoC2 defaults.
+# Compile a larger local RX/TX profile without changing shipped profile defaults.
 # A scripted authenticated peer advertises 1024, 2048 or 4096 independently.
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/SupLanSources.cmake)
 add_executable(suplandirectionaltests
@@ -502,10 +494,12 @@ endforeach()
 supla_apply_warnings(suplanlinuxudptests)
 add_test(NAME suplanlinuxudptests COMMAND suplanlinuxudptests)
 
-# A separate core build proves normal headers and object code have no fault,
-# packet-capture or legacy fixture APIs. Do not link the SUPLA_TEST SDK library.
+# Compile the portable core without fault injection or packet capture.
+# Do not link the SUPLA_TEST SDK library.
 add_executable(suplanproductiontests
   SupLanProductionTests/suplan_production_tests.cpp
+  SupLanProductionTests/suplan_vectors_tests.cpp
+  ../porting/linux/suplan_crypto_openssl.cpp
   ../../src/supla/crypto.cpp ../../src/supla/sha256.cpp
   ../../src/supla/tools.cpp ${SUPLAN_CORE_SRCS})
 target_include_directories(suplanproductiontests PRIVATE
@@ -528,31 +522,8 @@ foreach(crypto_test_target supladevicetests sd4linuxtests nvsconfigtests
 endforeach()
 target_include_directories(suplandirectionaltests PRIVATE doubles)
 
-# Focused provisioning/dependency coverage for alternate capacity profiles.
-# Configure a separate build with -DCMAKE_CXX_FLAGS=-DSUPLAN_PROFILE=2 (or 3).
-option(SUPLAN_ASSOCIATION_PROFILE_TESTS "Build focused M2/M3 profile tests" OFF)
-if(SUPLAN_ASSOCIATION_PROFILE_TESTS)
-  add_executable(suplanassociationprofiletests
-    SupLanTests/peer_store_tests.cpp
-    SupLanTests/server_migration_tests.cpp
-    SupLanTests/server_association_tests.cpp
-    SupLanTests/m4b_device_tests.cpp
-    SupLanTests/channel_dependency_tests.cpp ${DOUBLE_SRC}
-    SupLanTests/suplan_runtime_tests.cpp SupLanTests/m5b_sdk_tests.cpp
-    SupLanTests/suplan_read_sim_tests.cpp
-    SupLanTests/remote_channel_manager_tests.cpp
-    SupLanTests/server_stream_tests.cpp
-    ../porting/linux/suplan_crypto_openssl.cpp
-    doubles/crypto_test_hooks.cpp)
-  target_include_directories(suplanassociationprofiletests PRIVATE
-    ../../src doubles ../porting/linux)
-  target_compile_definitions(suplanassociationprofiletests PRIVATE SUPLA_TEST)
-  target_link_libraries(suplanassociationprofiletests PRIVATE
-    supladevicelib nlohmann_json::nlohmann_json gmock gtest_main OpenSSL::Crypto)
-  target_link_options(suplanassociationprofiletests PRIVATE
-    -Wl,--wrap=RAND_bytes -Wl,--wrap=EVP_DigestInit_ex -Wl,--wrap=HMAC)
-  supla_apply_warnings(suplanassociationprofiletests)
-endif()
+# For another capacity profile, build supladevicetests with
+# -DCMAKE_CXX_FLAGS=-DSUPLAN_PROFILE=2 (or 3) and filter the SupLan suites.
 
 # Exercise both real Arduino UDP adapter branches without radio/network access.
 foreach(arduino_platform IN ITEMS ESP8266 ESP32)

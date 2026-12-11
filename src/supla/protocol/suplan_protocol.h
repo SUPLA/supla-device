@@ -26,14 +26,6 @@ class ServerAssociations;
 namespace Supla {
 namespace Protocol {
 
-#ifdef SUPLAN_TESTING
-struct SupLanResourceMapping {
-  uint32_t resourceId;
-  uint8_t channelNumber;
-  uint8_t peerIndex;
-  bool eventOnly;
-};
-#endif  // SUPLAN_TESTING
 enum SupLanApplicationEvent : uint8_t {
   kSupLanRemoteState = 1,
   kSupLanRemoteAction = 2,
@@ -94,14 +86,6 @@ class SupLan : public ProtocolLayer, public Supla::SupLan::ApplicationPort {
   SupLan(SuplaDeviceClass *sdc, Supla::SupLan::PeerTable *peers,
          SupLanApplicationEventHandler eventHandler = nullptr,
          void *eventContext = nullptr);
-#ifdef SUPLAN_TESTING
-  static const uint8_t kMaxResourceMappings = 8;
-
-  SupLan(SuplaDeviceClass *sdc, Supla::SupLan::PeerTable *peers,
-         const SupLanResourceMapping *mappings, uint8_t mappingCount,
-         SupLanApplicationEventHandler eventHandler = nullptr,
-         void *eventContext = nullptr);
-#endif  // SUPLAN_TESTING
   ~SupLan() override;
   Device::RemoteResourceManager *remoteResources() override {
     return resources_;
@@ -135,11 +119,8 @@ class SupLan : public ProtocolLayer, public Supla::SupLan::ApplicationPort {
   void beginWake(uint16_t awakeWindowMs, bool retainedInterests = true);
   bool wakeWindowComplete() const;
   void announceSleep(uint32_t durationSec);
-  bool fullChannelSnapshots() const override {
-    return associations() != nullptr;
-  }
 
-  // Production SERVER mode: caller owns one bounded manager, peers and runtime.
+  // Caller owns one bounded manager, peers and runtime.
   // Resource resolution uses the accepted SERVER identity.
   void attachServerAssociations(Supla::Device::ServerAssociations *state);
   bool setSuplanSourceAssociation(
@@ -214,10 +195,6 @@ class SupLan : public ProtocolLayer, public Supla::SupLan::ApplicationPort {
 
  private:
   Channel *localChannel(uint32_t id, bool *eventOnly = nullptr) const;
-#ifdef SUPLAN_TESTING
-  const SupLanResourceMapping *findResource(uint32_t resourceId) const;
-#endif  // SUPLAN_TESTING
-  bool mapIsValid() const;
   void clearPeerTransportState();
   bool restoreBindings();
   void discoverBindings();
@@ -232,9 +209,6 @@ class SupLan : public ProtocolLayer, public Supla::SupLan::ApplicationPort {
   Supla::SupLan::PeerTable *peers_;
   Supla::SupLan::Runtime *runtime_;
   SupLanTransportLifecycle *transport_;
-#ifdef SUPLAN_TESTING
-  const SupLanResourceMapping *mappings_ = nullptr;
-#endif  // SUPLAN_TESTING
   SupLanApplicationEventHandler eventHandler_;
   void *eventContext_;
   void reportRecovery(uint32_t nowMs);
@@ -246,12 +220,8 @@ class SupLan : public ProtocolLayer, public Supla::SupLan::ApplicationPort {
   bool recoveryReportPending_ = false;
   uint32_t diagnosticLastMs_ = 0;
   uint32_t diagnosticSuppressed_ = 0;
-#ifdef SUPLAN_TESTING
-  uint8_t mappingCount_ = 0;
-#endif  // SUPLAN_TESTING
   bool enabled_;
   bool transportWasOpen_;
-  bool serverAssociationRequired_ = false;
   bool bindingConfigDirty_ = true;
 };
 

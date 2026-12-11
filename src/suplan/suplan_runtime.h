@@ -78,13 +78,13 @@ class ApplicationPort {
   virtual uint8_t receiveBindings(uint8_t, const uint8_t *, size_t) {
     return 24;
   }
-  virtual bool fullChannelSnapshots() const { return false; }
   // Advance an opaque cursor over locally supported Channels.
   virtual uint32_t nextDeviceReadChannel(const PeerContext &, uint16_t &) {
     return 0;
   }
   virtual bool allowPresence(uint8_t, uint32_t) { return false; }
   virtual void peerAwake(uint8_t, uint16_t, bool, const uint8_t *) {}
+  // On success writes one packed TDS_SuplaDeviceChannel_E (CHANNEL_STATE).
   // Returns false and sets eventOnly for resources without readable state.
   virtual bool readResource(const ResourceId &resource, bool *eventOnly,
                             uint8_t *payload, size_t capacity,

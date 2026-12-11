@@ -235,9 +235,8 @@ int main(int argc, char *argv[]) {
 
     const bool sleepyRegistration =
         sleepy || result.count("sleepy-validity-sec");
-    if (sleepyRegistration &&
-        (!suplanConfig.enabled || !suplanConfig.serverProvisioning)) {
-      SUPLA_LOG_ERROR("Sleepy thermometer requires SupLAN SERVER mode");
+    if (sleepyRegistration && !suplanConfig.enabled) {
+      SUPLA_LOG_ERROR("Sleepy thermometer requires SupLAN");
       return 1;
     }
     Supla::Channel *sleepyChannel = nullptr;
@@ -274,16 +273,7 @@ int main(int argc, char *argv[]) {
         SUPLA_LOG_ERROR("SupLAN runtime initialization failed. Exit");
         exit(1);
       }
-      if (suplanConfig.serverProvisioning) {
-        SUPLA_LOG_INFO("SupLAN SERVER provisioning enabled port=%u",
-                       suplanConfig.unicastPort);
-#ifdef SUPLAN_TESTING
-      } else {
-        SUPLA_LOG_INFO("SupLAN PoC fixture enabled role=%c port=%u",
-                       suplanConfig.role,
-                       suplanConfig.unicastPort);
-#endif  // SUPLAN_TESTING
-      }
+      SUPLA_LOG_INFO("SupLAN enabled port=%u", suplanConfig.unicastPort);
     }
 
     SUPLA_LOG_INFO("Startup: suplet setup");

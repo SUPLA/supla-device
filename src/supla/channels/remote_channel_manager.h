@@ -139,6 +139,10 @@ class RemoteChannelManager {
   static constexpr uint32_t kConsumerFilterBytes =
       SUPLAN_MAX_D2D_CONSUMERS * 4 < 64 ? 8
           : (SUPLAN_MAX_D2D_CONSUMERS * 4 + 7) / 8;
+  // Size budgets include class alignment for nonstandard consumer counts.
+  static constexpr size_t kAlignedFilterBytes =
+      (kConsumerFilterBytes + alignof(void *) - 1) / alignof(void *) *
+      alignof(void *);
   explicit RemoteChannelManager(RemoteAccessPort *access)
       : access_(access), admissionExhausted_(false), ensurePending_(false),
         approvalRefreshArmed_(false), ensurePermissions_(0) {}
@@ -232,7 +236,7 @@ class RemoteChannelManager {
 static_assert(sizeof(RemoteChannelResource) <= 52,
               "Common snapshot state exceeded its extraction baseline");
 static_assert(sizeof(RemoteChannelManager) <= (sizeof(void *) == 8 ? 48 : 32) +
-                  RemoteChannelManager::kConsumerFilterBytes + 8 +
+                  RemoteChannelManager::kAlignedFilterBytes + 8 +
                   sizeof(void *) + 3 * sizeof(uint32_t),
               "Common coordinator exceeded its filter and lookup metadata");
 }  // namespace Device

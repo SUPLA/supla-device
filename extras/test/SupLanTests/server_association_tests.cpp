@@ -1529,20 +1529,8 @@ TEST(SupLanProvisionedRead, AutomaticDeviceLoopControlsWhileSrpcIsPending) {
   checkPendingSrpcDeviceLoop(true);
 }
 
-// SRPC business authorization belongs to Core. This double supplies only the
-// existing ENSURE routing response; binding, persistence, crypto, READ and the
-// actual relay are production Device code in separate address spaces.
-class BindingProcessAdapter : public Supla::Protocol::SupLan {
- public:
-  using Supla::Protocol::SupLan::SupLan;
-  bool share(const TDS_SuplaEnsureResourceShare &request) override {
-    requested = request.SourceResource.ResourceId == 501 &&
-                request.DestinationResource.ResourceId == 601 &&
-                request.Permissions == SUPLA_SUPLAN_PERMISSION_READ;
-    return requested;
-  }
-  bool requested = false;
-};
+// Simulate Server provisioning. Runtime, persistence and relay run in
+// separate Device processes, including a Destination restart offline.
 int runBindingEndpoint(int socket, bool source, bool restartDestination) {
   ::testing::NiceMock<DigitalInterfaceMock> io;
   Supla::Channel::resetToDefaults();
@@ -1582,7 +1570,7 @@ int runBindingEndpoint(int socket, bool source, bool restartDestination) {
   PeerTable peers;
   OpenSslCryptoPort crypto;
   ProcessDatagrams datagrams(socket);
-  BindingProcessAdapter adapter(nullptr, &peers);
+  Supla::Protocol::SupLan adapter(nullptr, &peers);
   Runtime runtime(&crypto, &datagrams, &adapter, &peers,
                   {kNodeIdDevice, static_cast<uint32_t>(ids.DeviceId)},
                   SUPLA_SUPLAN_MIN_PROTO_VERSION);
@@ -1623,6 +1611,15 @@ int runBindingEndpoint(int socket, bool source, bool restartDestination) {
     std::memcpy(request.PeerKey, key.PeerKey, 32);
     request.Resources[0] = {1, 501, 1};
     if (associations.accept(request).Result) return 7;
+    TSD_SuplaSetSuplanResourceBindings q = {};
+    q.PeerContext = key.PeerContext;
+    q.AclRevision = q.ChangeRevision = q.BindingCount = 1;
+    q.Bindings[0] = {501, 601};
+    TDS_SuplaSetSuplanResourceBindingsResult result = {};
+    if (!adapter.setSuplanResourceBindings(
+            Supla::Device::ResourceBindingSnapshot(q), &result) ||
+        result.Result)
+      return 11;
   }
   bool restarted = false;
   for (int step = 0; step < 2400; ++step) {
@@ -1631,13 +1628,6 @@ int runBindingEndpoint(int socket, bool source, bool restartDestination) {
     clock.advance(25);
     if (hvac) hvac->iterateAlways();
     adapter.iterate(datagrams.now);
-    if (source && adapter.requested) {
-      TSD_SuplaEnsureResourceShareResult result = {};
-      result.Result = SUPLA_SUPLAN_RESULT_OK;
-      result.DestinationDeviceId = 202;
-      adapter.ensureResourceShareResult(result);
-      adapter.requested = false;
-    }
     if (relay) {
       Supla::Control::RelayHvacAggregator::GetInstance(0)->iterateAlways();
       relay->iterateAlways();
@@ -1685,7 +1675,7 @@ int runBindingEndpoint(int socket, bool source, bool restartDestination) {
       hvac ? hvac->getChannel()->isHvacFlagHeating() : relay->isOn());
   return 11;
 }
-TEST(SupLanProvisionedRead, SourceFirstBindingFeedsRealRelayAndOfflineRestart) {
+TEST(SupLanProvisionedRead, ServerBindingFeedsRealRelayAndOfflineRestart) {
   for (bool restart : {false, true}) {
     int sockets[2];
     ASSERT_EQ(socketpair(AF_UNIX, SOCK_DGRAM, 0, sockets), 0);

@@ -196,15 +196,11 @@ bool SupLanPeerStore::save() {
 }
 bool SupLanPeerStore::hasBindings() const {
   for (size_t p = kHeader; p < size_ - 2; p += 3 + half(data_ + p + 1))
-    if (data_[p] == Bindings) return true;
+    if (data_[p] == Bindings && data_[p + 4 + 36]) return true;
   return false;
 }
 bool SupLanPeerStore::hasServerState() const {
-  for (size_t p = kHeader; p < size_ - 2; p += 3 + half(data_ + p + 1)) {
-    if (data_[p] != Bindings || data_[p + 5] == SupLan::kAuthorityServer)
-      return true;
-  }
-  return false;
+  return size_ > kHeader + 2;
 }
 bool SupLanPeerStore::valid(const uint8_t *bytes, size_t length) {
   using namespace SupLan;  // NOLINT(build/namespaces)
@@ -227,7 +223,7 @@ bool SupLanPeerStore::valid(const uint8_t *bytes, size_t length) {
     const size_t body = size - 1;
     PeerContext context;
     const auto encoded = record + (type == Bindings ? 1 : 2);
-    if (body < (type == Bindings ? 29U : 36U) ||
+    if (body < (type == Bindings ? 37U : 36U) ||
         !decodePeerContext(encoded, &context))
       return false;
     for (size_t q = kHeader; q < p; q += 3 + half(bytes + q + 1)) {
@@ -244,10 +240,10 @@ bool SupLanPeerStore::valid(const uint8_t *bytes, size_t length) {
       }
     }
     if (type == Bindings) {
-      if (!validBindingRecord(record, body) || !record[28] ||
-          record[28] > SUPLAN_MAX_BINDINGS_PER_PEER)
+      if (!validBindingRecord(record, body) ||
+          record[36] > SUPLAN_MAX_BINDINGS_PER_PEER)
         return false;
-      bindings += record[28];
+      bindings += record[36];
       ++sets;
     } else {
       const auto count = record[33];
@@ -333,9 +329,9 @@ bool SupLanPeerStore::prune(const SupLan::PeerContext &context,
       continue;
     }
     unsigned output = 0;
-    const auto before = body[28];
+    const auto before = body[36];
     for (unsigned i = 0; i < before; ++i) {
-      const auto edge = body + 29 + 12 * i;
+      const auto edge = body + 37 + 8 * i;
       bool allowed = false;
       if (!memcmp(encoded, body + 1, 27)) {
         for (unsigned j = 0; j < count; ++j) {
@@ -344,19 +340,19 @@ bool SupLanPeerStore::prune(const SupLan::PeerContext &context,
               allowed ||
               ((entry.permissions & (kPermissionRead | kPermissionControl)) &&
                ((entry.resource.type == kResourceTypeChannel &&
-                 entry.resource.id == getUint32(edge + 2)) ||
+                 entry.resource.id == getUint32(edge)) ||
                 (entry.resource.type == kResourceTypeDevice &&
                  entry.resource.id == context.source.nodeId)));
         }
       }
-      if (allowed) memmove(body + 29 + 12 * output++, edge, 12);
+      if (allowed) memmove(body + 37 + 8 * output++, edge, 8);
     }
-    if (!output) {
+    if (!count || memcmp(encoded, body + 1, 27)) {
       remove(p);
       continue;
     }
-    const auto removed = 12 * (before - output);
-    body[28] = output;
+    const auto removed = 8 * (before - output);
+    body[36] = output;
     const size_t end = p + 3 + half(data_ + p + 1);
     memmove(data_ + end - removed, data_ + end, size_ - end);
     size_ -= removed;
@@ -372,21 +368,18 @@ bool SupLanPeerStore::migrate(const ServerMigration &migration) {
   for (size_t p = kHeader; p < size_ - 2;) {
     const auto type = data_[p];
     auto record = data_ + p + 4;
-    PeerContext context;
-    decodePeerContext(record + (type == Bindings ? 1 : 2), &context);
-    if (migration.record[2] && context.authorityType == kAuthorityServer) {
+    if (migration.record[2]) {
       remove(p);
       changed = true;
       continue;
     }
-    if (type == Destination ||
-        (context.authorityType == kAuthorityLocal && migration.record[2])) {
+    if (type == Destination) {
       p += 3 + half(data_ + p + 1);
       continue;
     }
-    const unsigned prefix = type == Bindings ? 29 : 34;
-    const unsigned stride = type == Bindings ? 12 : 6;
-    const unsigned countOffset = type == Bindings ? 28 : 33;
+    const unsigned prefix = type == Bindings ? 37 : 34;
+    const unsigned stride = type == Bindings ? 8 : 6;
+    const unsigned countOffset = type == Bindings ? 36 : 33;
     const unsigned count = record[countOffset];
     unsigned output = 0;
     for (unsigned i = 0; i < count; ++i) {
@@ -395,7 +388,7 @@ bool SupLanPeerStore::migrate(const ServerMigration &migration) {
           type == Bindings
               ? migration
                         .translate(
-                            ChannelReference::server(getUint32(entry + 7)))
+                            ChannelReference::server(getUint32(entry + 4)))
                         .kind == ChannelReferenceKind::NONE
               : entry[0] == kResourceTypeChannel &&
                     migration
@@ -403,11 +396,6 @@ bool SupLanPeerStore::migrate(const ServerMigration &migration) {
                                 ChannelReference::server(getUint32(entry + 1)))
                             .kind == ChannelReferenceKind::NONE;
       if (!removed) memmove(record + prefix + stride * output++, entry, stride);
-    }
-    if (!output && type == Bindings) {
-      remove(p);
-      changed = true;
-      continue;
     }
     record[countOffset] = output;
     const unsigned removed = stride * (count - output);

@@ -3,9 +3,9 @@
 #ifndef SRC_SUPLA_SUPLAN_REMOTE_RESOURCE_MANAGER_H_
 #define SRC_SUPLA_SUPLAN_REMOTE_RESOURCE_MANAGER_H_
 #ifndef ARDUINO_ARCH_AVR
-#include <memory>
 #include <supla/channels/remote_channel_manager.h>
 #include <suplan/suplan_runtime.h>
+#include <memory>
 namespace Supla {
 namespace Device {
 class ServerAssociations;
@@ -173,7 +173,7 @@ class RemoteResourceManager : public RemoteChannelManager,
 // Fixed part includes the 4-byte authorization revision of the last sweep.
 static_assert(sizeof(RemoteResourceManager) <=
                   (sizeof(void *) == 8 ? 108 : 72) +
-                  RemoteChannelManager::kConsumerFilterBytes + 8 +
+                  RemoteChannelManager::kAlignedFilterBytes + 8 +
                   sizeof(void *) + 3 * sizeof(uint32_t) +
                   sizeof(RemoteChannelResource) + sizeof(void *) +
                   alignof(RemoteResourceManager) - 1,

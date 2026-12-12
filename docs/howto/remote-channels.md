@@ -17,28 +17,19 @@ stored topology proves `None`; a nonempty topology remains `Unknown` rather than
 guessing from a reused local channel number. Explicit revoke, empty binding sets
 and identity migration remove the corresponding stored assignments. Missing
 SERVER identity also means `Unknown` for a matching stored SERVER binding.
-Loading binding records starts from an empty runtime set and never writes
-storage. Invalid, unreadable or over-capacity records are skipped without retry;
-other records still load. Reloading also discards LOCAL sample history, which
-returns after a new snapshot.
-Explicit migration can remove malformed records, but unreadable records or
-records exceeding the compiled per-peer limit keep the migration pending.
-Changing an output's function leaves its binding stored and inactive; restoring
-PumpSwitch/HOCS can reactivate it under current authority and the existing
-value-validity rules. Peer/session loss does not delete bindings.
 
-For HVAC output bindings, `SUPLAN_MAX_RESOURCE_BINDINGS` limits received edges
-from remote HVAC Channels to local outputs. `SUPLAN_MAX_BINDING_INTENTS` limits
-outgoing pairs from local HVAC Channels to remote outputs. These are separate
-pools; neither limit changes the number of remote value resources or consumers.
+Cloud projects each configured HVAC and relay pair alongside the READ ACL.
+After the Destination acknowledges its association, Server sends a complete
+ordered snapshot. Retargeting a relay on the same device changes the snapshot
+even if the READ ACL stays identical. Configuring a new pair requires Server.
+The Destination restores the last accepted snapshot offline and uses ordinary
+SupLAN READ for live HVAC values. A LOCAL gateway terminates this logic at its
+own relay representation.
 
-By default, the intent limit equals `SUPLAN_MAX_RESOURCE_BINDINGS`, preserving
-the existing profile capacities. A gateway can explicitly build with, for example,
-`SUPLAN_MAX_RESOURCE_BINDINGS=400` and `SUPLAN_MAX_BINDING_INTENTS=32`.
-Both limits must be positive. Define overrides consistently for all SDK sources.
-`SUPLAN_MAX_BINDINGS_PER_PEER` remains a separate wire/transport bound; changing
-the intent limit does not change it. On the ESP32 ABI, 400/32 instead of 400/400
-reduces the manager's retained size by 7360 bytes, without heap allocation.
+`SUPLAN_MAX_RESOURCE_BINDINGS` limits incoming pairs across all peers.
+`SUPLAN_MAX_BINDINGS_PER_PEER` limits one snapshot. The defaults are 8 pairs
+on Constrained and 32 on Standard and Large. The protocol allows up to 70.
+An oversized snapshot is rejected in full.
 
 ## Choose the delivery mode
 
@@ -223,15 +214,13 @@ root and migration-fence records retain their staging rollback protection.
 ### Binding storage allocation
 
 Ordinary RemoteChannel READ/CONTROL does not allocate the HVAC binding manager
-at startup. Its complete, fixed-capacity storage is allocated on first binding
-use, explicit `resourceBindings()` access, or discovery of retained binding
+at startup. The manager is allocated on first binding use, explicit
+`resourceBindings()` access, or discovery of retained binding
 records in `sl-peers`. Existing records are considered without an Internet connection and
 before an association replacement can acknowledge removal of related topology.
-A Source also uses the manager to send authoritative empty binding sets, so a
-Source association can activate it even when the current desired set is empty.
-The manager remains allocated until its protocol owner is destroyed; all binding
-and consumer capacities are unchanged. If allocation fails, binding operations
-fail without acknowledging installation or revocation, and can be retried.
+A Source grant alone requires no binding manager or dedicated session.
+The Destination allocates contributor storage on the first nonempty snapshot
+and releases it when the last binding is withdrawn.
 
 ### Peer and binding persistence
 
@@ -245,9 +234,12 @@ Unreleased `sl-peer-*` and `slb_*` records are discarded before SERVER identity
 is read; they are never converted. A failed cleanup or store read leaves peer
 state unloaded and retries at most once per second. Invalid blob structure,
 version, checksum or capacity is removed through Config and starts empty;
-read/allocation errors leave the stored blob untouched. Full SERVER scope
-migration preserves LOCAL binding records. Bindings still require live authority
-to act, and their configured status is independent of transport availability.
+read/allocation errors leave the stored blob untouched. The previous unreleased
+v1 binding format invalidates the entire blob. Devices with these records need
+Server to provision their associations again. Full SERVER scope migration
+removes the stored bindings and their revisions. Bindings still require live
+authority to act, and their configured status is independent of transport
+availability.
 
 The whole-store update uses one temporary buffer for the existing blob plus
 the incoming record, capped by the profile maximum. It does not reserve the

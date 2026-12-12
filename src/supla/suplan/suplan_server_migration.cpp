@@ -21,19 +21,16 @@ namespace Supla {
 namespace Device {
 bool validBindingRecord(const uint8_t *bytes, size_t size) {
   SupLan::PeerContext context;
-  if (!bytes || size < 29 || bytes[0] != 1 ||
-      size != 29U + 12U * bytes[28] ||
-      !SupLan::decodePeerContext(bytes + 1, &context)) return false;
-  for (uint16_t i = 0; i < bytes[28]; ++i) {
-    const auto entry = bytes + 29 + 12 * i;
-    const auto source = SupLan::getUint32(entry + 2);
-    const auto target = SupLan::getUint32(entry + 7);
-    if (entry[0] != 1 || entry[1] != SupLan::kResourceTypeChannel ||
-        !source || source > INT32_MAX ||
-        entry[6] != SupLan::kResourceTypeChannel ||
-        !target || target > INT32_MAX || entry[11] != 0) return false;
-    for (uint16_t j = 0; j < i; ++j)
-      if (!memcmp(entry, bytes + 29 + 12 * j, 12)) return false;
+  if (!bytes || size < 37 || bytes[0] != 2 ||
+      size != 37U + 8U * bytes[36] || !SupLan::getUint64(bytes + 28) ||
+      !SupLan::decodePeerContext(bytes + 1, &context) ||
+      context.authorityType != SupLan::kAuthorityServer) return false;
+  for (uint16_t i = 0; i < bytes[36]; ++i) {
+    const auto entry = bytes + 37 + 8 * i;
+    const auto source = SupLan::getUint32(entry);
+    const auto target = SupLan::getUint32(entry + 4);
+    if (!source || source > INT32_MAX || !target || target > INT32_MAX ||
+        (i && memcmp(entry - 8, entry, 8) >= 0)) return false;
   }
   return true;
 }

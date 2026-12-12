@@ -135,12 +135,8 @@ class SuplaSrpc : public ProtocolLayer {
   size_t serverStreamAllocatedBytes() const;
 #endif
   bool ownsSrpc(void *handle) const { return srpc && srpc == handle; }
-  void cancelEnsureResourceShare() {
-    if (shareResponsePending) discardShareResponse = true;
-  }
-  bool ensureResourceShare(
-      const TDS_SuplaEnsureResourceShare &request) override;
-  bool acceptShareResult();
+  void onSetSuplanResourceBindings(
+      const unsigned char *payload);
   void cancelEnsureResourceAccess() {
     if (ensureResponsePending) discardEnsureResponse = true;
   }
@@ -241,9 +237,7 @@ class SuplaSrpc : public ProtocolLayer {
 
  private:
   bool versionErrorDisconnectPending : 1;
-  bool shareResponsePending : 1;
   bool ensureResponsePending : 1;
-  bool discardShareResponse : 1;
   bool discardEnsureResponse : 1;
   bool connectionPending : 1;  // Teardown once, not on every handshake step.
 
@@ -253,7 +247,6 @@ class SuplaSrpc : public ProtocolLayer {
   uint8_t reconnectAttemptCounter = 0;
 
   // Reuse the former request-ID slots; ENSURE is excluded on AVR.
-  unsigned int shareRequestStartedMs = 0;
   unsigned int ensureRequestStartedMs = 0;
   uint32_t lastPingTimeMs = 0;
   uint32_t waitForIterate = 0;

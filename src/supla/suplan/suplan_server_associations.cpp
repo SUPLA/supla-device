@@ -4,7 +4,6 @@
 #ifndef ARDUINO_ARCH_AVR
 #include <stdio.h>
 #include <inttypes.h>
-#include <memory>
 #include <supla/log_wrapper.h>
 #include <string.h>
 #include <supla/crypto.h>
@@ -17,6 +16,7 @@
 #include <supla/suplan/suplan_peer_store.h>
 #include <suplan/suplan_crypto.h>
 #include <suplan/suplan_wire.h>
+#include <memory>
 
 namespace {
 using Supla::SupLan::PeerContext;

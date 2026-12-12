@@ -154,8 +154,6 @@ void Runtime::clearSessionEntry(SessionEntry *session) {
   session->receiveReplay.reset();
   session->lastActivityMs = 0;
   session->deviceReadPublishing = false;
-  session->lastBindingSequence = 0;
-  session->bindingSeen = false;
   memset(session->ackResults, 0, sizeof(session->ackResults));
 }
 
@@ -768,8 +766,7 @@ void Runtime::finishRecovery(uint8_t peerIndex) {
     if (session.used && session.peerIndex == peerIndex)
       finishDeviceRead(session);
   }
-  bool refresh = !hasSession(peerIndex) && application_ &&
-      application_->bindingSessionNeeded(peerIndex);
+  bool refresh = false;
   for (uint16_t i = 0; i < SUPLAN_MAX_READ_DEPENDENCIES; ++i) {
     ReadDependency &entry = dependencies_[i];
     if (entry.used && entry.peerIndex == peerIndex) {
@@ -798,7 +795,9 @@ void Runtime::finishRecovery(uint8_t peerIndex) {
     record->endpointState = kPeerEndpointNone;
   }
   peer.scheduled = refresh;
-  if (refresh) {
+  // Rate-limit fresh publications after a failed Source attempt. A grant
+  // alone must never keep background handshakes or a session alive.
+  if (refresh || (failed && isLocalSource(record))) {
     if (!failed && !peer.sleeping) {
       // End the bounded cycle and discard its old frames as usual, but leave
       // local backlog eligible on the next recovery pass without a penalty.
@@ -818,8 +817,9 @@ void Runtime::finishRecovery(uint8_t peerIndex) {
     (void)Supla::Crypto::fillRandom(jitter, sizeof(jitter));
     peer.nextRefreshMs = datagrams_->nowMs() + base +
         getUint32(jitter) % (base / 5 + 1);
-    emit(DiagnosticEvent::RecoveryFailed, peerIndex, ResourceId(),
-         peer.nextRefreshMs - datagrams_->nowMs());
+    if (refresh)
+      emit(DiagnosticEvent::RecoveryFailed, peerIndex, ResourceId(),
+           peer.nextRefreshMs - datagrams_->nowMs());
     // A cycle that never got a LOCATE slot did not probe the peer.
     if (peer.backgroundStage < 3 &&
         !(peer.locateStarved && !peer.locateAttempts)) {
@@ -1205,9 +1205,6 @@ void Runtime::cancelPeerRecoveryIfIdle(uint8_t onlyPeer) {
   for (uint16_t peerIndex = first; peerIndex < end; ++peerIndex) {
     auto &peer = recovery_[peerIndex];
     if (busy[peerIndex]) continue;
-    // Source grants require a session, not a response after each publication.
-    if ((peer.active || peer.scheduled) && !hasSession(peerIndex) &&
-        application_ && application_->bindingSessionNeeded(peerIndex)) continue;
     for (auto &locate : locates_) {
       if (locate.used && locate.peerIndex == peerIndex) {
         emit(DiagnosticEvent::LocateTimeout, peerIndex);
@@ -1659,7 +1656,7 @@ bool Runtime::forgetSession(uint8_t peerIndex) {
     }
   }
   // Discarded retries must not keep an otherwise idle peer reconnecting.
-  // Existing READ/deferred/binding demand keeps recovery through this helper.
+  // Existing READ/deferred demand keeps recovery through this helper.
   if (removed) cancelPeerRecoveryIfIdle(peerIndex);
   return removed;
 }
@@ -1679,9 +1676,6 @@ void Runtime::clearEndpoint(uint8_t peerIndex) {
 }
 
 void Runtime::clearPeer(uint8_t peerIndex) {
-  auto bindingRetry = application_ ? application_->bindingRetry() : nullptr;
-  if (bindingRetry && bindingRetry->peerIndex == peerIndex)
-    bindingRetry->length = 0;
   if (peerIndex >= SUPLAN_MAX_PERSISTENT_PEERS) {
     return;
   }
@@ -1747,11 +1741,7 @@ bool Runtime::readAdmitted(uint8_t peerIndex, const ResourceId &resource) {
 }
 
 void Runtime::authorizationChanged(uint8_t peerIndex) {
-  // A complete binding frame may contain several independently revoked
-  // resources. Reconcile current desired topology before transmitting again.
-  auto bindingRetry = application_ ? application_->bindingRetry() : nullptr;
-  if (bindingRetry && bindingRetry->peerIndex == peerIndex)
-    bindingRetry->length = 0;
+  (void)peerIndex;
   // Explicit notifications also support adapters without a table mutation.
   (void)peers_->takeRuntimeSweep();
   revalidateAuthorization();
@@ -1884,7 +1874,7 @@ bool Runtime::enqueueApplication(uint8_t peerIndex, const uint8_t *data,
   // Fresh best-effort values do not bypass a failed cycle's backoff. They are
   // not retained for replay; a later READ or publication supplies fresh state.
   if (state && !session && !recovery.active &&
-      (recovery.sleeping || (recovery.scheduled &&
+      (recovery.sleeping || (recovery.backgroundStage &&
        static_cast<int32_t>(datagrams_->nowMs() - recovery.nextRefreshMs) < 0)))
     return false;
   if (length >= kApplicationHeaderSize + kResourceHeaderSize &&
@@ -2237,85 +2227,6 @@ void Runtime::drainDeferred() {
   }
 }
 
-bool Runtime::sendBindings(uint8_t peerIndex, const uint8_t *body,
-                            size_t length) {
-  auto bindingRetry = application_ ? application_->bindingRetry() : nullptr;
-  if (!bindingRetry || bindingRetry->length || !body || !length ||
-      length > sizeof(applicationBuffer_) ||
-      kApplicationHeaderSize > sizeof(applicationBuffer_) - length ||
-      length > sizeof(bindingRetry->frame) - kProtectedHeaderSize -
-                   kAeadTagSize - kApplicationHeaderSize ||
-      !isLocalSource(peers_->get(peerIndex)) ||
-      !peers_->hasActiveGrants(peerIndex)) return false;
-  if (length != 1U + 12U * body[0]) return false;
-  for (int i = 0; i < body[0]; ++i) {
-    const auto entry = body + 1 + 12 * i;
-    if (entry[0] != 1 || entry[11] != 0 ||
-        entry[1] != kResourceTypeChannel ||
-        entry[6] != kResourceTypeChannel || !getUint32(entry + 7) ||
-        !peers_->authorize(peerIndex, {entry[1], getUint32(entry + 2)},
-                           kPermissionRead)) return false;
-  }
-  for (auto &session : sessions_) {
-    if (session.used && session.peerIndex == peerIndex) {
-      applicationBuffer_[0] = kMessageClassNative;
-      putUint32(applicationBuffer_ + 1, 8);
-      applicationBuffer_[5] = kAckRequired;
-      memcpy(applicationBuffer_ + 6, body, length);
-      const bool sent = sendProtected(
-          peerIndex, &session.transmit, session.sessionId,
-          &session.nextTransmitSequence, &session.lastActivityMs,
-          applicationBuffer_, length + 6, true, ResourceId{});
-      if (sent) {
-        recovery_[peerIndex].active = false;
-        recovery_[peerIndex].scheduled = false;
-      }
-      return sent;
-    }
-  }
-  auto &recovery = recovery_[peerIndex];
-  const auto now = datagrams_->nowMs();
-  if (!recovery.active && !recovery.sleeping &&
-      (!recovery.scheduled ||
-       static_cast<int32_t>(now - recovery.nextRefreshMs) >= 0))
-    beginRecovery(peerIndex);
-  startHandshake(peerIndex);
-  return false;
-}
-
-void Runtime::iterateBindingRetry(uint32_t now) {
-  auto bindingRetry = application_ ? application_->bindingRetry() : nullptr;
-  if (!bindingRetry || !bindingRetry->length) return;
-  auto &retry = *bindingRetry;
-  bool sessionValid = false;
-  for (const auto &session : sessions_)
-    sessionValid = sessionValid || (session.used &&
-        session.peerIndex == retry.peerIndex &&
-        session.sessionId == retry.sessionId);
-  if (!sessionValid || !peers_->hasActiveGrants(retry.peerIndex)) {
-    retry.length = 0;
-    return;
-  }
-  if (now - retry.lastTransmitMs < kAckRetryMs) return;
-  if (retry.attempts >= kAckMaxAttempts) {
-    retry.length = 0;
-    return;
-  }
-  const auto peer = peers_->get(retry.peerIndex);
-  if (!peer || peer->endpointState != kPeerEndpointAuthenticated) {
-    retry.length = 0;
-    return;
-  }
-  fragmentEndpoint_ = peer->endpoint;
-#ifdef SUPLAN_TESTING
-  fragmentOrdinal_ = 0;
-#endif  // SUPLAN_TESTING
-  fragmentSender_.send(retry.frame, retry.length,
-      datagrams_->maxDatagramPayload(), nextFrameId_++, fragmentDatagram, this);
-  retry.lastTransmitMs = now;
-  ++retry.attempts;
-}
-
 bool Runtime::sendProtected(uint8_t peerIndex,
                             const DirectionalKeys *transmitKeys,
                             uint64_t sessionId,
@@ -2344,7 +2255,6 @@ bool Runtime::sendProtectedToEndpoint(
     const uint8_t *applicationData, size_t applicationLength,
     bool ackRequired, const ResourceId &resource, bool actionDelivery,
     uint32_t actionExpiresAtMs) {
-  auto bindingRetry = application_ ? application_->bindingRetry() : nullptr;
   if (transmitKeys == nullptr || nextTransmitSequence == nullptr ||
       *nextTransmitSequence == UINT32_MAX ||
       applicationLength > SUPLAN_MAX_APPLICATION_BYTES) {
@@ -2385,13 +2295,8 @@ bool Runtime::sendProtectedToEndpoint(
        static_cast<int32_t>(datagrams_->nowMs() - actionExpiresAtMs) >= 0)) {
     return false;
   }
-  const bool binding = applicationLength >= 7 && ackRequired &&
-      applicationData[0] == kMessageClassNative &&
-      getUint32(applicationData + 1) == 8;
-  if (binding && (!bindingRetry || bindingRetry->length ||
-      applicationLength + 32 > sizeof(bindingRetry->frame))) return false;
   int retryIndex = -1;
-  if (ackRequired && !binding) {
+  if (ackRequired) {
     retryIndex = findFreeRetry();
     if (retryIndex < 0) {
       capacityLimited(CapacityPool::Retries, CapacityOperation::Send,
@@ -2412,7 +2317,7 @@ bool Runtime::sendProtectedToEndpoint(
   if (peers_->get(peerIndex) == nullptr) {
     return false;
   }
-  if (ackRequired && !binding && frameLength > sizeof(retries_[0].frame)) {
+  if (ackRequired && frameLength > sizeof(retries_[0].frame)) {
     capacityLimited(CapacityPool::RetryFrame, CapacityOperation::Send,
         CapacityOutcome::Rejected, frameLength, sizeof(retries_[0].frame),
         peerIndex, resource);
@@ -2441,16 +2346,6 @@ bool Runtime::sendProtectedToEndpoint(
   }
 #endif  // SUPLAN_TESTING
 
-  if (binding) {
-    auto &retry = *bindingRetry;
-    retry.peerIndex = peerIndex;
-    retry.sessionId = sessionId;
-    retry.sequence = sequence;
-    retry.lastTransmitMs = datagrams_->nowMs();
-    retry.attempts = 1;
-    retry.length = frameLength;
-    memcpy(retry.frame, transmitFrame_, frameLength);
-  }
   fragmentEndpoint_ = endpoint;
   const size_t portLimit = datagrams_->maxDatagramPayload();
 #ifdef SUPLAN_TESTING
@@ -2536,7 +2431,7 @@ bool Runtime::sendProtectedToEndpoint(
   if (sent && lastActivityMs != nullptr) {
     *lastActivityMs = datagrams_->nowMs();
   }
-  if (ackRequired && !binding) {
+  if (ackRequired) {
     RetryEntry *retry = &retries_[retryIndex];
     retry->peerIndex = peerIndex;
     retry->resource = resource;
@@ -3354,29 +3249,6 @@ void Runtime::handleNative(uint8_t peerIndex, SessionEntry *session,
     sendAck(peerIndex, session, sequence, result);
     return;
   }
-  auto bindingRetry = application_ ? application_->bindingRetry() : nullptr;
-  if (application.messageType == 8) {
-    if (application.flags != kAckRequired ||
-        !application_ ||
-        !isLocalDestination(peers_->get(peerIndex)) ||
-        !peers_->hasActiveGrants(peerIndex)) return;
-    const auto slot = static_cast<uint8_t>(sequence & 63U);
-    uint8_t result = session->ackResults[slot];
-    if (!duplicate) {
-      if (session->bindingSeen && sequence < session->lastBindingSequence) {
-        // First arrival can still be superseded inside the replay window.
-        result = 24;
-      } else {
-        session->lastBindingSequence = sequence;
-        session->bindingSeen = true;
-        result = application_->receiveBindings(peerIndex, application.body,
-                                               application.bodyLength);
-      }
-      session->ackResults[slot] = result;
-    }
-    if (result) sendAck(peerIndex, session, sequence, result);
-    return;
-  }
   if (application.messageType == 7) {
     if (application.flags != kAckRequired || application.bodyLength != 4 ||
         !isLocalDestination(peers_->get(peerIndex)) ||
@@ -3426,16 +3298,6 @@ void Runtime::handleNative(uint8_t peerIndex, SessionEntry *session,
     }
     const uint32_t ackedSequence = getUint32(application.body);
     const uint8_t result = application.body[4];
-    if (bindingRetry && bindingRetry->length &&
-        bindingRetry->peerIndex == peerIndex &&
-        bindingRetry->sessionId == session->sessionId &&
-        bindingRetry->sequence == ackedSequence) {
-      bindingRetry->length = 0;
-      ++diagnostics_.ackRx;
-      application_->operationAcknowledged(peerIndex, ResourceId{},
-                                           ackedSequence, result);
-      return;
-    }
     if (session->deviceReadAckPending &&
         session->deviceReadSequence == ackedSequence) {
       session->deviceReadAckPending = false;
@@ -3878,7 +3740,6 @@ void Runtime::iterate() {
   profile.window.rxBudgetHits += profileRx == kMaxDatagramsPerIterate;
 #endif
   const uint32_t now = datagrams_->nowMs();
-  iterateBindingRetry(now);
   iterateRecovery(now);
   expireControls(now);
 #ifdef SUPLAN_TESTING

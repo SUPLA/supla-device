@@ -17,8 +17,6 @@ class RemoteAccessPort {
   // quarantine the old wire reply before another request can be admitted.
   // SuplaSrpc preserves its pending-response tombstone until reply/disconnect.
   virtual void cancelEnsure() {}
-  virtual bool share(const TDS_SuplaEnsureResourceShare &) { return false; }
-  virtual void cancelShare() {}
 };
 }  // namespace Device
 }  // namespace Supla

@@ -168,22 +168,6 @@ class FakeApplication : public Supla::SupLan::ApplicationPort {
       acknowledged(0), lastAckResult(0), lastStateType(0), lastStateLength(0),
       runtime(nullptr) {}
 
-  Supla::SupLan::BindingRetry *bindingRetry() override {
-    return bindingPoolEnabled ? &largeRetry : nullptr;
-  }
-  uint8_t receiveBindings(uint8_t, const uint8_t *body,
-                          size_t length) override {
-    ++bindingCalls;
-    lastBindings.assign(body, body + length);
-    return bindingResult;
-  }
-  Supla::SupLan::BindingRetry largeRetry;
-  bool bindingSessionNeeded(uint8_t) override { return bindingPoolEnabled; }
-  bool bindingPoolEnabled = false;
-  int bindingCalls = 0;
-  uint8_t bindingResult = 3;
-  std::vector<uint8_t> lastBindings;
-
   std::vector<uint32_t> deviceReadChannels;
   std::vector<uint32_t> receivedChannels;
 
@@ -1995,7 +1979,7 @@ TEST(SupLanDiscoveryAudit, SourceLocatesInterestedDestinationAfterIpLoss) {
   EXPECT_EQ(pair.runtimeA.poolDiagnostics().deferredEvents.used, 0U);
 }
 
-TEST(SupLanRuntime, BindingReceiveEnvelopeExceedsLocalOutboundCapacity) {
+TEST(SupLanRuntime, ObsoleteBindingMessageIsIgnored) {
   using namespace Supla::SupLan;  // NOLINT(build/namespaces)
   RuntimePair pair;
   ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
@@ -2053,181 +2037,11 @@ TEST(SupLanRuntime, BindingReceiveEnvelopeExceedsLocalOutboundCapacity) {
     return pair->network.send(pair->endpointA, pair->endpointB, false,
                                data, size);
   };
+  const auto before = pair.runtimeB.diagnostics().ackTx;
   ASSERT_TRUE(sender.send(frame.data(), length, 250, 100,
                           transmit, &pair));
   pair.pumpMs(100);
-  EXPECT_EQ(pair.appB.bindingCalls, 1);
-  EXPECT_EQ(pair.appB.lastBindings, body);
-}
-
-TEST(SupLanRuntime, SourceFirstBindingDiscoveryUsesBoundedRecoveryBackoff) {
-  RuntimePair pair;
-  pair.appA.bindingPoolEnabled = true;
-  pair.datagramsB.available = false;
-  uint8_t body[13] = {1, 1, 1};
-  body[7] = 1;
-  Supla::SupLan::putUint32(body + 3, pair.resource.id);
-  Supla::SupLan::putUint32(body + 8, 60001);
-  // Unanswered nonces stay outstanding until the 5 s cycle deadline.
-  for (int i = 0; i < 5200; ++i) {
-    EXPECT_FALSE(pair.runtimeA.sendBindings(pair.peerA, body, sizeof(body)));
-    ++pair.network.now;
-    pair.runtimeA.iterate();
-    pair.runtimeB.iterate();
-  }
-  EXPECT_LE(pair.network.multicastAttempts, 3u);
-  EXPECT_FALSE(pair.runtimeA.recoveryStatus(pair.peerA).active);
-  const auto attempts = pair.network.multicastAttempts;
-  for (int i = 0; i < 4000; ++i) {
-    EXPECT_FALSE(pair.runtimeA.sendBindings(pair.peerA, body, sizeof(body)));
-    ++pair.network.now;
-    pair.runtimeA.iterate();
-    pair.runtimeB.iterate();
-  }
-  EXPECT_EQ(pair.network.multicastAttempts, attempts);
-  pair.datagramsB.available = true;
-  for (int i = 0; i < 7000 && !pair.runtimeA.bindingsInFlight(); ++i) {
-    pair.runtimeA.sendBindings(pair.peerA, body, sizeof(body));
-    ++pair.network.now;
-    pair.runtimeA.iterate();
-    pair.runtimeB.iterate();
-  }
-  EXPECT_GT(pair.network.multicastAttempts, attempts);
-  pair.pumpMs(300);
-  EXPECT_GE(pair.appB.bindingCalls, 1);
-}
-
-TEST(SupLanRuntime, DelayedOlderBindingsCannotRestoreRemovedTopology) {
-  RuntimePair pair;
-  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
-  pair.pumpMs(200);
-  pair.appA.bindingPoolEnabled = true;
-  uint8_t body[13] = {1, 1, 1};
-  Supla::SupLan::putUint32(body + 3, pair.resource.id);
-  body[7] = 1;
-  Supla::SupLan::putUint32(body + 8, 60001);
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, body, sizeof(body)));
-  ASSERT_FALSE(pair.network.packets.empty());
-  const Packet delayed = pair.network.packets.back();
-  pair.network.packets.clear();
-  // Let all protected retries expire before the first packet reaches B.
-  for (int i = 0; i < 60; ++i) {
-    pair.network.now += 10;
-    pair.runtimeA.iterate();
-    pair.network.packets.clear();
-  }
-  ASSERT_FALSE(pair.runtimeA.bindingsInFlight());
-  const uint8_t empty = 0;
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, &empty, 1));
-  pair.pumpMs(50);
-  ASSERT_EQ(pair.appB.lastBindings, std::vector<uint8_t>{0});
-  const int calls = pair.appB.bindingCalls;
-  pair.network.packets.push_back(delayed);
-  pair.pumpMs(50);
-  EXPECT_EQ(pair.appB.bindingCalls, calls);
-  EXPECT_EQ(pair.appB.lastBindings, std::vector<uint8_t>{0});
-}
-
-TEST(SupLanRuntime, InterleavedStateDoesNotSupersedeBinding) {
-  RuntimePair pair;
-  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
-  pair.pumpMs(200);
-  pair.appA.bindingPoolEnabled = true;
-  uint8_t body[13] = {1, 1, 1};
-  Supla::SupLan::putUint32(body + 3, pair.resource.id);
-  body[7] = 1;
-  Supla::SupLan::putUint32(body + 8, 60001);
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, body, sizeof(body)));
-  ASSERT_FALSE(pair.network.packets.empty());
-  const Packet delayed = pair.network.packets.back();
-  pair.network.packets.clear();
-  uint8_t state[14] = {0xff};
-  ASSERT_TRUE(pair.runtimeA.publishState(pair.peerA, pair.resource,
-      Supla::SupLan::kSuplaCallDeviceChannelValueChangedC,
-      state, sizeof(state)));
-  pair.pumpMs(50);
-  const int states = pair.appB.stateCalls;
-  EXPECT_GT(states, 0);
-  EXPECT_EQ(pair.appB.bindingCalls, 0);
-  pair.network.packets.push_back(delayed);
-  pair.pumpMs(50);
-  EXPECT_EQ(pair.appB.bindingCalls, 1);
-  EXPECT_FALSE(pair.runtimeA.bindingsInFlight());
-}
-
-TEST(SupLanRuntime, BindingPersistenceFailureNeedsNewOperation) {
-  RuntimePair pair;
-  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
-  pair.pumpMs(200);
-  pair.appA.bindingPoolEnabled = true;
-  pair.appB.bindingResult = 0;
-  const uint8_t empty = 0;
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, &empty, 1));
-  pair.pumpMs(50);
-  ASSERT_EQ(pair.appB.bindingCalls, 1);
-  EXPECT_TRUE(pair.runtimeA.bindingsInFlight());
-  pair.appB.bindingResult = 3;
-  pair.pumpMs(500);
-  // Frozen replay semantics never redeliver even an unacknowledged duplicate.
-  EXPECT_EQ(pair.appB.bindingCalls, 1);
-  EXPECT_FALSE(pair.runtimeA.bindingsInFlight());
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, &empty, 1));
-  pair.pumpMs(50);
-  EXPECT_EQ(pair.appB.bindingCalls, 2);
-  EXPECT_FALSE(pair.runtimeA.bindingsInFlight());
-  EXPECT_EQ(pair.appA.lastAckResult, 3);
-}
-
-TEST(SupLanRuntime, ResourceBindingsReserveLargeRetryAndRetransmitExactBytes) {
-  RuntimePair pair;
-  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
-  pair.pumpMs(200);
-  std::vector<uint8_t> body(1 + 12 * 8, 0);
-  body[0] = 8;
-  for (int i = 0; i < 8; ++i) {
-    auto entry = body.data() + 1 + 12 * i;
-    entry[0] = entry[1] = entry[6] = 1;
-    Supla::SupLan::putUint32(entry + 2, pair.resource.id);
-    Supla::SupLan::putUint32(entry + 7, 60001 + i);
-  }
-  const auto before = pair.network.history.size();
-  EXPECT_FALSE(
-      pair.runtimeA.sendBindings(pair.peerA, body.data(), body.size()));
-  EXPECT_EQ(pair.network.history.size(), before);
-  pair.appA.bindingPoolEnabled = true;
-  pair.runtimeB.testHooks()->dropNextAckTx = 1;
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, body.data(), body.size()));
-  EXPECT_TRUE(pair.appA.largeRetry.length > SUPLAN_MAX_RETRY_FRAME_BYTES);
-  EXPECT_FALSE(
-      pair.runtimeA.sendBindings(pair.peerA, body.data(), body.size()));
-  pair.pumpMs(400);
-  EXPECT_EQ(pair.appB.bindingCalls, 1);
-  EXPECT_EQ(pair.appB.lastBindings, body);
-  EXPECT_FALSE(pair.runtimeA.bindingsInFlight());
-  std::vector<std::vector<uint8_t>> sent;
-  for (size_t i = before; i < pair.network.history.size(); ++i) {
-    const auto &packet = pair.network.history[i];
-    if (packet.source.address == pair.endpointA.address &&
-        packet.bytes.size() > 100 &&
-        packet.bytes[0] == Supla::SupLan::kAdaptationFull)
-      sent.push_back(packet.bytes);
-  }
-  ASSERT_GE(sent.size(), 2u);
-  EXPECT_EQ(sent[0], sent[1]);
-  const auto after = pair.network.history.size();
-  std::vector<uint8_t> overflow(1 + 12 * (SUPLAN_MAX_BINDINGS_PER_PEER + 1), 0);
-  overflow[0] = SUPLAN_MAX_BINDINGS_PER_PEER + 1;
-  EXPECT_FALSE(pair.runtimeA.sendBindings(pair.peerA, overflow.data(),
-                                         overflow.size()));
-  EXPECT_EQ(pair.network.history.size(), after);
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, body.data(), body.size()));
-  pair.runtimeA.authorizationChanged(pair.peerA);
-  EXPECT_FALSE(pair.runtimeA.bindingsInFlight());
-  // Session replacement drops protected retry; no replay into a new SESSION.
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, body.data(), body.size()));
-  ASSERT_TRUE(pair.runtimeA.forgetSession(pair.peerA));
-  pair.runtimeA.iterate();
-  EXPECT_FALSE(pair.runtimeA.bindingsInFlight());
+  EXPECT_EQ(pair.runtimeB.diagnostics().ackTx, before);
 }
 
 }  // namespace
@@ -2606,8 +2420,6 @@ TEST(SupLanRecovery, SourcePublicationsWithSessionDoNotCreateRecoveryCycles) {
   for (bool full : {false, true}) {
     SCOPED_TRACE(full);
     RuntimePair pair;
-    // Match the SDK Source callback: grants require a session, not a READ.
-    pair.appA.bindingPoolEnabled = true;
     ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
     pair.pump(20);
     ASSERT_TRUE(pair.runtimeA.hasSession(pair.peerA));
@@ -2646,7 +2458,6 @@ TEST(SupLanRecovery, SourcePublicationsWithSessionDoNotCreateRecoveryCycles) {
 TEST(SupLanRecovery, SourcePublicationsRespectBackoffAndRecoverFreshState) {
   using E = Supla::SupLan::DiagnosticEvent;
   RuntimePair pair;
-  pair.appA.bindingPoolEnabled = true;
   ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
   pair.pump(20);
   const auto before = pair.appB.stateCalls;
@@ -2680,7 +2491,8 @@ TEST(SupLanRecovery, SourcePublicationsRespectBackoffAndRecoverFreshState) {
   pair.datagramsB.available = true;
   pair.network.now = deadline;
   pair.pump(20);
-  ASSERT_TRUE(pair.runtimeA.hasSession(pair.peerA));
+  EXPECT_FALSE(pair.runtimeA.hasSession(pair.peerA));  // Wait for real demand.
+  EXPECT_EQ(pair.network.multicastAttempts, attempts);
   EXPECT_EQ(pair.appB.stateCalls, before);  // No old publication is replayed.
   state[6] = 42;
   ASSERT_TRUE(pair.runtimeA.publishState(pair.peerA, pair.resource,
@@ -2694,7 +2506,6 @@ TEST(SupLanRecovery, SourcePublicationsRespectBackoffAndRecoverFreshState) {
 TEST(SupLanRecovery, SourceSnapshotBuildFailureDoesNotLeaveRecoveryActive) {
   using E = Supla::SupLan::DiagnosticEvent;
   RuntimePair pair;
-  pair.appA.bindingPoolEnabled = true;
   ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
   pair.pump(20);
   const auto before = pair.appB.stateCalls;
@@ -4799,70 +4610,6 @@ TEST(SupLanSleepySource, SharedWakeDeadlineExpiresAcrossMillisWrap) {
       200);
 }
 
-#ifdef SUPLAN_R2_PRODUCT_TESTS
-TEST(SupLanRuntime, R2Q40ProtectedRetryAndAcknowledgement) {
-  RuntimePair pair;
-  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
-  pair.pumpMs(200);
-  std::vector<uint8_t> body(1 + 12 * 40, 0);
-  body[0] = 40;
-  for (int i = 0; i < 40; ++i) {
-    auto entry = body.data() + 1 + 12 * i;
-    entry[0] = entry[1] = entry[6] = 1;
-    Supla::SupLan::putUint32(entry + 2, pair.resource.id);
-    Supla::SupLan::putUint32(entry + 7, 60001 + i);
-  }
-  const auto before = pair.network.history.size();
-  EXPECT_FALSE(
-      pair.runtimeA.sendBindings(pair.peerA, body.data(), body.size()));
-  EXPECT_EQ(pair.network.history.size(), before);
-  pair.appA.bindingPoolEnabled = true;
-  std::vector<std::vector<uint8_t>> sent;
-  const auto fragments = pair.runtimeA.diagnostics().fragmentTx;
-  pair.runtimeB.testHooks()->dropNextAckTx = 1;
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, body.data(), body.size()));
-  EXPECT_EQ(pair.appA.largeRetry.length, 519U);
-  EXPECT_FALSE(
-      pair.runtimeA.sendBindings(pair.peerA, body.data(), body.size()));
-  pair.pumpMs(400);
-  EXPECT_EQ(pair.appB.bindingCalls, 1);
-  EXPECT_EQ(pair.appB.lastBindings, body);
-  EXPECT_FALSE(pair.runtimeA.bindingsInFlight());
-  EXPECT_GE(pair.runtimeA.diagnostics().fragmentTx - fragments, 6U);
-  for (size_t i = before; i < pair.network.history.size(); ++i) {
-    const auto &packet = pair.network.history[i];
-    const auto &bytes = packet.bytes;
-    if (packet.source.address != pair.endpointA.address || bytes.size() < 9 ||
-        bytes[0] != Supla::SupLan::kAdaptationFragment ||
-        Supla::SupLan::getUint16(bytes.data() + 5) != 519) continue;
-    const size_t offset = Supla::SupLan::getUint16(bytes.data() + 7);
-    if (!offset) sent.emplace_back();
-    ASSERT_FALSE(sent.empty());
-    ASSERT_EQ(offset, sent.back().size());
-    sent.back().insert(sent.back().end(), bytes.begin() + 9, bytes.end());
-  }
-  ASSERT_GE(sent.size(), 2u);
-  ASSERT_EQ(sent[0].size(), 519U);
-  ASSERT_EQ(sent[1].size(), 519U);
-  EXPECT_EQ(sent[0], sent[1]);
-  const auto after = pair.network.history.size();
-  std::vector<uint8_t> overflow(1 + 12 * (SUPLAN_MAX_BINDINGS_PER_PEER + 1), 0);
-  overflow[0] = SUPLAN_MAX_BINDINGS_PER_PEER + 1;
-  EXPECT_FALSE(pair.runtimeA.sendBindings(pair.peerA, overflow.data(),
-                                         overflow.size()));
-  EXPECT_EQ(pair.network.history.size(), after);
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, body.data(), body.size()));
-  pair.runtimeA.authorizationChanged(pair.peerA);
-  EXPECT_FALSE(pair.runtimeA.bindingsInFlight());
-  // Session replacement drops protected retry; no replay into a new SESSION.
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, body.data(), body.size()));
-  ASSERT_TRUE(pair.runtimeA.forgetSession(pair.peerA));
-  pair.runtimeA.iterate();
-  EXPECT_FALSE(pair.runtimeA.bindingsInFlight());
-}
-
-#endif  // SUPLAN_R2_PRODUCT_TESTS
-
 TEST(SupLanRuntime, DiagnosticsObserveLogicalReadDispatchAndAckWithoutTraffic) {
   using E = Supla::SupLan::DiagnosticEvent;
   RuntimePair pair;
@@ -4908,17 +4655,27 @@ TEST(SupLanRuntime, PresenceDiagnosticsIgnoreEmptyPeerSlots) {
 }
 
 namespace {
+// A queued action opens a Source session and confirms it with the first DATA.
+void queueSourceAction(RuntimePair &pair) {
+  using namespace Supla::SupLan;  // NOLINT(build/namespaces)
+  const ResourceId action = {kResourceTypeChannel, 50003};
+  const AclEntry acl[] = {{pair.resource, kPermissionRead},
+                          {action, kPermissionActionTrigger}};
+  ASSERT_TRUE(pair.peersA.replaceAcl(pair.peerA, 2, acl, 2));
+  ASSERT_TRUE(pair.peersB.replaceAcl(pair.peerB, 2, acl, 2));
+  uint8_t payload[15] = {0xff, 0xa5};
+  ASSERT_TRUE(pair.runtimeA.publishAction(pair.peerA, action, payload, 15));
+}
+
 // Hold Source INIT while Destination starts its own attempt. Both actual
 // runtimes have competing initiators before Source wins role arbitration.
 void startCompetingHandshakes(RuntimePair &pair) {
   using namespace Supla::SupLan;  // NOLINT(build/namespaces)
-  pair.appA.bindingPoolEnabled = true;
   pair.peersA.get(pair.peerA)->endpoint = pair.endpointB;
   pair.peersA.get(pair.peerA)->endpointState = kPeerEndpointLocateCandidate;
   pair.peersB.get(pair.peerB)->endpoint = pair.endpointA;
   pair.peersB.get(pair.peerB)->endpointState = kPeerEndpointLocateCandidate;
-  const uint8_t empty = 0;
-  ASSERT_FALSE(pair.runtimeA.sendBindings(pair.peerA, &empty, 1));
+  queueSourceAction(pair);
   ASSERT_EQ(pair.runtimeA.diagnostics().sessionInitTx, 1U);
   auto held = pair.network.packets;
   pair.network.packets.clear();
@@ -4972,14 +4729,12 @@ TEST(SupLanHandshake, QueuedFirstDataHonorsPendingDeadline) {
       startCompetingHandshakes(pair);
       pair.runtimeA.iterate();
       ASSERT_TRUE(pair.runtimeA.hasSession(pair.peerA));
-      const uint8_t empty = 0;
-      ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, &empty, 1));
       pair.network.now += delay;
       // First DATA cannot revive an expired responder.
       pair.runtimeB.iterate();
       const bool expired = delay >= kPendingHandshakeTimeoutMs;
       EXPECT_EQ(pair.runtimeB.hasSession(pair.peerB), !expired);
-      EXPECT_EQ(pair.appB.bindingCalls, expired ? 0 : 1);
+      EXPECT_EQ(pair.appB.actionCalls, expired ? 0 : 1);
       EXPECT_EQ(pair.runtimeB.diagnostics().sessionEstablished,
                 expired ? 0U : 1U);
       if (expired) {
@@ -5000,13 +4755,10 @@ TEST(SupLanHandshake, SimultaneousReadWaitsForResponderAndUsesFirstSession) {
   // than starting another INIT on every loop.
   for (int i = 0; i < 10; ++i) pair.runtimeB.iterate();
   EXPECT_EQ(pair.runtimeB.diagnostics().sessionInitTx, 1U);
-  pair.runtimeA.iterate();  // Source receives ACCEPT and can send bindings.
+  pair.runtimeA.iterate();  // Source receives ACCEPT and sends the action.
   ASSERT_TRUE(pair.runtimeA.hasSession(pair.peerA));
-  const uint8_t empty = 0;
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, &empty, 1));
   pair.pump(20);
-  EXPECT_EQ(pair.appB.bindingCalls, 1);
-  EXPECT_EQ(pair.appB.lastBindings, std::vector<uint8_t>{0});
+  EXPECT_EQ(pair.appB.actionCalls, 1);
   EXPECT_EQ(pair.runtimeA.diagnostics().readDispatched, 1U);
   EXPECT_EQ(pair.appB.stateCalls, 1U);
   EXPECT_FALSE(pair.runtimeB.readNeedsRefresh(pair.peerB, pair.resource));
@@ -5026,13 +4778,11 @@ TEST(SupLanHandshake, SimultaneousReadWaitsForResponderAndUsesFirstSession) {
 TEST(SupLanHandshake, LateLocateReplyAndDuplicateInitKeepResponderAttempt) {
   using namespace Supla::SupLan;  // NOLINT(build/namespaces)
   RuntimePair pair;
-  pair.appA.bindingPoolEnabled = true;
   ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
   pair.runtimeB.iterate();  // LOCATE remains outstanding at Destination.
   pair.peersA.get(pair.peerA)->endpoint = pair.endpointB;
   pair.peersA.get(pair.peerA)->endpointState = kPeerEndpointLocateCandidate;
-  const uint8_t empty = 0;
-  ASSERT_FALSE(pair.runtimeA.sendBindings(pair.peerA, &empty, 1));
+  queueSourceAction(pair);
   pair.runtimeA.iterate();  // Answer LOCATE while own INIT is outstanding.
   std::vector<Packet> replies;
   Packet init = {};
@@ -5066,7 +4816,6 @@ TEST(SupLanHandshake, LateLocateReplyAndDuplicateInitKeepResponderAttempt) {
   ASSERT_EQ(accepts.size(), 2U);
   EXPECT_EQ(accepts[0], accepts[1]);
   pair.runtimeA.iterate();
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, &empty, 1));
   pair.pump(20);
   EXPECT_EQ(pair.appB.stateCalls, 1U);
   EXPECT_EQ(pair.runtimeA.diagnostics().sessionReplaced, 0U);
@@ -5082,7 +4831,9 @@ TEST(SupLanHandshake, SilentInitiatorExpiresResponderAndReadRecovers) {
     ASSERT_EQ(pair.runtimeB.diagnostics().sessionInitTx, 1U);
     pair.runtimeA.iterate();  // ACCEPT received, but no protected data follows.
     ASSERT_TRUE(pair.runtimeA.hasSession(pair.peerA));
-    pair.pumpMs(kPendingHandshakeTimeoutMs - 10);
+    pair.network.packets.clear();
+    pair.network.now += kPendingHandshakeTimeoutMs - 10;
+    pair.runtimeB.iterate();
     EXPECT_FALSE(pair.runtimeB.hasSession(pair.peerB));
     EXPECT_EQ(pair.runtimeB.diagnostics().sessionInitTx, 1U);
     EXPECT_EQ(pair.appA.readCalls, 0U);
@@ -5096,32 +4847,29 @@ TEST(SupLanHandshake, SilentInitiatorExpiresResponderAndReadRecovers) {
   }
 }
 
-TEST(SupLanHandshake, LostFirstBindingsFrameConfirmsSessionOnBoundedRetry) {
+TEST(SupLanHandshake, LostFirstActionFrameConfirmsSessionOnBoundedRetry) {
   using namespace Supla::SupLan;  // NOLINT(build/namespaces)
   RuntimePair pair;
   startCompetingHandshakes(pair);
   ASSERT_EQ(pair.runtimeB.diagnostics().sessionInitTx, 1U);
-  pair.runtimeA.iterate();
   pair.network.dropNextFullData = true;
-  const uint8_t empty = 0;
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, &empty, 1));
+  pair.runtimeA.iterate();
   pair.pump(1);
   EXPECT_FALSE(pair.runtimeB.hasSession(pair.peerB));
-  EXPECT_EQ(pair.appB.bindingCalls, 0);
+  EXPECT_EQ(pair.appB.actionCalls, 0);
   pair.pumpMs(kAckRetryMs + 200);
-  EXPECT_EQ(pair.appB.bindingCalls, 1);
+  EXPECT_EQ(pair.appB.actionCalls, 1);
   EXPECT_EQ(pair.runtimeA.diagnostics().readDispatched, 1U);
   EXPECT_EQ(pair.appB.stateCalls, 1U);
   EXPECT_EQ(pair.runtimeB.diagnostics().sessionInitTx, 1U);
   EXPECT_EQ(pair.runtimeA.diagnostics().sessionReplaced, 0U);
   EXPECT_EQ(pair.runtimeB.diagnostics().sessionReplaced, 0U);
-  EXPECT_FALSE(pair.runtimeA.bindingsInFlight());
+  EXPECT_EQ(pair.runtimeA.poolDiagnostics().retries.used, 0U);
 }
 
 TEST(SupLanHandshake, SourceAlsoWaitsForItsExistingResponderAttempt) {
   using namespace Supla::SupLan;  // NOLINT(build/namespaces)
   RuntimePair pair;
-  pair.appA.bindingPoolEnabled = true;
   pair.peersB.get(pair.peerB)->endpoint = pair.endpointA;
   pair.peersB.get(pair.peerB)->endpointState = kPeerEndpointLocateCandidate;
   ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
@@ -5129,15 +4877,13 @@ TEST(SupLanHandshake, SourceAlsoWaitsForItsExistingResponderAttempt) {
   pair.runtimeA.iterate();  // Source responds to Destination's first INIT.
   ASSERT_EQ(pair.runtimeA.diagnostics().sessionAcceptTx, 1U);
   ASSERT_FALSE(pair.runtimeA.hasSession(pair.peerA));
-  const uint8_t empty = 0;
-  ASSERT_FALSE(pair.runtimeA.sendBindings(pair.peerA, &empty, 1));
+  queueSourceAction(pair);
   EXPECT_EQ(pair.runtimeA.diagnostics().sessionInitTx, 0U);
   EXPECT_EQ(pair.runtimeA.diagnostics().locateTx, 0U);
   pair.pump(20);  // Destination's READ confirms this same session.
   ASSERT_EQ(pair.appB.stateCalls, 1U);
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, &empty, 1));
   pair.pump(20);
-  EXPECT_EQ(pair.appB.bindingCalls, 1);
+  EXPECT_EQ(pair.appB.actionCalls, 1);
   EXPECT_EQ(pair.runtimeA.diagnostics().sessionInitTx, 0U);
   EXPECT_EQ(pair.runtimeB.diagnostics().sessionInitTx, 1U);
   EXPECT_EQ(pair.runtimeA.diagnostics().sessionReplaced, 0U);
@@ -5163,26 +4909,4 @@ TEST(SupLanHandshake, ForgetSessionCancelsRecoveryOfDiscardedAction) {
   pair.pump(30);
   EXPECT_EQ(pair.runtimeB.diagnostics().sessionInitTx, initTx);
   EXPECT_EQ(pair.appA.actionCalls, 1U);
-}
-
-TEST(SupLanHandshake, ForgetSessionPreservesRequiredBindingRecovery) {
-  using namespace Supla::SupLan;  // NOLINT(build/namespaces)
-  RuntimePair pair;
-  pair.appA.bindingPoolEnabled = true;
-  pair.peersA.get(pair.peerA)->endpoint = pair.endpointB;
-  pair.peersA.get(pair.peerA)->endpointState = kPeerEndpointLocateCandidate;
-  const uint8_t empty = 0;
-  ASSERT_FALSE(pair.runtimeA.sendBindings(pair.peerA, &empty, 1));
-  ASSERT_TRUE(pair.runtimeA.recoveryStatus(pair.peerA).active);
-  pair.network.packets.clear();  // The first INIT never reaches Destination.
-  ASSERT_TRUE(pair.runtimeA.forgetSession(pair.peerA));
-  EXPECT_TRUE(pair.runtimeA.recoveryStatus(pair.peerA).active);
-  pair.runtimeA.iterate();
-  EXPECT_EQ(pair.runtimeA.diagnostics().sessionInitTx, 2U);
-  pair.pump(20);
-  ASSERT_TRUE(pair.runtimeA.sendBindings(pair.peerA, &empty, 1));
-  pair.pump(20);
-  EXPECT_EQ(pair.appB.bindingCalls, 1);
-  EXPECT_TRUE(pair.runtimeA.hasSession(pair.peerA));
-  EXPECT_TRUE(pair.runtimeB.hasSession(pair.peerB));
 }

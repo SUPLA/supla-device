@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <gtest/gtest.h>
 #include <supla-common/srpc.h>
+#include <supla/suplan/resource_binding_manager.h>
 #include <algorithm>
 #include <cstring>
 #include <vector>
@@ -14,6 +15,7 @@ struct Wire {
   int calls = 0;
   unsigned int callId = 0;
   TSD_SuplaRemoteChannelState state = {};
+  TSD_SuplaSetSuplanResourceBindings bindings = {};
   static int read(void *out, int count, void *context) {
     auto self = static_cast<Wire *>(context);
     const auto size = std::min(self->bytes.size(), static_cast<size_t>(count));
@@ -33,6 +35,20 @@ struct Wire {
       ASSERT_NE(data.data.sd_remote_channel_state, nullptr);
       self->state = *data.data.sd_remote_channel_state;
     }
+    if (self->accepted &&
+        data.call_id == SUPLA_SD_CALL_SET_SUPLAN_RESOURCE_BINDINGS) {
+      Supla::Device::ResourceBindingSnapshot view(
+          data.data.sd_set_suplan_resource_bindings);
+      EXPECT_EQ(view.context().SourceNodeId, 101u);
+      EXPECT_EQ(view.aclRevision(), 2u);
+      EXPECT_EQ(view.changeRevision(), 0x100000003ULL);
+      EXPECT_EQ(view.count(), self->bindings.BindingCount);
+      if (view.count()) {
+        const auto last = view.binding(view.count() - 1);
+        EXPECT_EQ(last.SourceChannelId, 1001u);
+        EXPECT_EQ(last.TargetChannelId, 604u);
+      }
+    }
     srpc_rd_free(&data);
   }
   void run(size_t size, unsigned char version = SUPLA_SUPLAN_MIN_PROTO_VERSION,
@@ -49,7 +65,11 @@ struct Wire {
     value.Channel.Number = 0xff;
     value.Channel.Type = SUPLA_CHANNELTYPE_THERMOMETER;
     value.Channel.Default = SUPLA_CHANNELFNC_THERMOMETER;
-    memcpy(packet.data, &value, std::min(size, sizeof(value)));
+    if (call == SUPLA_SD_CALL_SET_SUPLAN_RESOURCE_BINDINGS) {
+      memcpy(packet.data, &bindings, size);
+    } else {
+      memcpy(packet.data, &value, std::min(size, sizeof(value)));
+    }
     const size_t length = sizeof(packet) - SUPLA_MAX_DATA_SIZE + size;
     auto start = reinterpret_cast<char *>(&packet);
     bytes.assign(start, start + length);
@@ -66,6 +86,27 @@ struct Wire {
     srpc_free(parser);
   }
 };
+TEST(SupLanBindingWire, ParserRequiresExactlyTheDeclaredEntries) {
+  constexpr auto header =
+      offsetof(TSD_SuplaSetSuplanResourceBindings, Bindings);
+  for (int count : {0, 1, 2, SUPLA_SUPLAN_MAX_BINDINGS}) {
+    Wire wire;
+    wire.bindings.PeerContext.SourceNodeId = 101;
+    wire.bindings.AclRevision = 2;
+    wire.bindings.ChangeRevision = 0x100000003ULL;
+    wire.bindings.BindingCount = count;
+    if (count) wire.bindings.Bindings[count - 1] = {1001, 604};
+    const auto size = header + count * sizeof(TSuplaSuplanResourceBinding);
+    const auto parse = [&](size_t length) {
+      wire.run(length, SUPLA_SUPLAN_MIN_PROTO_VERSION,
+               SUPLA_SD_CALL_SET_SUPLAN_RESOURCE_BINDINGS);
+      return wire.accepted;
+    };
+    EXPECT_TRUE(parse(size));
+    EXPECT_FALSE(parse(size - 1));
+    if (size < sizeof(wire.bindings)) EXPECT_FALSE(parse(size + 1));
+  }
+}
 TEST(ServerStreamWire, ActualSrpcParserAcceptsExact40BytePayload) {
   Wire wire;
   wire.run(40);

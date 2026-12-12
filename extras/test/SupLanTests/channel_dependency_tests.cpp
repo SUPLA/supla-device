@@ -21,6 +21,7 @@
 #include <supla/control/hvac_config.h>
 #include <supla/device/register_device.h>
 #include <supla/protocol/supla_srpc.h>
+#include <supla/suplan/resource_binding_manager.h>
 #include <supla/sensor/general_purpose_measurement.h>
 #include <supla/sensor/general_purpose_meter.h>
 #include <supla/sensor/virtual_binary.h>
@@ -823,7 +824,7 @@ TEST(ChannelDependency, EnsureEnqueueFailureAndCancelledReplyDrain) {
   EXPECT_FALSE(srpc.ensureResourceAccess(request));
 }
 
-TEST(ChannelDependency, IndependentServerSequenceDispatchesAccessAndShare) {
+TEST(ChannelDependency, IndependentServerSequenceDispatchesAccessAndBindings) {
   resetChannels();
   SimpleTime time;
   Channel hvac(0);
@@ -837,25 +838,33 @@ TEST(ChannelDependency, IndependentServerSequenceDispatchesAccessAndShare) {
     explicit Results(SuplaDeviceClass *device) : DependencySrpc(device) {}
     void ensureResourceAccessResult(
         const TSD_SuplaEnsureResourceAccessResult &) override { ++access; }
-    void ensureResourceShareResult(
-        const TSD_SuplaEnsureResourceShareResult &) override { ++share; }
+    bool setSuplanResourceBindings(
+        const Supla::Device::ResourceBindingSnapshot &q,
+        TDS_SuplaSetSuplanResourceBindingsResult *result) override {
+      ++bindings;
+      result->Result = SUPLA_SUPLAN_RESULT_OK;
+      return q.changeRevision() == 42;
+    }
     int access = 0;
-    int share = 0;
+    int bindings = 0;
   } results(&device);
   int handle = 0;
   srpc.prepare(&handle);
   bootstrapIdentity(&srpc.serverIdentity(), &storage);
   TDS_SuplaEnsureResourceAccess access = {};
   access.DeliveryMode = SUPLA_RESOURCE_DELIVERY_SUPLAN_PEER;
-  TDS_SuplaEnsureResourceShare share = {};
   EXPECT_CALL(wire, ensureResourceAccess(&handle, testing::_))
       .WillOnce(testing::Return(91));
-  EXPECT_CALL(wire, ensureResourceShare(&handle, testing::_))
-      .WillOnce(testing::Return(92));
+  EXPECT_CALL(wire, resourceBindingsResult(&handle, testing::_))
+      .WillOnce([](void *, TDS_SuplaSetSuplanResourceBindingsResult *result) {
+        EXPECT_EQ(42u, result->ChangeRevision);
+        EXPECT_EQ(SUPLA_SUPLAN_RESULT_OK, result->Result);
+        return 92;
+      });
   ASSERT_TRUE(srpc.ensureResourceAccess(access));
-  ASSERT_TRUE(srpc.ensureResourceShare(share));
   TSD_SuplaEnsureResourceAccessResult accessResult = {};
-  TSD_SuplaEnsureResourceShareResult shareResult = {};
+  TSD_SuplaSetSuplanResourceBindings snapshot = {};
+  snapshot.ChangeRevision = 42;
   EXPECT_CALL(wire, srpc_getdata(&handle, testing::_, 0))
       .WillOnce([&](void *, TsrpcReceivedData *rd, unsigned int) {
         *rd = {};
@@ -867,8 +876,9 @@ TEST(ChannelDependency, IndependentServerSequenceDispatchesAccessAndShare) {
       .WillOnce([&](void *, TsrpcReceivedData *rd, unsigned int) {
         *rd = {};
         rd->rr_id = 702;
-        rd->call_id = SUPLA_SD_CALL_ENSURE_SUPLAN_RESOURCE_SHARE_RESULT;
-        rd->data.sd_ensure_suplan_resource_share_result = &shareResult;
+        rd->call_id = SUPLA_SD_CALL_SET_SUPLAN_RESOURCE_BINDINGS;
+        rd->data.sd_set_suplan_resource_bindings =
+            reinterpret_cast<unsigned char *>(&snapshot);
         return SUPLA_RESULT_TRUE;
       });
   Supla::messageReceived(&handle, 701, 0, &srpc,
@@ -876,53 +886,7 @@ TEST(ChannelDependency, IndependentServerSequenceDispatchesAccessAndShare) {
   Supla::messageReceived(&handle, 702, 0, &srpc,
                          SUPLA_SUPLAN_MIN_PROTO_VERSION);
   EXPECT_EQ(1, results.access);
-  EXPECT_EQ(1, results.share);
-}
-
-TEST(ChannelDependency, AnonymousShareCancellationAndTimeoutCloseConnection) {
-  resetChannels();
-  SimpleTime time;
-  time.value = UINT32_MAX - 5000;
-  Channel hvac(0);
-  Channel thermometer(1);
-  DurableHvacConfig storage;
-  testing::NiceMock<SrpcMock> wire;
-  SuplaDeviceClass device;
-  DependencySrpc srpc(&device);
-  int handle = 0;
-  srpc.prepare(&handle);
-  bootstrapIdentity(&srpc.serverIdentity(), &storage);
-  TDS_SuplaEnsureResourceShare request = {};
-  EXPECT_CALL(wire, ensureResourceShare(&handle, testing::_))
-      .WillOnce(testing::Return(31))
-      .WillOnce(testing::Return(32));
-  const uint32_t loopMillis = time.value;
-  time.advance(1);
-  ASSERT_TRUE(srpc.ensureResourceShare(request));
-  // A previous layer may enqueue after the device sampled this loop's time.
-  // Keep the ordinary transport path idle, but run its production deadline.
-  RegisterDevice::setEmail("");
-  RegisterDevice::setServerName("");
-  EXPECT_CALL(wire, srpc_free(&handle)).Times(0);
-  EXPECT_FALSE(srpc.iterate(loopMillis));
-  EXPECT_FALSE(srpc.ensureResourceShare(request));
-  srpc.cancelEnsureResourceShare();
-  EXPECT_FALSE(srpc.ensureResourceShare(request));
-  EXPECT_FALSE(srpc.acceptShareResult());
-  ASSERT_TRUE(srpc.ensureResourceShare(request));
-  time.advance(10000);
-  EXPECT_CALL(wire, srpc_free(&handle)).Times(1);
-  // Production iterate closes the old transport before it can read/reassign
-  // a late reply; timeout arithmetic also covers millis wraparound.
-  EXPECT_FALSE(srpc.iterate(time.value));
-  EXPECT_FALSE(srpc.acceptShareResult());
-  EXPECT_FALSE(srpc.ensureResourceShare(request));
-  srpc.prepare(&handle);
-  bootstrapIdentity(&srpc.serverIdentity(), &storage);
-  EXPECT_CALL(wire, ensureResourceShare(&handle, testing::_))
-      .WillOnce(testing::Return(1));
-  ASSERT_TRUE(srpc.ensureResourceShare(request));
-  EXPECT_TRUE(srpc.acceptShareResult());
+  EXPECT_EQ(1, results.bindings);
 }
 
 TEST(ChannelDependency, AcceptedRamConfigStillWaitsForDurableIdentityFence) {

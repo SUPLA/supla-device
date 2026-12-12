@@ -91,8 +91,6 @@ RemoteResourceManager::PeerPresence *RemoteResourceManager::reconcilePeer(
   if (state.bound) {
     // Synchronous invalidation replaces the old per-resource locator check.
     // Also fence other borrowed views, not just the resource being reconciled.
-    // Its transport cleanup only queries the production read-only
-    // bindingSessionNeeded hook; it cannot reenter resource admission.
     for (auto &resource : cache_->resources) {
       if (!resource.used() || resource.peerIndex != index) continue;
       if (runtime_) runtime_->removeReadDependency(index, resource.resource());

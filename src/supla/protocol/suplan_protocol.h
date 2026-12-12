@@ -96,19 +96,11 @@ class SupLan : public ProtocolLayer, public Supla::SupLan::ApplicationPort {
   Device::ResourceBindingManager *resourceBindings() override;
   void authorizationReplacing(const Supla::SupLan::PeerContext &context,
       const Supla::SupLan::AclEntry *expected, uint16_t count) override;
-  Supla::SupLan::BindingRetry *bindingRetry() override {
-    return resources_ && resources_->bindings
-        ? resources_->bindings->retryStorage() : nullptr;
-  }
-  bool bindingSessionNeeded(uint8_t peer) override;
-  uint8_t receiveBindings(uint8_t peer, const uint8_t *body,
-                         size_t length) override;
   bool prepareBackend(uint8_t delivery,
       Device::RemoteChannelManager *manager) override;
-  bool share(const TDS_SuplaEnsureResourceShare &request) override;
-  void cancelShare() override;
-  void ensureResourceShareResult(
-      const TSD_SuplaEnsureResourceShareResult &result) override;
+  bool setSuplanResourceBindings(
+      const Device::ResourceBindingSnapshot &request,
+      TDS_SuplaSetSuplanResourceBindingsResult *result) override;
   bool ensure(const TDS_SuplaEnsureResourceAccess &request) override;
   void cancelEnsure() override;
   void ensureResourceAccessResult(
@@ -197,7 +189,6 @@ class SupLan : public ProtocolLayer, public Supla::SupLan::ApplicationPort {
   Channel *localChannel(uint32_t id, bool *eventOnly = nullptr) const;
   void clearPeerTransportState();
   bool restoreBindings();
-  void discoverBindings();
   static void putSuplaUint32(uint8_t output[4], uint32_t value);
   static uint32_t getSuplaUint32(const uint8_t input[4]);
   static uint8_t channelOfflineState(const Supla::Channel *channel);
@@ -222,7 +213,6 @@ class SupLan : public ProtocolLayer, public Supla::SupLan::ApplicationPort {
   uint32_t diagnosticSuppressed_ = 0;
   bool enabled_;
   bool transportWasOpen_;
-  bool bindingConfigDirty_ = true;
 };
 
 }  // namespace Protocol

@@ -261,10 +261,10 @@ _supla_int_t srpc_dcs_async_set_channel_caption(void *,
 SrpcMock::SrpcMock() {}
 SrpcMock::~SrpcMock() {}
 
-_supla_int_t srpc_ds_async_ensure_suplan_resource_share(
-    void *srpc, TDS_SuplaEnsureResourceShare *request) {
+_supla_int_t srpc_ds_async_set_suplan_resource_bindings_result(
+    void *srpc, TDS_SuplaSetSuplanResourceBindingsResult *request) {
   assert(SrpcInterface::instance);
-  return SrpcInterface::instance->ensureResourceShare(srpc, request);
+  return SrpcInterface::instance->resourceBindingsResult(srpc, request);
 }
 
 _supla_int_t srpc_ds_async_ensure_suplan_resource_access(

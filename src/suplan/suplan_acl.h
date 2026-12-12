@@ -63,6 +63,13 @@ class PeerTable {
   bool restrictAcl(uint8_t peerIndex, const AclEntry *entries, uint8_t count);
   int findByLocator(const uint8_t locator[16]) const;
   bool hasActiveGrants(uint8_t peerIndex) const;
+  // Configuration only. Runtime operations must also check live ownership.
+  bool expectsRead(uint8_t peerIndex, uint32_t channelId) const {
+    const auto peer = get(peerIndex);
+    return peer && peer->destination &&
+        (aclPermissions(peerIndex, {kResourceTypeChannel, channelId}) &
+         kPermissionRead);
+  }
   bool runtimeEligible(uint8_t peerIndex) const;
   bool authorize(uint8_t peerIndex, const ResourceId &resource,
                  uint8_t permission) const;

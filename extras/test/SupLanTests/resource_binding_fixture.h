@@ -32,6 +32,7 @@
 #include <suplan/suplan_wire.h>
 #include <suplan_crypto_openssl.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -159,11 +160,6 @@ class IdlePort : public DatagramPort {
 
 class BindingReceiver : public ApplicationPort {
  public:
-  uint8_t receiveBindings(uint8_t, const uint8_t *body,
-                          size_t length) override {
-    snapshots.emplace_back(body, body + length);
-    return 3;
-  }
   bool readResource(const ResourceId &, bool *, uint8_t *, size_t,
                     size_t *) override { return false; }
   uint8_t dispatchControl(const ResourceId &, uint32_t, const uint8_t *,
@@ -179,7 +175,6 @@ class BindingReceiver : public ApplicationPort {
                      size_t) override {}
   void operationAcknowledged(uint8_t, const ResourceId &, uint32_t,
                              uint8_t) override {}
-  std::vector<std::vector<uint8_t>> snapshots;
   TDS_SuplaDeviceChannel_E state = {};
   int states = 0;
 };
@@ -187,18 +182,11 @@ class BindingReceiver : public ApplicationPort {
 class BindingAdapter : public Protocol::SupLan {
  public:
   using Protocol::SupLan::SupLan;
-  bool share(const TDS_SuplaEnsureResourceShare &request) override {
-    lastShare = request;
-    ++shares;
-    return true;
-  }
   void suplanIdentityChanged() override {
     ++identityNotifications;
     Protocol::SupLan::suplanIdentityChanged();
   }
   int identityNotifications = 0;
-  TDS_SuplaEnsureResourceShare lastShare = {};
-  int shares = 0;
 };
 
 class FollowupHvac : public Control::HvacBase {
@@ -328,12 +316,24 @@ class SupLanBindings : public ::testing::Test {
         reinterpret_cast<char *>(&record), sizeof(record)));
     return record;
   }
-  std::array<uint8_t, 13> binding() {
-    std::array<uint8_t, 13> body = {};
-    body[0] = body[1] = body[2] = body[7] = 1;
-    putUint32(body.data() + 3, 1001);
-    putUint32(body.data() + 8, 604);
-    return body;
+  using Edges = std::vector<TSuplaSuplanResourceBinding>;
+  Edges binding() { return {{1001, 604}}; }
+  TSD_SuplaSetSuplanResourceBindings snapshot(
+      int peer, const Edges &edges, uint64_t revision = 1) {
+    TSD_SuplaSetSuplanResourceBindings q = {};
+    auto owner = peers.get(peer);
+    if (!owner) return q;
+    PeerContext ctx = {};
+    EXPECT_TRUE(decodePeerContext(owner->contextBytes, &ctx));
+    q.PeerContext = {ctx.authorityType, ctx.authorityId,
+                     ctx.source.nameSpace, ctx.source.nodeId,
+                     ctx.destination.nameSpace, ctx.destination.nodeId,
+                     ctx.rootEpoch, ctx.peerGeneration};
+    q.AclRevision = owner->aclRevision;
+    q.ChangeRevision = revision;
+    q.BindingCount = edges.size();
+    std::copy(edges.begin(), edges.end(), q.Bindings);
+    return q;
   }
   Element *familyElement(int family) {
     return family == 0 ? static_cast<Element *>(container) :

@@ -141,8 +141,6 @@ SupLan::~SupLan() {
 void SupLan::attachRuntime(Supla::SupLan::Runtime *runtime) {
   runtime_ = runtime;
   if (resources_) resources_->attachRuntime(runtime);
-  if (resources_ && resources_->bindings)
-    resources_->bindings->attachRuntime(runtime);
 }
 
 void SupLan::attachTransportLifecycle(
@@ -184,7 +182,6 @@ void SupLan::attachServerAssociations(
     resources_ = Device::allocateSupLan<Device::RemoteResourceManager>(
         peers_, runtime_, this);
   }
-  bindingConfigDirty_ = true;
   if (resources_) resources_->associations = state;
   if (resources_ && resources_->bindings)
     resources_->bindings->attachAssociations(state);
@@ -194,7 +191,7 @@ Device::ResourceBindingManager *SupLan::resourceBindings() {
   if (!resources_ || !associations()) return nullptr;
   if (!resources_->bindings) {
     resources_->bindings = Device::allocateSupLan<
-        Device::ResourceBindingManager>(peers_, runtime_, resources_, this);
+        Device::ResourceBindingManager>(peers_, resources_);
     if (resources_->bindings)
       resources_->bindings->attachAssociations(associations());
   }
@@ -203,35 +200,9 @@ Device::ResourceBindingManager *SupLan::resourceBindings() {
 
 void SupLan::notifyConfigChange(int channelNumber) {
   (void)channelNumber;
-  bindingConfigDirty_ = true;
   if (resources_) resources_->dependenciesChanged();
   if (resources_ && resources_->bindings)
     resources_->bindings->configChanged();
-}
-
-// Discover the feature only after an event, retaining lazy allocation.
-// HVAC construction publishes metadata before configuration is loaded; the
-// deferred pass sees the completed Element in the normal protocol cycle.
-void SupLan::discoverBindings() {
-  const auto identity = associations() ? associations()->identity() : nullptr;
-  if (!identity || !identity->serverSyncComplete()) return;
-  if (!bindingConfigDirty_) return;
-  if (!resources_->bindings) {
-    for (auto element = Element::begin(); element; element = element->next()) {
-      const auto hvac = element->getHvacBase();
-      if (!hvac) continue;
-      for (uint8_t field = 0; field < 2; ++field) {
-        const auto target =
-            resolveChannelReference(hvac->bindingTarget(field), identity);
-        if (target.kind != ChannelResolutionKind::kRemote) continue;
-        if (!resourceBindings()) return;  // Retry allocation in normal cycle.
-        break;
-      }
-      if (resources_->bindings) break;
-    }
-  }
-  if (resources_->bindings) resources_->bindings->configChanged();
-  bindingConfigDirty_ = false;
 }
 
 bool SupLan::restoreBindings() {
@@ -452,7 +423,6 @@ bool SupLan::iterate(uint32_t nowMs) {
 #if SUPLAN_ITERATE_TIMING_ENABLED
   timing.next(IterateTiming::kIdentity);
 #endif
-  const auto identity = associations() ? associations()->identity() : nullptr;
   if (associations()) associations()->refreshOwnership();
 #if SUPLAN_ITERATE_TIMING_ENABLED
   timing.next(IterateTiming::kRestore);
@@ -461,13 +431,6 @@ bool SupLan::iterate(uint32_t nowMs) {
 #if SUPLAN_ITERATE_TIMING_ENABLED
   timing.next(IterateTiming::kResources);
 #endif
-  // A Source must also advertise an authoritative empty binding set. Without
-  // its owner no sendDesired() would start that first peer session.
-  if (resources_ && !resources_->bindings && identity &&
-      identity->serverSyncComplete() && peers_ && peers_->aclEntryCount() &&
-      peers_->entryCount(false))
-    (void)resourceBindings();
-  discoverBindings();
   if (resources_) resources_->iterate(nowMs);
 #if SUPLAN_ITERATE_TIMING_ENABLED
   timing.next(IterateTiming::kNetwork);
@@ -814,33 +777,14 @@ void SupLan::receiveAction(uint8_t peerIndex,
   }
 }
 
-uint8_t SupLan::receiveBindings(uint8_t peer, const uint8_t *body,
-                                size_t length) {
+bool SupLan::setSuplanResourceBindings(
+    const Device::ResourceBindingSnapshot &request,
+    TDS_SuplaSetSuplanResourceBindingsResult *result) {
+  if (!enabled_ || !associations()) return false;
   auto bindings = resourceBindings();
-  return bindings ? bindings->accept(peer, body, length)
-                  : SUPLA_RESULTCODE_UNKNOWN_ERROR;
-}
-bool SupLan::bindingSessionNeeded(uint8_t peer) {
-  const auto identity = associations() ? associations()->identity() : nullptr;
-  const auto owner = peers_ ? peers_->get(peer) : nullptr;
-  if (!identity || !identity->serverSyncComplete() || !owner ||
-      owner->destination || !peers_->hasActiveGrants(peer)) return false;
-  // Source must also send authoritative empty sets to withdraw old bindings.
-  const auto bindings = resourceBindings();
-  return bindings && bindings->sessionNeeded(peer);
-}
-bool SupLan::share(const TDS_SuplaEnsureResourceShare &request) {
-  return sdc && sdc->getSrpcLayer() &&
-         sdc->getSrpcLayer()->ensureResourceShare(request);
-}
-void SupLan::cancelShare() {
-  if (sdc && sdc->getSrpcLayer())
-    sdc->getSrpcLayer()->cancelEnsureResourceShare();
-}
-void SupLan::ensureResourceShareResult(
-    const TSD_SuplaEnsureResourceShareResult &result) {
-  if (resources_ && resources_->bindings)
-    resources_->bindings->ensureShareResult(result);
+  result->Result = bindings ? bindings->accept(request)
+                            : SUPLA_SUPLAN_RESULT_CAPACITY_EXCEEDED;
+  return true;
 }
 
 bool SupLan::admitDiagnostic(uint32_t now, uint32_t *suppressed) {
@@ -1181,8 +1125,6 @@ void SupLan::diagnostic(Supla::SupLan::DiagnosticEvent event, uint8_t peer,
 void SupLan::operationAcknowledged(uint8_t peerIndex,
                                    const Supla::SupLan::ResourceId &resource,
                                    uint32_t sequence, uint8_t result) {
-  if (resources_ && resources_->bindings && !resource.id)
-    resources_->bindings->acknowledged(peerIndex, result);
   uint8_t payload[5];
   putSuplaUint32(payload, sequence);
   payload[4] = result;

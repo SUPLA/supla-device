@@ -18,11 +18,14 @@ class SupLanPeerStore {
   enum Type : uint8_t { Source = 1, Destination = 2, Bindings = 3 };
   static constexpr const char *kKey = "sl-peers";
   static constexpr size_t kHeader = 7;
-  // Includes stable slot bytes, existing record encodings and outer TLVs.
+  // Binding v2 record layout: version, context[27], change revision[8],
+  // count and sorted pairs of big-endian channel ids. Count zero retains
+  // the revision until the association is revoked.
+  // Maximum per slot includes a Destination (72) and binding header (41).
   static constexpr size_t kMaximum =
-      9 + 105U * SUPLAN_MAX_PERSISTENT_PEERS +
+      9 + 113U * SUPLAN_MAX_PERSISTENT_PEERS +
       6U * (SUPLAN_MAX_TOTAL_ACL_ENTRIES + SUPLAN_MAX_TOTAL_EXPECTED_ENTRIES) +
-      12U * SUPLAN_MAX_RESOURCE_BINDINGS;
+      8U * SUPLAN_MAX_RESOURCE_BINDINGS;
   explicit SupLanPeerStore(Config *config) : config_(config) {
   }
   ~SupLanPeerStore();

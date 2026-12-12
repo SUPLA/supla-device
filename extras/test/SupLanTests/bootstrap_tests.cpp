@@ -607,12 +607,13 @@ TEST_F(SupLanBootstrap, PopulatedResetDurablyRemovesAllSupLanAuthorization) {
   TDS_SuplaSetSuplanSourceAssociationResult granted = {};
   ASSERT_TRUE(protocol->setSuplanSourceAssociation(source, &granted));
   ASSERT_EQ(granted.Result, SUPLA_SUPLAN_RESULT_OK);
-  uint8_t binding[13] = {1, 1, 1};
-  Supla::SupLan::putUint32(binding + 3, 501);
-  binding[7] = 1;
-  Supla::SupLan::putUint32(binding + 8, 602);
-  ASSERT_EQ(protocol->resourceBindings()->accept(0, binding, sizeof(binding)),
-            3);
+  TSD_SuplaSetSuplanResourceBindings binding = {};
+  binding.PeerContext = destination.PeerContext;
+  binding.AclRevision = destination.AclRevision;
+  binding.ChangeRevision = binding.BindingCount = 1;
+  binding.Bindings[0] = {501, 602};
+  ASSERT_EQ(protocol->resourceBindings()->accept(binding),
+            SUPLA_SUPLAN_RESULT_OK);
   ASSERT_EQ(protocol->resourceBindings()->bindingCount(), 1);
   ASSERT_TRUE(device.resetToFactorySettingsChecked());
   EXPECT_EQ(protocol->resourceBindings()->bindingCount(), 0);

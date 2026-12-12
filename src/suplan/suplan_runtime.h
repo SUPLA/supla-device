@@ -23,16 +23,6 @@ static const uint32_t kSuplaCallDeviceChannelExtendedValueChanged = 105;
 static const uint32_t kSuplaCallChannelSetValue = 110;
 static const uint32_t kSuplaCallActionTrigger = 700;
 
-struct BindingRetry {
-    uint64_t sessionId = 0;
-    uint32_t sequence = 0;
-    uint32_t lastTransmitMs = 0;
-    uint16_t length = 0;
-    uint8_t peerIndex = 0xff;
-    uint8_t attempts = 0;
-    uint8_t frame[39 + 12 * SUPLAN_MAX_BINDINGS_PER_PEER] = {};
-};
-
 // Synchronous observer only: must not reenter/mutate Runtime, block or retain
 // arguments. No logger/platform dependency and no per-resource allocation.
 enum class DiagnosticEvent : uint8_t {
@@ -73,11 +63,6 @@ class ApplicationPort {
   virtual void capacityLimited(const CapacityDiagnostic &) {}
   virtual void authorizationReplacing(const PeerContext &, const AclEntry *,
                                       uint16_t) {}
-  virtual BindingRetry *bindingRetry() { return nullptr; }
-  virtual bool bindingSessionNeeded(uint8_t) { return false; }
-  virtual uint8_t receiveBindings(uint8_t, const uint8_t *, size_t) {
-    return 24;
-  }
   // Advance an opaque cursor over locally supported Channels.
   virtual uint32_t nextDeviceReadChannel(const PeerContext &, uint16_t &) {
     return 0;
@@ -215,15 +200,10 @@ class Runtime {
           ApplicationPort *application, PeerTable *peers,
           const NodeAddress &localAddress, uint8_t suplaProtoVersion);
 
-  bool sendBindings(uint8_t peerIndex, const uint8_t *body, size_t length);
   void authorizationReplacing(const PeerContext &context,
                               const AclEntry *expected, uint16_t count) {
     if (application_)
       application_->authorizationReplacing(context, expected, count);
-  }
-  bool bindingsInFlight() const {
-    const auto retry = application_ ? application_->bindingRetry() : nullptr;
-    return retry && retry->length;
   }
   // True accepts a bounded logical READ dependency, not an enqueued frame or
   // delivered subscription. iterate() owns eventual dispatch/recovery. False
@@ -286,7 +266,6 @@ class Runtime {
 #endif  // SUPLAN_TESTING
 
  private:
-  void iterateBindingRetry(uint32_t now);
   struct PeerRecovery {
     uint32_t deadlineMs;
     uint32_t lastLocateMs;
@@ -337,14 +316,12 @@ class Runtime {
     uint32_t lastActivityMs;
     // Transport ordering for complete snapshots, independent of other DATA.
     // Both zero and UINT32_MAX are valid, so use an explicit discriminator.
-    uint32_t lastBindingSequence;
     uint32_t deviceReadSentMs;
     uint32_t deviceReadSequence;
     uint16_t deviceReadCursor;
     uint16_t peerRxMaxReassembledFrame;
     uint8_t peerIndex;
     bool used;
-    bool bindingSeen;
     bool deviceReadWaiting : 1;
     bool deviceReadAckPending : 1;
     bool deviceReadPublishing : 1;

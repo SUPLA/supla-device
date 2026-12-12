@@ -86,8 +86,6 @@ class Transport : public DatagramPort {
 };
 class Application : public ApplicationPort {
  public:
-  Supla::SupLan::BindingRetry retry;
-  Supla::SupLan::BindingRetry *bindingRetry() override { return &retry; }
   bool readResource(const ResourceId &, bool *eventOnly, uint8_t *out,
                     size_t capacity, size_t *length) override {
     *eventOnly = false;
@@ -262,25 +260,6 @@ TEST_F(DirectionalPeer, InterestPoolCountersVisitEveryConfiguredSlot) {
   sendRead();
   EXPECT_EQ(runtime.poolDiagnostics().interests.used, 0);
   runtime.clearInterests();
-}
-TEST_F(DirectionalPeer, BindingsBeyondTxEnvelopeRejectBeforeWriting) {
-  establish(1024, false);
-  std::vector<uint8_t> body(1 + 12 * 64);
-  body[0] = 64;
-  for (int i = 0; i < 64; ++i) {
-    auto entry = body.data() + 1 + 12 * i;
-    entry[0] = entry[1] = entry[6] = 1;
-    putUint32(entry + 2, resource.id);
-    putUint32(entry + 7, 60001 + i);
-  }
-  const auto bytes = reinterpret_cast<const uint8_t *>(&runtime);
-  const std::vector<uint8_t> before(bytes, bytes + sizeof(runtime));
-  const auto sent = transport.sent.size();
-  EXPECT_FALSE(runtime.sendBindings(peer, body.data(), body.size()));
-  EXPECT_EQ(transport.sent.size(), sent);
-  EXPECT_EQ(application.retry.length, 0);
-  EXPECT_EQ(std::memcmp(before.data(), &runtime, sizeof(runtime)), 0);
-  EXPECT_FALSE(runtime.sendBindings(peer, body.data(), SIZE_MAX));
 }
 #else
 TEST_F(DirectionalPeer, ResponderRetainsInitiatorLimitAfterConfirmation) {

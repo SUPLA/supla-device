@@ -236,8 +236,8 @@ bool logSupLanPacket(const char *direction, int callId, const char *callName,
     }
     case SUPLA_DS_CALL_ENSURE_SUPLAN_RESOURCE_ACCESS:
     case SUPLA_SD_CALL_ENSURE_SUPLAN_RESOURCE_ACCESS_RESULT:
-    case SUPLA_DS_CALL_ENSURE_SUPLAN_RESOURCE_SHARE:
-    case SUPLA_SD_CALL_ENSURE_SUPLAN_RESOURCE_SHARE_RESULT:
+    case SUPLA_SD_CALL_SET_SUPLAN_RESOURCE_BINDINGS:
+    case SUPLA_DS_CALL_SET_SUPLAN_RESOURCE_BINDINGS_RESULT:
     case SUPLA_SD_CALL_REMOTE_CHANNEL_STATE:
       SUPLA_LOG_DEBUG("SRPC %s %s(%d) size=%zu", direction, callName, callId,
                       size);
@@ -328,10 +328,10 @@ const char *safeCallName(int callId) {
       return "ENSURE_SUPLAN_RESOURCE_ACCESS";
     case SUPLA_SD_CALL_ENSURE_SUPLAN_RESOURCE_ACCESS_RESULT:
       return "ENSURE_SUPLAN_RESOURCE_ACCESS_RESULT";
-    case SUPLA_DS_CALL_ENSURE_SUPLAN_RESOURCE_SHARE:
-      return "ENSURE_SUPLAN_RESOURCE_SHARE";
-    case SUPLA_SD_CALL_ENSURE_SUPLAN_RESOURCE_SHARE_RESULT:
-      return "ENSURE_SUPLAN_RESOURCE_SHARE_RESULT";
+    case SUPLA_SD_CALL_SET_SUPLAN_RESOURCE_BINDINGS:
+      return "SET_SUPLAN_RESOURCE_BINDINGS";
+    case SUPLA_DS_CALL_SET_SUPLAN_RESOURCE_BINDINGS_RESULT:
+      return "SET_SUPLAN_RESOURCE_BINDINGS_RESULT";
     case SUPLA_SD_CALL_REMOTE_CHANNEL_STATE:
       return "REMOTE_CHANNEL_STATE";
     case SUPLA_DS_CALL_SET_DEVICE_CONFIG:
@@ -744,9 +744,7 @@ Supla::Protocol::SuplaSrpc::SuplaSrpc(SuplaDeviceClass *sdc, int version)
       writeFailure(false),
       ownsSelectedCertificate(false),
       versionErrorDisconnectPending(false),
-      shareResponsePending(false),
       ensureResponsePending(false),
-      discardShareResponse(false),
       discardEnsureResponse(false),
       connectionPending(false) {
   setSuplaCACert(::suplaCACert);
@@ -1336,18 +1334,10 @@ void Supla::messageReceived(void *srpc,
 #endif
         break;
 
-      case SUPLA_SD_CALL_ENSURE_SUPLAN_RESOURCE_SHARE_RESULT:
-        if (rd.data.sd_ensure_suplan_resource_share_result &&
-            suplaSrpc->acceptShareResult()) {
-          for (auto layer = Supla::Protocol::ProtocolLayer::first(); layer;
-               layer = layer->next()) {
-            if (layer->getSdc() == suplaSrpc->getSdc())
-              layer->ensureResourceShareResult(
-                  *rd.data.sd_ensure_suplan_resource_share_result);
-          }
-        }
+      case SUPLA_SD_CALL_SET_SUPLAN_RESOURCE_BINDINGS:
+        suplaSrpc->onSetSuplanResourceBindings(
+            rd.data.sd_set_suplan_resource_bindings);
         break;
-
       case SUPLA_SD_CALL_SUPLAN_DEVICE_IDENTITIES:
         suplaSrpc->onDeviceIdentities(rd.data.sd_suplan_device_identities);
         break;
@@ -1729,16 +1719,11 @@ void Supla::Protocol::SuplaSrpc::onRegisterResult(
 #ifndef ARDUINO_ARCH_AVR
       ensureResponsePending = false;
       discardEnsureResponse = false;
-      shareResponsePending = false;
-      discardShareResponse = false;
       serverIdentityState.registrationSucceeded();
       for (auto layer = Supla::Protocol::ProtocolLayer::first(); layer;
            layer = layer->next()) {
         if (layer->getSdc() == sdc && layer->remoteChannels()) {
           layer->remoteChannels()->serverReconnected();
-          const auto resources = layer->remoteResources();
-          if (resources && resources->bindings)
-            resources->bindings->serverReconnected();
         }
       }
 #endif  // !ARDUINO_ARCH_AVR
@@ -1924,6 +1909,31 @@ void Supla::Protocol::SuplaSrpc::onSetSuplanDestinationAssociation(
   }
 #endif  // !ARDUINO_ARCH_AVR
   srpc_ds_async_set_suplan_destination_association_result(srpc, &result);
+}
+
+void Supla::Protocol::SuplaSrpc::onSetSuplanResourceBindings(
+    const unsigned char *payload) {
+  if (!payload || !srpc || !client || !client->isSecure()) return;
+  const Device::ResourceBindingSnapshot request(payload);
+  TDS_SuplaSetSuplanResourceBindingsResult result = {};
+  result.PeerContext = request.context();
+  result.ChangeRevision = request.changeRevision();
+  result.Result = SUPLA_SUPLAN_RESULT_UNSUPPORTED;
+#ifndef ARDUINO_ARCH_AVR
+  if (effectiveSrpcVersion(version) >= SUPLA_SUPLAN_MIN_PROTO_VERSION &&
+      serverIdentityState.capable()) {
+    if (!isRegisteredAndReady()) {
+      result.Result = SUPLA_SUPLAN_RESULT_INVALID_ARGUMENT;
+    } else {
+      for (auto layer = Supla::Protocol::ProtocolLayer::first(); layer;
+               layer = layer->next()) {
+        if (layer->getSdc() == sdc &&
+            layer->setSuplanResourceBindings(request, &result)) break;
+      }
+    }
+  }
+#endif  // !ARDUINO_ARCH_AVR
+  srpc_ds_async_set_suplan_resource_bindings_result(srpc, &result);
 }
 
 void Supla::Protocol::SuplaSrpc::onDeviceIdentities(
@@ -2199,10 +2209,8 @@ bool Supla::Protocol::SuplaSrpc::iterate(uint32_t _millis) {
   // assigned to another request on this connection. Close outside callbacks;
   // normal bootstrap reevaluates demand, leaving LAN authorization intact.
   // Another layer can enqueue after the loop's _millis was sampled.
-  const uint32_t ensureNow =
-      (ensureResponsePending || shareResponsePending) ? millis() : _millis;
-  if ((ensureResponsePending && ensureNow - ensureRequestStartedMs >= 10000) ||
-      (shareResponsePending && ensureNow - shareRequestStartedMs >= 10000)) {
+  const uint32_t ensureNow = ensureResponsePending ? millis() : _millis;
+  if (ensureResponsePending && ensureNow - ensureRequestStartedMs >= 10000) {
     SUPLA_LOG_WARNING("ENSURE response timeout; reconnecting SRPC");
     disconnect();
     scheduleReconnect(ensureNow);
@@ -3296,9 +3304,7 @@ void Supla::Protocol::SuplaSrpc::initializeSrpc() {
 void Supla::Protocol::SuplaSrpc::deinitializeSrpc() {
 #ifndef ARDUINO_ARCH_AVR
   if (serverStream) serverStream->disconnected();
-  shareResponsePending = false;
   ensureResponsePending = false;
-  discardShareResponse = false;
   discardEnsureResponse = false;
   serverIdentityState.disconnected();
 #endif  // !ARDUINO_ARCH_AVR
@@ -3315,36 +3321,6 @@ void Supla::Protocol::SuplaSrpc::deinitializeSrpc() {
 void Supla::Protocol::SuplaSrpc::setChannelConflictResolver(
     Supla::Device::ChannelConflictResolver *resolver) {
   channelConflictResolver = resolver;
-}
-
-bool Supla::Protocol::SuplaSrpc::ensureResourceShare(
-    const TDS_SuplaEnsureResourceShare &request) {
-#ifndef ARDUINO_ARCH_AVR
-  if (!client || !client->isSecure()) return false;
-  if (effectiveSrpcVersion(version) < SUPLA_SUPLAN_MIN_PROTO_VERSION ||
-      !serverIdentityState.capable() ||
-      !isRegisteredAndReady() || !serverIdentityState.serverSyncComplete() ||
-      shareResponsePending) return false;
-  auto wire = request;
-  const auto id = srpc_ds_async_ensure_suplan_resource_share(srpc, &wire);
-  if (id > 0) {
-    shareResponsePending = true;
-    discardShareResponse = false;
-    shareRequestStartedMs = millis();
-  }
-  return id > 0;
-#else
-  (void)request;
-  return false;
-#endif
-}
-bool Supla::Protocol::SuplaSrpc::acceptShareResult() {
-  if (!shareResponsePending || !client || !client->isSecure()) return false;
-  const bool accept = !discardShareResponse &&
-      millis() - shareRequestStartedMs < 10000;
-  shareResponsePending = false;
-  discardShareResponse = false;
-  return accept;
 }
 
 bool Supla::Protocol::SuplaSrpc::ensureResourceAccess(

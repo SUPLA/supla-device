@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "resource_binding_fixture.h"
@@ -211,12 +212,16 @@ TEST_F(SupLanBindings, FirstBindingCreatesOwnerAndOomRejectsInstallation) {
   ASSERT_EQ(adapter.remoteResources()->bindings, nullptr);
   auto body = binding();
   failSupLanAllocationAfter(0);
-  const auto result = adapter.receiveBindings(0, body.data(), body.size());
+  TDS_SuplaSetSuplanResourceBindingsResult reply = {};
+  ASSERT_TRUE(adapter.setSuplanResourceBindings(
+      ResourceBindingSnapshot(snapshot(0, body)), &reply));
   failSupLanAllocationAfter(-1);
-  EXPECT_EQ(result, SUPLA_RESULTCODE_UNKNOWN_ERROR);
+  EXPECT_EQ(reply.Result, SUPLA_SUPLAN_RESULT_CAPACITY_EXCEEDED);
   EXPECT_EQ(adapter.remoteResources()->bindings, nullptr);
   EXPECT_LT(PeerStoreTest::size(storage, "slb_0"), 0);
-  ASSERT_EQ(adapter.receiveBindings(0, body.data(), body.size()), 3);
+  ASSERT_TRUE(adapter.setSuplanResourceBindings(
+      ResourceBindingSnapshot(snapshot(0, body)), &reply));
+  ASSERT_EQ(reply.Result, SUPLA_SUPLAN_RESULT_OK);
   ASSERT_NE(adapter.remoteResources()->bindings, nullptr);
   EXPECT_EQ(adapter.remoteResources()->bindings->bindingCount(), 1);
 }
@@ -224,23 +229,76 @@ TEST_F(SupLanBindings, FirstBindingCreatesOwnerAndOomRejectsInstallation) {
 TEST_F(SupLanBindings, EmptySetNeedsNoDestinationAndFailedInstallIsRetryable) {
   auto manager = adapter.resourceBindings();
   ASSERT_NE(manager, nullptr);
-  const uint8_t empty = 0;
   const auto body = binding();
   failSupLanAllocationAfter(0);
-  EXPECT_EQ(manager->accept(0, &empty, 1), 3);
-  EXPECT_EQ(manager->accept(0, body.data(), body.size()), 26);
+  EXPECT_EQ(manager->accept(snapshot(0, {}, 2)), SUPLA_SUPLAN_RESULT_OK);
+  EXPECT_EQ(manager->accept(snapshot(0, body, 3)),
+            SUPLA_SUPLAN_RESULT_CAPACITY_EXCEEDED);
   failSupLanAllocationAfter(-1);
   EXPECT_EQ(manager->bindingCount(), 0);
-  EXPECT_LT(PeerStoreTest::size(storage, "slb_0"), 0);
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  EXPECT_EQ(PeerStoreTest::size(storage, "slb_0"), 37);
+  ASSERT_EQ(manager->accept(snapshot(0, body, 3)), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_EQ(manager->bindingCount(), 1);
 }
 
+TEST_F(SupLanBindings, FirstCommitFailureReleasesDestinationUntilRetry) {
+  auto manager = adapter.resourceBindings();
+  const auto q = snapshot(0, binding());
+  storage.failCommit = true;
+  EXPECT_EQ(manager->accept(q), SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
+  storage.failCommit = false;
+  // A retry must allocate again, even if Config exposes the staged record.
+  failSupLanAllocationAfter(0);
+  EXPECT_EQ(manager->accept(q), SUPLA_SUPLAN_RESULT_CAPACITY_EXCEEDED);
+  failSupLanAllocationAfter(-1);
+  EXPECT_EQ(manager->bindingCount(), 0);
+  ASSERT_EQ(manager->accept(q), SUPLA_SUPLAN_RESULT_OK);
+  EXPECT_EQ(manager->bindingCount(), 1);
+}
+
+TEST_F(SupLanBindings, AcceptedMapCanStoreBindingsBeforeSyncButCannotActuate) {
+  ASSERT_TRUE(identity.registrationStarted());
+  identity.registrationSucceeded();
+  TSD_SuplaDeviceIdentities ids = {};
+  ids.DeviceId = 202;
+  ids.ChannelCount = 5;
+  for (int i = 0; i < 5; ++i) ids.ChannelId[i] = 601 + i;
+  ids.ChannelId[0] = 701;
+  ASSERT_EQ(identity.accept(ids).Result, SUPLA_SUPLAN_RESULT_OK);
+  ASSERT_TRUE(identity.identityTransition());
+  ++request.AclRevision;
+  ASSERT_EQ(associations.accept(request).Result, SUPLA_SUPLAN_RESULT_OK);
+  auto manager = adapter.resourceBindings();
+  EXPECT_EQ(manager->accept(snapshot(0, {{1002, 604}})),
+            SUPLA_SUPLAN_RESULT_NOT_AUTHORIZED);
+  ++request.AclRevision;
+  request.Resources[0] = {kResourceTypeDevice, 101, kPermissionRead};
+  ASSERT_EQ(associations.accept(request).Result, SUPLA_SUPLAN_RESULT_OK);
+  EXPECT_EQ(manager->accept(snapshot(0, {{701, 604}})),
+            SUPLA_SUPLAN_RESULT_NOT_AUTHORIZED);
+  ASSERT_EQ(manager->accept(snapshot(0, binding())), SUPLA_SUPLAN_RESULT_OK);
+  manager->iterate(time.value);
+  EXPECT_EQ(manager->bindingCount(), 1);
+  EXPECT_EQ(adapter.remoteResources()->consumerCount(), 0);
+  bool configured = true;
+  EXPECT_FALSE(manager->relayDemand(3, &configured));
+  EXPECT_FALSE(configured);
+  identity.syncDone();
+  associations.refreshOwnership();
+  manager->iterate(time.value);
+  EXPECT_EQ(adapter.remoteResources()->consumerCount(), 1);
+  hvacSample(true);
+  EXPECT_TRUE(manager->relayDemand(3, &configured));
+  EXPECT_TRUE(configured);
+}
+
 TEST_F(SupLanBindings, RetainedBindingRestoresWithoutServerOrExplicitGetter) {
-  auto body = binding();
-  uint8_t record[41] = {1};
+  uint8_t record[45] = {2};
   memcpy(record + 1, peers.get(0)->contextBytes, 27);
-  memcpy(record + 28, body.data(), body.size());
+  putUint64(record + 28, 1);
+  record[36] = 1;
+  putUint32(record + 37, 1001);
+  putUint32(record + 41, 604);
   ASSERT_TRUE(PeerStoreTest::write(
       storage, "slb_0", reinterpret_cast<char *>(record), sizeof(record)));
   ASSERT_TRUE(storage.commit());
@@ -273,10 +331,12 @@ TEST_F(SupLanBindings, LazyInventoryFailureBlocksRevokeWithoutAllocating) {
 }
 
 TEST_F(SupLanBindings, RevokeDoesNotNeedToAllocateRetainedBindingOwner) {
-  const auto body = binding();
-  uint8_t record[41] = {1};
+  uint8_t record[45] = {2};
   memcpy(record + 1, peers.get(0)->contextBytes, 27);
-  memcpy(record + 28, body.data(), body.size());
+  putUint64(record + 28, 1);
+  record[36] = 1;
+  putUint32(record + 37, 1001);
+  putUint32(record + 41, 604);
   ASSERT_TRUE(PeerStoreTest::write(storage, "slb_0",
       reinterpret_cast<char *>(record), sizeof(record)));
   ASSERT_TRUE(storage.commit());
@@ -296,137 +356,12 @@ TEST_F(SupLanBindings, RevokeDoesNotNeedToAllocateRetainedBindingOwner) {
   EXPECT_EQ(adapter.remoteResources()->bindings, nullptr);
 }
 
-TEST_F(SupLanBindings, LateHvacTargetCreatesBindingOwner) {
-  ASSERT_EQ(adapter.remoteResources()->bindings, nullptr);
-  auto candidate = bindingConfig(9001, 0);
-  ASSERT_EQ(hvac->handleChannelConfig(&candidate, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  EXPECT_EQ(adapter.remoteResources()->bindings, nullptr);
-  adapter.iterate(time.value);
-  EXPECT_NE(adapter.remoteResources()->bindings, nullptr);
-}
-
-TEST_F(SupLanBindings, DynamicallyAddedHvacStartsBindingFeature) {
-  ASSERT_EQ(adapter.remoteResources()->bindings, nullptr);
-  auto candidate = bindingConfig(9001, 0);
-  FollowupHvac added(&output);
-  added.getChannel()->setDefault(SUPLA_CHANNELFNC_HVAC_THERMOSTAT);
-  added.onLoadConfig(nullptr);
-  added.onInit();
-  ASSERT_EQ(added.handleChannelConfig(&candidate, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  EXPECT_EQ(adapter.remoteResources()->bindings, nullptr);
-  adapter.iterate(time.value);
-  EXPECT_NE(adapter.remoteResources()->bindings, nullptr);
-}
-
-TEST_F(SupLanBindings, BindingConfigReconciliationIsEventDriven) {
-  auto counted = static_cast<FollowupHvac *>(hvac);
+TEST_F(SupLanBindings, RemoteHvacTargetDoesNotAllocateSourceBindingOwner) {
   auto config = bindingConfig(9001, 0);
   ASSERT_EQ(hvac->handleChannelConfig(&config, false),
             SUPLA_CONFIG_RESULT_TRUE);
   adapter.iterate(time.value);
-  auto manager = adapter.remoteResources()->bindings;
-  ASSERT_NE(manager, nullptr);
-  const int initial = counted->discoveryChecks;
-  ASSERT_GT(initial, 0);
-  for (int i = 0; i < 100; ++i) manager->iterate(++time.value);
-  EXPECT_EQ(counted->discoveryChecks, initial);
-
-  // Config changes coalesce; callback does no discovery or provisioning.
-  const int shares = adapter.shares;
-  adapter.notifyConfigChange(hvac->getChannelNumber());
-  adapter.notifyConfigChange(hvac->getChannelNumber());
-  EXPECT_EQ(counted->discoveryChecks, initial);
-  EXPECT_EQ(adapter.shares, shares);
-  manager->iterate(++time.value);
-  EXPECT_EQ(counted->discoveryChecks, initial + 1);
-
-  manager->serverReconnected();
-  for (int i = 0; i < 100; ++i) manager->iterate(++time.value);
-  EXPECT_EQ(counted->discoveryChecks, initial + 1);
-
-  // Persistence failure never blocks a newly accepted runtime dependency.
-  storage.failCommit = true;
-  config = bindingConfig(9002, 0);
-  ASSERT_EQ(hvac->handleChannelConfig(&config, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  manager->iterate(++time.value);
-  const int changed = counted->discoveryChecks;
-  for (int i = 0; i < 100; ++i) manager->iterate(++time.value);
-  EXPECT_EQ(counted->discoveryChecks, changed);
-  storage.failCommit = false;
-  time.advance(5001);
-  storage.saveIfNeeded();
-  manager->iterate(++time.value);
-  EXPECT_EQ(counted->discoveryChecks, changed);
-
-  // Mapping revision is checked even when callers drive the manager directly.
-  ASSERT_TRUE(identity.registrationStarted());
-  identity.registrationSucceeded();
-  TSD_SuplaDeviceIdentities ids = {};
-  ids.DeviceId = 202;
-  ids.ChannelCount = 5;
-  for (int i = 0; i < 5; ++i) ids.ChannelId[i] = 601 + i;
-  ASSERT_EQ(identity.accept(ids).Result, SUPLA_SUPLAN_RESULT_OK);
-  identity.syncDone();
-  manager->iterate(++time.value);
-  EXPECT_GT(counted->discoveryChecks, changed);
-}
-
-TEST_F(SupLanBindings, BindingBootDiscoveryRetriesLazyAllocation) {
-  auto config = bindingConfig(9001, 0);
-  ASSERT_EQ(hvac->handleChannelConfig(&config, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  hvac->onLoadConfig(nullptr);
-  ASSERT_EQ(hvac->bindingTarget(0), ChannelReference::server(9001));
-  adapter.onInit();
-  failSupLanAllocationAfter(0);
-  adapter.iterate(++time.value);
   EXPECT_EQ(adapter.remoteResources()->bindings, nullptr);
-  failSupLanAllocationAfter(-1);
-  adapter.iterate(++time.value);
-  ASSERT_NE(adapter.remoteResources()->bindings, nullptr);
-  EXPECT_EQ(adapter.shares, 1);
-  EXPECT_EQ(adapter.lastShare.DestinationResource.ResourceId, 9001);
-}
-
-TEST_F(SupLanBindings, OutgoingAllocationFailureRetriesDiscovery) {
-  auto manager = adapter.resourceBindings();
-  ASSERT_NE(manager, nullptr);
-  auto config = bindingConfig(9001, 0);
-  ASSERT_EQ(hvac->handleChannelConfig(&config, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  failSupLanAllocationAfter(0);
-  manager->iterate(++time.value);
-  failSupLanAllocationAfter(-1);
-  EXPECT_EQ(adapter.shares, 0);
-  manager->iterate(++time.value);
-  EXPECT_EQ(adapter.shares, 1);
-  EXPECT_EQ(adapter.lastShare.DestinationResource.ResourceId, 9001);
-}
-
-TEST_F(SupLanBindings, SupersededPendingBindingsReleaseIntentSlots) {
-  auto config = bindingConfig(9001, 0);
-  ASSERT_EQ(hvac->handleChannelConfig(&config, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  auto manager = adapter.resourceBindings();
-  manager->iterate(++time.value);
-  for (int i = 0; i < SUPLAN_MAX_BINDING_INTENTS + 2; ++i) {
-    const uint32_t target = 9002 + i;
-    config = bindingConfig(target, 0);
-    ASSERT_EQ(hvac->handleChannelConfig(&config, false),
-              SUPLA_CONFIG_RESULT_TRUE);
-    manager->iterate(++time.value);
-    // Completion concerns the superseded request, never the new target.
-    TSD_SuplaEnsureResourceShareResult result = {};
-    result.Result = SUPLA_SUPLAN_RESULT_OK;
-    result.DestinationDeviceId = 303;
-    manager->ensureShareResult(result);
-    manager->iterate(++time.value);
-    EXPECT_EQ(adapter.shares, i + 2);
-    EXPECT_EQ(adapter.lastShare.DestinationResource.ResourceId, target);
-  }
 }
 
 TEST_F(SupLanBindings, BindingDiscoveryWithoutRemoteTargetsDoesNotAllocate) {
@@ -437,7 +372,7 @@ TEST_F(SupLanBindings, BindingDiscoveryWithoutRemoteTargetsDoesNotAllocate) {
   EXPECT_EQ(adapter.remoteResources()->bindings, nullptr);
 }
 
-TEST_F(SupLanBindings, SourceGrantStillRequestsSessionForEmptyBindingSet) {
+TEST_F(SupLanBindings, SourceGrantAloneNeedsNoBindingSession) {
   ASSERT_EQ(adapter.remoteResources()->bindings, nullptr);
   TSDS_SuplaSetSuplanSourceAssociation source = {};
   source.PeerContext = {1, 0, 1, 202, 1, 303, identity.rootEpoch(), 1};
@@ -450,8 +385,8 @@ TEST_F(SupLanBindings, SourceGrantStillRequestsSessionForEmptyBindingSet) {
   EXPECT_EQ(adapter.remoteResources()->bindings, nullptr);
   Supla::Device::failSupLanAllocationAfter(-1);
   adapter.iterate(++time.value);
-  ASSERT_NE(adapter.remoteResources()->bindings, nullptr);
-  EXPECT_TRUE(adapter.bindingSessionNeeded(1));
+  EXPECT_EQ(adapter.remoteResources()->bindings, nullptr);
+  EXPECT_EQ(runtime.diagnostics().sessionInitTx, 0u);
 }
 
 TEST_F(SupLanBindings, RelayBindingStatusDistinguishesUnknownAndConfigured) {
@@ -461,12 +396,11 @@ TEST_F(SupLanBindings, RelayBindingStatusDistinguishesUnknownAndConfigured) {
   manager->iterate(time.value);
   EXPECT_EQ(manager->relayBindingStatus(3), RelayBindingStatus::None);
   auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   // Configuration remains visible with no session and no received value.
   EXPECT_EQ(manager->relayBindingStatus(3), RelayBindingStatus::Configured);
   EXPECT_EQ(manager->relayBindingStatus(4), RelayBindingStatus::None);
-  const uint8_t empty = 0;
-  ASSERT_EQ(manager->accept(0, &empty, 1), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, {}, 2)), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_EQ(manager->relayBindingStatus(3), RelayBindingStatus::None);
   manager->attachAssociations(nullptr);
   EXPECT_EQ(manager->relayBindingStatus(3), RelayBindingStatus::Unknown);
@@ -480,15 +414,17 @@ TEST_F(SupLanBindings,
   manager->iterate(time.value);
   auto body = binding();
   storage.failWrite = true;
-  EXPECT_EQ(manager->accept(0, body.data(), body.size()), 0);
+  EXPECT_EQ(manager->accept(snapshot(0, body)),
+            SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
   EXPECT_EQ(manager->bindingCount(), 0);
   storage.failWrite = false;
   storage.failCommit = true;
-  EXPECT_EQ(manager->accept(0, body.data(), body.size()), 0);
+  EXPECT_EQ(manager->accept(snapshot(0, body)),
+            SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
   EXPECT_EQ(manager->bindingCount(), 0);
   storage.failCommit = false;
   const int commits = storage.commits;
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_EQ(storage.commits, commits + 1);
   EXPECT_EQ(manager->bindingCount(), 1);
   storage.reboot();
@@ -496,16 +432,17 @@ TEST_F(SupLanBindings,
   manager->iterate(time.value);
   EXPECT_EQ(manager->bindingCount(), 1);
 
-  const uint8_t empty = 0;
   storage.failWrite = true;
-  EXPECT_EQ(manager->accept(0, &empty, 1), 0);
+  EXPECT_EQ(manager->accept(snapshot(0, {}, 2)),
+            SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
   EXPECT_EQ(manager->bindingCount(), 1);
   storage.failWrite = false;
   storage.failCommit = true;
-  EXPECT_EQ(manager->accept(0, &empty, 1), 0);
+  EXPECT_EQ(manager->accept(snapshot(0, {}, 2)),
+            SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
   EXPECT_EQ(manager->bindingCount(), 1);
   storage.failCommit = false;
-  ASSERT_EQ(manager->accept(0, &empty, 1), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, {}, 2)), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_EQ(manager->bindingCount(), 0);
   storage.failedBlobSizeKey.clear();
   storage.reboot();
@@ -530,7 +467,7 @@ TEST_F(SupLanBindings, BindingStatusWithoutFirstServerIdentityIsNone) {
 TEST_F(SupLanBindings, BindingStatusRestoresBeforeSessionAndDuringTransition) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   // Remove an unrelated channel: the relay's old map remains trustworthy.
   ASSERT_TRUE(sensor->getChannel()->prepareForRemoval());
   ASSERT_TRUE(identity.identityTransition());
@@ -549,7 +486,7 @@ TEST_F(SupLanBindings,
        BindingStatusRestoresWithoutSessionAndUnknownMapIsConservative) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   storage.reboot();
   identity.load(&storage);
   manager->attachAssociations(&associations);
@@ -564,7 +501,7 @@ TEST_F(SupLanBindings,
 TEST_F(SupLanBindings, BindingStatusSurvivesTemporaryAuthorityLoss) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   manager->iterate(time.value);
   hvacSample(true);
   manager->iterate(time.value);
@@ -593,7 +530,7 @@ TEST_F(SupLanBindings, BindingStatusSurvivesTemporaryAuthorityLoss) {
 TEST_F(SupLanBindings, BindingReadFailureStaysUnknownAndRetriesAfterOneSecond) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   manager->attachAssociations(&associations);
   storage.failedBlobKey = "sl-peers";
   const auto events = storage.events.size();
@@ -617,7 +554,7 @@ TEST_F(SupLanBindings, BindingReadFailureStaysUnknownAndRetriesAfterOneSecond) {
 TEST_F(SupLanBindings, BindingInvalidStoreIsRemovedAndLoadsEmpty) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   auto record = PeerStoreTest::record(storage, "slb_0");
   record[0] = 42;
   ASSERT_TRUE(PeerStoreTest::write(storage, "slb_0",
@@ -636,7 +573,7 @@ TEST_F(SupLanBindings, BindingInvalidStoreIsRemovedAndLoadsEmpty) {
 TEST_F(SupLanBindings, BindingStatusMissingIdentityWithRetainedMapIsUnknown) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   ASSERT_TRUE(storage.eraseKey("sl-identity"));
   ASSERT_TRUE(storage.commit());
   identity.load(&storage);
@@ -661,7 +598,7 @@ TEST_F(SupLanBindings, BindingStatusMissingIdentityWithRetainedMapIsUnknown) {
 TEST_F(SupLanBindings, BindingStatusMissingPeerDoesNotDeleteStoredAssignment) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   runtime.clearPeer(0);
   peers.removePeer(0);
   ASSERT_TRUE(PeerStoreTest::erase(storage, "sl-peer-0"));
@@ -682,7 +619,7 @@ TEST_F(SupLanBindings, BindingStatusMissingPeerDoesNotDeleteStoredAssignment) {
 TEST_F(SupLanBindings, BindingFunctionChangeKeepsInactiveAssignment) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   manager->iterate(time.value);
   hvacSample(true);
   manager->iterate(time.value);
@@ -704,106 +641,61 @@ TEST_F(SupLanBindings, BindingFunctionChangeKeepsInactiveAssignment) {
   EXPECT_TRUE(manager->relayDemand(3, &configured));
 }
 
-TEST_F(SupLanBindings, BindingStatusKeepsLocalAuthoritySetWithoutPeer) {
-  PeerContext context = {kAuthorityLocal, 0x1234,
-      {kNodeIdLocal, 1}, {kNodeIdLocal, 2}, 123, 1};
-  uint8_t key[32];
-  std::memset(key, 0x61, sizeof(key));
-  AclEntry expected = {{kResourceTypeChannel, (1u << 16) | 7},
-                       kPermissionRead};
-  uint8_t peer = 0xff;
-  ASSERT_TRUE(peers.addPeer(&context, key, 1, &expected, 1, &peer, true));
-  auto body = binding();
-  putUint32(body.data() + 3, expected.resource.id);
-  auto manager = adapter.resourceBindings();
-  ASSERT_EQ(manager->accept(peer, body.data(), body.size()), 3);
-  EXPECT_EQ(manager->relayBindingStatus(3), RelayBindingStatus::Configured);
-  runtime.clearPeer(peer);
-  peers.removePeer(peer);
-  time.advance(2000);
-  manager->iterate(time.value);
-  // A missing LOCAL peer is not a durable unlink; keep the stored set.
-  EXPECT_EQ(manager->relayBindingStatus(3), RelayBindingStatus::Configured);
-  EXPECT_EQ(manager->bindingCount(), 1);
-  EXPECT_GT(PeerStoreTest::size(storage, "slb_0"), 0);
+TEST_F(SupLanBindings, ServerSnapshotCannotInstallLocalAuthorityBindings) {
+  auto q = snapshot(0, binding());
+  q.PeerContext.AuthorityType = kAuthorityLocal;
+  q.PeerContext.AuthorityId = 1234;
+  EXPECT_EQ(adapter.resourceBindings()->accept(q),
+            SUPLA_SUPLAN_RESULT_INVALID_ARGUMENT);
+  EXPECT_EQ(adapter.resourceBindings()->bindingCount(), 0);
 }
 
-TEST_F(SupLanBindings, BindingReloadDropsPreviousConsumer) {
-  PeerContext context = {kAuthorityLocal, 0x1234,
-      {kNodeIdLocal, 1}, {kNodeIdLocal, 2}, 123, 1};
-  uint8_t key[32];
-  std::memset(key, 0x61, sizeof(key));
-  AclEntry expected = {{kResourceTypeChannel, (1u << 16) | 7},
-                       kPermissionRead};
-  uint8_t peer = 0xff;
-  ASSERT_TRUE(peers.addPeer(&context, key, 1, &expected, 1, &peer, true));
-  auto body = binding();
-  putUint32(body.data() + 3, expected.resource.id);
+TEST_F(SupLanBindings, FailedCommitStillNeedsActivationAfterAnotherPeerWrites) {
   auto manager = adapter.resourceBindings();
-  ASSERT_EQ(manager->accept(peer, body.data(), body.size()), 3);
-  manager->iterate(time.value);
-  const uint32_t consumer = 0x40000 + SUPLAN_MAX_RESOURCE_BINDINGS - 1;
-  ASSERT_TRUE(adapter.remoteResources()->hasConsumer(consumer));
-  manager->invalidateServerScope();  // LOCAL sets survive, but must reload.
-  std::vector<uint8_t> record(PeerStoreTest::size(storage, "slb_0"));
-  ASSERT_TRUE(PeerStoreTest::read(storage, "slb_0",
-      reinterpret_cast<char *>(record.data()), record.size()));
-  ASSERT_TRUE(encodePeerContext(&context, record.data() + 1));
-  ASSERT_TRUE(PeerStoreTest::write(storage, "slb_0",
-      reinterpret_cast<const char *>(record.data()), record.size()));
-  ASSERT_TRUE(storage.commit());
-  manager->authorizationReplacing(context, &expected, 1);
-  EXPECT_TRUE(adapter.remoteResources()->hasConsumer(consumer));
-  manager->attachAssociations(&associations);
-  EXPECT_FALSE(adapter.remoteResources()->hasConsumer(consumer));
-  manager->iterate(time.value);
+  auto other = request;
+  ++other.PeerContext.SourceNodeId;
+  other.Resources[0].ResourceId = 1002;
+  ASSERT_EQ(associations.accept(other).Result, SUPLA_SUPLAN_RESULT_OK);
+  const auto q = snapshot(0, binding());
+  storage.failCommit = true;
+  EXPECT_EQ(manager->accept(q), SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
+  storage.failCommit = false;
+  ASSERT_EQ(manager->accept(snapshot(1, {{1002, 604}})),
+            SUPLA_SUPLAN_RESULT_OK);
   EXPECT_EQ(manager->bindingCount(), 1);
-  EXPECT_EQ(manager->relayBindingStatus(3), RelayBindingStatus::Configured);
+  ASSERT_EQ(manager->accept(q), SUPLA_SUPLAN_RESULT_OK);
+  EXPECT_EQ(manager->bindingCount(), 2);
 }
 
-TEST_F(SupLanBindings,
-       BindingMigrationRejectsIoFailureAndPreservesLocalRecord) {
-  auto body = binding();
-  std::array<uint8_t, 41> record = {};
-  record[0] = 1;
-  PeerContext context = {kAuthorityLocal, 0x1234,
-      {kNodeIdLocal, 1}, {kNodeIdLocal, 2}, 123, 1};
-  ASSERT_TRUE(encodePeerContext(&context, record.data() + 1));
-  std::memcpy(record.data() + 28, body.data(), body.size());
-  ASSERT_TRUE(validBindingRecord(record.data(), record.size()));
-  ASSERT_TRUE(PeerStoreTest::write(storage, "slb_0",
-      reinterpret_cast<const char *>(record.data()), record.size()));
-  ASSERT_TRUE(storage.commit());
-  std::array<uint8_t, ServerMigration::kPrefix> fence = {};
-  fence[2] = 1;  // Full SERVER-scope change, LOCAL binding must survive.
-  ServerMigration migration = {fence.data()};
-  storage.failedBlobKey = "sl-peers";
-  EXPECT_FALSE(migration.migrate(&storage));
-  storage.failedBlobKey.clear();
-  EXPECT_EQ(PeerStoreTest::size(storage, "slb_0"),
-            static_cast<int>(record.size()));
-  ASSERT_TRUE(migration.migrate(&storage));
+TEST_F(SupLanBindings, SnapshotRevisionSurvivesWithdrawalAndReboot) {
+  auto manager = adapter.resourceBindings();
+  auto q = snapshot(0, binding(), 0x100000001ULL);
+  ++q.AclRevision;
+  EXPECT_EQ(manager->accept(q), SUPLA_SUPLAN_RESULT_STALE_REVISION);
+  --q.AclRevision;
+  EXPECT_EQ(manager->accept(q), SUPLA_SUPLAN_RESULT_OK);
+  auto empty = snapshot(0, {}, q.ChangeRevision);
+  EXPECT_EQ(manager->accept(empty), SUPLA_SUPLAN_RESULT_REVISION_CONFLICT);
+  ++empty.ChangeRevision;
+  ASSERT_EQ(manager->accept(empty), SUPLA_SUPLAN_RESULT_OK);
   storage.reboot();
-  std::array<uint8_t, 41> restored = {};
-  ASSERT_TRUE(PeerStoreTest::read(storage, "slb_0",
-      reinterpret_cast<char *>(restored.data()), restored.size()));
-  EXPECT_EQ(restored, record);
+  manager->attachAssociations(&associations);
+  EXPECT_EQ(manager->accept(q), SUPLA_SUPLAN_RESULT_STALE_REVISION);
+  EXPECT_EQ(manager->accept(empty), SUPLA_SUPLAN_RESULT_OK);
+  EXPECT_EQ(manager->bindingCount(), 0);
 }
 
 TEST_F(SupLanBindings, MigrationRemovesStoreExceedingProfileBounds) {
   const int count = SUPLAN_MAX_BINDINGS_PER_PEER + 1;
   ASSERT_LE(count, UINT8_MAX);
-  std::vector<uint8_t> record(29 + 12 * count);
-  record[0] = 1;
-  record[28] = count;
-  PeerContext context = {kAuthorityLocal, 0x1234,
-      {kNodeIdLocal, 1}, {kNodeIdLocal, 2}, 123, 1};
-  ASSERT_TRUE(encodePeerContext(&context, record.data() + 1));
+  std::vector<uint8_t> record(37 + 8 * count);
+  record[0] = 2;
+  memcpy(record.data() + 1, peers.get(0)->contextBytes, 27);
+  putUint64(record.data() + 28, 1);
+  record[36] = count;
   for (int i = 0; i < count; ++i) {
-    auto entry = record.data() + 29 + 12 * i;
-    entry[0] = entry[1] = entry[6] = 1;
-    putUint32(entry + 2, 1001 + i);
-    putUint32(entry + 7, 604);
+    putUint32(record.data() + 37 + 8 * i, 1001 + i);
+    putUint32(record.data() + 41 + 8 * i, 604);
   }
   ASSERT_TRUE(validBindingRecord(record.data(), record.size()));
   ASSERT_TRUE(PeerStoreTest::write(storage, "slb_0",
@@ -846,12 +738,11 @@ TEST_F(SupLanBindings,
        BindingStatusEmptySurvivesRestartAndScopeFenceIsUnknown) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   std::vector<char> oldRecord(PeerStoreTest::size(storage, "slb_0"));
   ASSERT_TRUE(PeerStoreTest::read(
       storage, "slb_0", oldRecord.data(), oldRecord.size()));
-  const uint8_t empty = 0;
-  ASSERT_EQ(manager->accept(0, &empty, 1), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, {}, 2)), SUPLA_SUPLAN_RESULT_OK);
   storage.reboot();
   manager->attachAssociations(&associations);
   manager->iterate(time.value);
@@ -873,7 +764,7 @@ TEST_F(SupLanBindings,
        AssociationAndBindingRevokeShareOneCommitAndFailureBoundary) {
   auto manager = adapter.resourceBindings();
   const auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   auto revoke = request;
   revoke.AclRevision = 2;
   revoke.ResourceCount = 0;
@@ -910,7 +801,7 @@ TEST_F(SupLanBindings,
 TEST_F(SupLanBindings, RevokeDoesNotReadAfterCommitOrWaitForBindingLoadRetry) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   manager->attachAssociations(&associations);
   storage.failedBlobKey = "sl-peers";
   manager->iterate(time.value);  // Failed load arms the one-second limiter.
@@ -934,65 +825,28 @@ TEST_F(SupLanBindings, BindingPresenceMetadataFollowsSuccessfulWrites) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
   EXPECT_FALSE(associations.bindingsStored());
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_TRUE(associations.bindingsStored());
-  const uint8_t empty = 0;
   storage.failCommit = true;
-  EXPECT_NE(manager->accept(0, &empty, 1), 3);
+  EXPECT_NE(manager->accept(snapshot(0, {}, 2)), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_TRUE(associations.bindingsStored());
   storage.failCommit = false;
-  ASSERT_EQ(manager->accept(0, &empty, 1), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, {}, 2)), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_FALSE(associations.bindingsStored());
-}
-
-TEST_F(SupLanBindings, LocalBindingMigrationMatchesRamAndStorage) {
-  PeerContext context = {kAuthorityLocal, 0x1234,
-      {kNodeIdLocal, 1}, {kNodeIdLocal, 2}, 123, 1};
-  uint8_t key[32];
-  std::memset(key, 0x61, sizeof(key));
-  AclEntry expected = {{kResourceTypeChannel, (1u << 16) | 7}, kPermissionRead};
-  uint8_t peer = 0xff;
-  ASSERT_TRUE(peers.addPeer(&context, key, 1, &expected, 1, &peer, true));
-  auto body = binding();
-  putUint32(body.data() + 3, expected.resource.id);
-  auto manager = adapter.resourceBindings();
-  ASSERT_EQ(manager->accept(peer, body.data(), body.size()), 3);
-  std::array<uint8_t, ServerMigration::kPrefix + 6> fence = {};
-  fence[2] = 1;
-  fence[3] = 1;
-  fence[ServerMigration::kPrefix + 1] = 0x5c;  // 604 in the fence encoding.
-  fence[ServerMigration::kPrefix + 2] = 0x02;
-  ServerMigration migration = {fence.data()};
-  ASSERT_TRUE(migration.migrate(&storage));
-  manager->migrate(&identity, migration);
-  EXPECT_EQ(manager->bindingCount(), 1);  // Full SERVER fence preserves LOCAL.
-  EXPECT_TRUE(associations.bindingsStored());
-  manager->attachAssociations(&associations);
-  manager->iterate(time.value);
-  EXPECT_EQ(manager->bindingCount(), 1);
-  fence[2] = 0;  // Selective deletion prunes the target in every authority.
-  ASSERT_TRUE(migration.migrate(&storage));
-  manager->migrate(&identity, migration);
-  EXPECT_EQ(manager->bindingCount(), 0);
-  EXPECT_FALSE(associations.bindingsStored());
-  storage.reboot();
-  manager->attachAssociations(&associations);
-  manager->iterate(time.value);
-  EXPECT_EQ(manager->bindingCount(), 0);
 }
 
 TEST_F(SupLanBindings, BindingDurabilityRebootRevocationAndEmpty) {
   auto body = binding();
   auto manager = adapter.resourceBindings();
   storage.failCommit = true;
-  EXPECT_NE(manager->accept(0, body.data(), body.size()), 3);
+  EXPECT_NE(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_EQ(manager->bindingCount(), 0);
   storage.failCommit = false;
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_EQ(manager->bindingCount(), 1);
   // A repeated identical set is already durable: acknowledged, not rewritten.
   const auto events = storage.events.size();
-  EXPECT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  EXPECT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_EQ(storage.events.size(), events);
   manager->iterate(time.value);
   hvacSample(true);
@@ -1030,15 +884,12 @@ TEST_F(SupLanBindings, BindingCapacityIsAtomicAndIndependentOfRemoteCache) {
     request.Resources[0] = {2, static_cast<uint32_t>(101 + peer),
                             SUPLA_SUPLAN_PERMISSION_READ};
     ASSERT_EQ(associations.accept(request).Result, SUPLA_SUPLAN_RESULT_OK);
-    std::vector<uint8_t> body(1 + 12 * count, 0);
-    body[0] = count;
+    Edges body;
     for (int i = 0; i < count; ++i) {
-      auto entry = body.data() + 1 + 12 * i;
-      entry[0] = entry[1] = entry[6] = 1;
-      putUint32(entry + 2, 1001 + peer * perPeer + i);
-      putUint32(entry + 7, 604);
+      body.push_back({static_cast<uint32_t>(1001 + peer * perPeer + i),
+                      static_cast<uint32_t>(604)});
     }
-    ASSERT_EQ(manager->accept(peer, body.data(), body.size()), 3);
+    ASSERT_EQ(manager->accept(snapshot(peer, body)), SUPLA_SUPLAN_RESULT_OK);
     remaining -= count;
     ++peer;
   }
@@ -1050,46 +901,43 @@ TEST_F(SupLanBindings, BindingCapacityIsAtomicAndIndependentOfRemoteCache) {
   request.Resources[0].ResourceId = 101 + peer;
   ASSERT_EQ(associations.accept(request).Result, SUPLA_SUPLAN_RESULT_OK);
   const auto before = storage.events.size();
-  EXPECT_EQ(manager->accept(peer, overflow.data(), overflow.size()), 26);
+  EXPECT_EQ(manager->accept(snapshot(peer, overflow)),
+            SUPLA_SUPLAN_RESULT_CAPACITY_EXCEEDED);
   EXPECT_EQ(storage.events.size(), before);
   EXPECT_EQ(manager->bindingCount(), SUPLAN_MAX_RESOURCE_BINDINGS);
-  uint8_t empty = 0;
-  EXPECT_EQ(manager->accept(0, &empty, 1), 3);
-  EXPECT_EQ(manager->accept(peer, overflow.data(), overflow.size()), 3);
+  EXPECT_EQ(manager->accept(snapshot(0, {}, 2)), SUPLA_SUPLAN_RESULT_OK);
+  EXPECT_EQ(manager->accept(snapshot(peer, overflow)), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_GT(storage.events.size(), writes);
 }
 
 TEST_F(SupLanBindings,
-       ReorderedDurableBindingSetSkipsStorageEvenWhenWritesFail) {
+       NoncanonicalBindingOrderIsRejectedBeforeStorage) {
   request.AclRevision++;
   request.ResourceCount = 2;
   request.Resources[1] = {1, 1002, 1};
   ASSERT_EQ(associations.accept(request).Result, SUPLA_SUPLAN_RESULT_OK);
   const auto first = binding();
-  std::vector<uint8_t> body(25, 0);
-  body[0] = 2;
-  std::memcpy(body.data() + 1, first.data() + 1, 12);
-  std::memcpy(body.data() + 13, first.data() + 1, 12);
-  putUint32(body.data() + 15, 1002);
+  Edges body = {{1001, 604}, {1002, 604}};
   auto manager = adapter.resourceBindings();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   storage.reboot();
   manager->attachAssociations(&associations);
   manager->iterate(time.value);
-  std::swap_ranges(body.begin() + 1, body.begin() + 13, body.begin() + 13);
+  std::swap(body[0], body[1]);
   const auto events = storage.events.size();
   storage.failWrite = storage.failCommit = true;
-  EXPECT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  EXPECT_EQ(manager->accept(snapshot(0, body)),
+            SUPLA_SUPLAN_RESULT_INVALID_ARGUMENT);
   EXPECT_EQ(storage.events.size(), events);
   // A different set still needs a successful durable transaction.
-  EXPECT_NE(manager->accept(0, first.data(), first.size()), 3);
+  EXPECT_NE(manager->accept(snapshot(0, first, 2)), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_EQ(manager->bindingCount(), 2);
 }
 
 TEST_F(SupLanBindings, BindingEventsTrackTargetChangesAndSameTickSnapshots) {
   auto manager = adapter.resourceBindings();
   const auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   manager->iterate(time.value);
   hvacSample(true);
   manager->iterate(time.value);
@@ -1129,18 +977,15 @@ TEST_F(SupLanBindings,
     request.PeerContext.SourceNodeId = 101 + destinationCount;
     request.AclRevision = 2;
     request.ResourceCount = count;
-    std::vector<uint8_t> body(1 + 12 * count);
-    body[0] = count;
+    Edges body;
     for (int i = 0; i < count; ++i) {
       const uint32_t id = 1001 + destinationCount * 100 + i;
       request.Resources[i] = {1, id, 1};
-      auto entry = body.data() + 1 + 12 * i;
-      entry[0] = entry[1] = entry[6] = 1;
-      putUint32(entry + 2, id);
-      putUint32(entry + 7, 604);
+      body.push_back({static_cast<uint32_t>(id), static_cast<uint32_t>(604)});
     }
     ASSERT_EQ(associations.accept(request).Result, SUPLA_SUPLAN_RESULT_OK);
-    ASSERT_EQ(bindings->accept(destinationCount, body.data(), body.size()), 3);
+    ASSERT_EQ(bindings->accept(snapshot(destinationCount, body)),
+              SUPLA_SUPLAN_RESULT_OK);
     remaining -= count;
     ++destinationCount;
   }
@@ -1205,8 +1050,8 @@ TEST_F(SupLanBindings,
   ++request.AclRevision;
   ASSERT_EQ(associations.accept(request).Result, SUPLA_SUPLAN_RESULT_OK);
   auto body = binding();
-  putUint32(body.data() + 3, 70001);
-  ASSERT_EQ(bindings->accept(0, body.data(), body.size()), 3);
+  body.front().SourceChannelId = 70001;
+  ASSERT_EQ(bindings->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   bindings->iterate(time.value);
   EXPECT_EQ(bindings->bindingCount(),
             SUPLAN_MAX_RESOURCE_BINDINGS - SUPLAN_MAX_BINDINGS_PER_PEER + 1);
@@ -1224,7 +1069,7 @@ TEST_F(SupLanBindings,
 TEST_F(SupLanBindings, BindingGraceUsesFreshArrivalNotCachedPollAndLiveTtl) {
   auto body = binding();
   auto manager = adapter.resourceBindings();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   manager->iterate(time.value);
   time.advance(1000);
   hvacSample(true, 1000);
@@ -1253,8 +1098,7 @@ TEST_F(SupLanBindings, BindingGraceUsesFreshArrivalNotCachedPollAndLiveTtl) {
   time.advance(899999);
   manager->iterate(time.value);
   EXPECT_TRUE(manager->relayDemand(3, &configured));
-  const uint8_t empty = 0;
-  ASSERT_EQ(manager->accept(0, &empty, 1), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, {}, 2)), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_FALSE(manager->relayDemand(3, &configured));
 }
 
@@ -1266,7 +1110,7 @@ TEST_F(SupLanBindings, BindingWithNoConsumerSlotCannotBorrowAnotherCache) {
   hvacSample(true, 0);
   auto manager = adapter.resourceBindings();
   auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   manager->iterate(time.value);
   bool configured = false;
   EXPECT_FALSE(manager->relayDemand(3, &configured));
@@ -1285,13 +1129,9 @@ TEST_F(SupLanBindings,
   request.Resources[1] = {1, 1002, 1};
   ASSERT_EQ(associations.accept(request).Result, SUPLA_SUPLAN_RESULT_OK);
   auto first = binding();
-  std::vector<uint8_t> body(25, 0);
-  body[0] = 2;
-  std::memcpy(body.data() + 1, first.data() + 1, 12);
-  std::memcpy(body.data() + 13, first.data() + 1, 12);
-  putUint32(body.data() + 15, 1002);
+  Edges body = {{1001, 604}, {1002, 604}};
   auto manager = adapter.resourceBindings();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   manager->iterate(time.value);
   hvacSample(true, 0);
   TDS_SuplaDeviceChannel_E state = {};
@@ -1304,8 +1144,8 @@ TEST_F(SupLanBindings,
   bool configured;
   EXPECT_TRUE(manager->relayDemand(3, &configured));
   // Complete replacement keeps only the inactive second contributor.
-  putUint32(first.data() + 3, 1002);
-  ASSERT_EQ(manager->accept(0, first.data(), first.size()), 3);
+  first.front().SourceChannelId = 1002;
+  ASSERT_EQ(manager->accept(snapshot(0, first, 2)), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_FALSE(manager->relayDemand(3, &configured));
   EXPECT_EQ(manager->bindingCount(), 1);
 }
@@ -1318,15 +1158,11 @@ TEST_F(SupLanBindings, LargeProfileRetainsInactiveRelayDemand) {
     request.PeerContext.SourceNodeId = 301 + source;
     request.AclRevision = 1;
     request.ResourceCount = channels;
-    std::vector<uint8_t> body(1 + 12 * channels, 0);
-    body[0] = channels;
+    Edges body;
     for (int channel = 0; channel < channels; ++channel) {
       const uint32_t id = 2000 + source * 100 + channel;
       request.Resources[channel] = {1, id, 1};
-      auto entry = body.data() + 1 + 12 * channel;
-      entry[0] = entry[1] = entry[6] = 1;
-      putUint32(entry + 2, id);
-      putUint32(entry + 7, 604);
+      body.push_back({static_cast<uint32_t>(id), static_cast<uint32_t>(604)});
     }
     std::vector<bool> known(SUPLAN_MAX_PERSISTENT_PEERS);
     for (uint8_t i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i)
@@ -1336,7 +1172,7 @@ TEST_F(SupLanBindings, LargeProfileRetainsInactiveRelayDemand) {
     for (uint8_t i = 0; i < SUPLAN_MAX_PERSISTENT_PEERS; ++i)
       if (peers.get(i) && !known[i]) peer = i;
     ASSERT_NE(peer, 0xff);
-    ASSERT_EQ(manager->accept(peer, body.data(), body.size()), 3);
+    ASSERT_EQ(manager->accept(snapshot(peer, body)), SUPLA_SUPLAN_RESULT_OK);
   }
   ASSERT_EQ(manager->bindingCount(), sources * channels);
   manager->iterate(time.value);
@@ -1346,16 +1182,16 @@ TEST_F(SupLanBindings, LargeProfileRetainsInactiveRelayDemand) {
 }
 #endif  // SUPLAN_PROFILE == SUPLAN_PROFILE_LARGE
 
-TEST_F(SupLanBindings, BindingRejectsUnknownRoleTargetAndGenerationReplaces) {
+TEST_F(SupLanBindings,
+       BindingRejectsUnauthorizedSourceTargetAndGenerationReplaces) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
-  body[1] = 2;
-  EXPECT_NE(manager->accept(0, body.data(), body.size()), 3);
-  body[1] = 1;
-  putUint32(body.data() + 8, 601);
-  EXPECT_NE(manager->accept(0, body.data(), body.size()), 3);
+  body.front().SourceChannelId = 9999;
+  EXPECT_NE(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
+  body.front() = {1001, 601};
+  EXPECT_NE(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   body = binding();
-  EXPECT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  EXPECT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   request.PeerContext.PeerGeneration++;
   request.PeerKey[0]++;
   EXPECT_EQ(associations.accept(request).Result, SUPLA_SUPLAN_RESULT_OK);
@@ -1546,364 +1382,6 @@ TEST_F(SupLanBindings,
   EXPECT_EQ(hvac->supLanFunction(), internal);
 }
 
-TEST_F(SupLanBindings,
-       SourceFirstEnsureUsesRealHvacDesiredConfigAndSyncBarrier) {
-  TChannelConfig_HVAC wire;
-  hvac->copyFullChannelConfigTo(&wire);
-  wire.MainThermometerChannelId = wire.AuxThermometerChannelId = 0;
-  wire.BinarySensorChannelId = wire.MasterThermostatChannelId = 0;
-  wire.PumpSwitchChannelId = 9001;
-  wire.HeatOrColdSourceSwitchChannelId = 0;
-  TSD_ChannelConfig config = {};
-  config.Func = SUPLA_CHANNELFNC_HVAC_THERMOSTAT;
-  config.ConfigSize = sizeof(wire);
-  std::memcpy(config.Config, &wire, sizeof(wire));
-  ASSERT_EQ(hvac->handleChannelConfig(&config, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  auto manager = adapter.resourceBindings();
-  identity.disconnected();
-  manager->iterate(time.value);
-  EXPECT_EQ(adapter.shares, 0);
-  ASSERT_TRUE(identity.registrationStarted());
-  identity.registrationSucceeded();
-  TSD_SuplaDeviceIdentities ids = {};
-  ids.DeviceId = 202;
-  ids.ChannelCount = 5;
-  for (int i = 0; i < 5; ++i) ids.ChannelId[i] = 601 + i;
-  ASSERT_EQ(identity.accept(ids).Result, SUPLA_SUPLAN_RESULT_OK);
-  identity.syncDone();
-  manager->iterate(time.value);
-  ASSERT_EQ(adapter.shares, 1);
-  EXPECT_EQ(adapter.lastShare.SourceResource.ResourceId, 605);
-  EXPECT_EQ(adapter.lastShare.DestinationResource.ResourceId, 9001);
-  EXPECT_EQ(adapter.lastShare.Permissions, SUPLA_SUPLAN_PERMISSION_READ);
-  TSD_SuplaEnsureResourceShareResult result = {};
-  result.Result = SUPLA_SUPLAN_RESULT_OK;
-  result.DestinationDeviceId = 303;
-  manager->ensureShareResult(result);
-  manager->iterate(time.value);
-  EXPECT_EQ(adapter.shares, 1);
-}
-
-TEST_F(SupLanBindings, BlockedShareDoesNotStarveProvisionedBinding) {
-  TSDS_SuplaSetSuplanSourceAssociation source = {};
-  source.PeerContext = {1, 0, 1, 202, 1, 303, identity.rootEpoch(), 1};
-  source.AclRevision = 1;
-  source.AclEntryCount = 1;
-  source.Acl[0] = {1, 605, 1};
-  ASSERT_EQ(associations.accept(source).Result, SUPLA_SUPLAN_RESULT_OK);
-  auto config = bindingConfig(9001, 9002);
-  ASSERT_EQ(hvac->handleChannelConfig(&config, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  auto manager = adapter.resourceBindings();
-  time.advance(1000);
-  manager->iterate(time.value);
-  ASSERT_EQ(adapter.shares, 1);
-  TSD_SuplaEnsureResourceShareResult result = {};
-  result.Result = SUPLA_SUPLAN_RESULT_OK;
-  result.DestinationDeviceId = 303;
-  manager->ensureShareResult(result);
-  manager->iterate(time.value);
-  ASSERT_EQ(adapter.shares, 2);
-  // A genuinely unresolved route still prevents a partial complete snapshot.
-  EXPECT_EQ(datagrams.locates, 0);
-  result.Result = SUPLA_SUPLAN_RESULT_NOT_AUTHORIZED;
-  manager->ensureShareResult(result);
-  manager->iterate(time.value);
-  EXPECT_GT(datagrams.locates, 0);
-  const int shares = adapter.shares;
-  manager->iterate(time.value);
-  EXPECT_EQ(adapter.shares, shares);
-  manager->serverReconnected();
-  manager->iterate(time.value);
-  EXPECT_EQ(adapter.shares, shares + 1);
-}
-
-TEST_F(SupLanBindings, OverflowingBindingIntentsDoNotStarveIndependentPeer) {
-  if (SUPLAN_MAX_BINDING_INTENTS < 2) {
-    GTEST_SKIP() << "Independent peer progress and reclamation require "
-                   "at least two intent slots";
-  }
-  const int extraHvacCount = (SUPLAN_MAX_BINDING_INTENTS + 2) / 2;
-  if (extraHvacCount + 5 > SUPLA_CHANNELMAXCOUNT) {
-    GTEST_SKIP() << "The default Large intent pool exceeds this topology's "
-                   "two references per HVAC within the 128-channel limit";
-  }
-  std::vector<std::unique_ptr<FollowupHvac>> extra;
-  for (int i = 0; i < extraHvacCount; ++i) {
-    extra.emplace_back(new FollowupHvac(&output));
-    extra.back()->onLoadConfig(nullptr);
-    extra.back()->onInit();
-  }
-  ASSERT_TRUE(identity.registrationStarted());
-  identity.registrationSucceeded();
-  TSD_SuplaDeviceIdentities ids = {};
-  ids.DeviceId = 202;
-  ids.ChannelCount = 5 + extra.size();
-  for (int i = 0; i < ids.ChannelCount; ++i) ids.ChannelId[i] = 601 + i;
-  ASSERT_EQ(identity.accept(ids).Result, SUPLA_SUPLAN_RESULT_OK);
-  identity.syncDone();
-
-  TSDS_SuplaSetSuplanSourceAssociation source = {};
-  source.PeerContext = {1, 0, 1, 202, 1, 303, identity.rootEpoch(), 1};
-  source.AclRevision = 1;
-  source.AclEntryCount = 1;
-  source.Acl[0] = {2, 202, 1};
-  ASSERT_EQ(associations.accept(source).Result, SUPLA_SUPLAN_RESULT_OK);
-  source.PeerContext.DestinationNodeId = 404;
-  source.Acl[0] = {1, 605, 1};
-  source.Flags = SUPLA_SUPLAN_SOURCE_FLAG_RETURN_PEER_KEY;
-  const auto accepted = associations.accept(source);
-  ASSERT_EQ(accepted.Result, SUPLA_SUPLAN_RESULT_OK);
-
-  PeerContext context;
-  ASSERT_TRUE(decodePeerContext(peers.get(2)->contextBytes, &context));
-  PeerTable destinationPeers;
-  uint8_t destinationPeer;
-  const AclEntry expected = {{1, 605}, 1};
-  ASSERT_TRUE(destinationPeers.addPeer(&context, accepted.PeerKey, 1,
-      &expected, 1, &destinationPeer, true));
-  IdlePort destinationPort;
-  destinationPort.time = &time;
-  destinationPort.address = {0x0200007f, 2016};
-  datagrams.linked = &destinationPort;
-  destinationPort.linked = &datagrams;
-  BindingReceiver receiver;
-  Runtime destination(&crypto, &destinationPort, &receiver, &destinationPeers,
-                      {1, 404}, 29);
-  auto config = bindingConfig(9001, 0);
-  ASSERT_EQ(hvac->handleChannelConfig(&config, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  int requestedIntents = 1;
-  for (size_t i = 0; i < extra.size(); ++i) {
-    const bool singleTarget = i + 1 == extra.size() &&
-        SUPLAN_MAX_BINDING_INTENTS % 2 == 0;
-    config = bindingConfig(9002 + 2 * i, singleTarget ? 0 : 9003 + 2 * i);
-    requestedIntents += singleTarget ? 1 : 2;
-    ASSERT_EQ(extra[i]->handleChannelConfig(&config, false),
-              SUPLA_CONFIG_RESULT_TRUE);
-  }
-  auto manager = adapter.resourceBindings();
-  ASSERT_GT(requestedIntents, SUPLAN_MAX_BINDING_INTENTS);
-  int completed = 0;
-  for (int i = 0; i < 300; ++i) {
-    time.advance(10);
-    manager->iterate(time.value);
-    if (adapter.shares != completed) {
-      ++completed;
-      TSD_SuplaEnsureResourceShareResult result = {};
-      result.Result = SUPLA_SUPLAN_RESULT_OK;
-      result.DestinationDeviceId =
-          adapter.lastShare.DestinationResource.ResourceId == 9001 ? 404 : 303;
-      manager->ensureShareResult(result);
-    }
-    runtime.iterate();
-    destination.iterate();
-  }
-  EXPECT_EQ(completed, SUPLAN_MAX_BINDING_INTENTS);
-  ASSERT_EQ(receiver.snapshots.size(), 1U);
-  ASSERT_EQ(receiver.snapshots.front().size(), 13U);
-  EXPECT_EQ(getUint32(receiver.snapshots.front().data() + 3), 605U);
-  EXPECT_EQ(getUint32(receiver.snapshots.front().data() + 8), 9001U);
-
-  const auto locates = datagrams.locates;
-  config = bindingConfig(0, 0);
-  const int released = std::max(1,
-      (SUPLAN_MAX_BINDING_INTENTS - SUPLAN_MAX_BINDINGS_PER_PEER + 2) / 2);
-  ASSERT_LE(static_cast<size_t>(released), extra.size());
-  for (int i = 0; i < released; ++i)
-    ASSERT_EQ(extra[i]->handleChannelConfig(&config, false),
-              SUPLA_CONFIG_RESULT_TRUE);
-  for (int i = 0; i < 150; ++i) {
-    time.advance(10);
-    manager->iterate(time.value);
-    if (adapter.shares != completed) {
-      ++completed;
-      TSD_SuplaEnsureResourceShareResult result = {};
-      result.Result = SUPLA_SUPLAN_RESULT_OK;
-      result.DestinationDeviceId = 303;
-      manager->ensureShareResult(result);
-    }
-    runtime.iterate();
-    destination.iterate();
-  }
-  EXPECT_GT(completed, SUPLAN_MAX_BINDING_INTENTS);
-  EXPECT_GT(datagrams.locates, locates);
-  EXPECT_EQ(receiver.snapshots.size(), 1U);
-  datagrams.linked = nullptr;
-}
-
-TEST_F(SupLanBindings, MissingPeerAuthorizationDoesNotStarveOtherPeer) {
-  TSDS_SuplaSetSuplanSourceAssociation source = {};
-  source.PeerContext = {1, 0, 1, 202, 1, 303, identity.rootEpoch(), 1};
-  source.AclRevision = 1;
-  source.AclEntryCount = 1;
-  source.Acl[0] = {1, 604, 1};  // Unrelated grant keeps this peer installed.
-  ASSERT_EQ(associations.accept(source).Result, SUPLA_SUPLAN_RESULT_OK);
-  source.PeerContext.DestinationNodeId = 404;
-  source.Acl[0].ResourceId = 605;
-  ASSERT_EQ(associations.accept(source).Result, SUPLA_SUPLAN_RESULT_OK);
-  auto config = bindingConfig(9001, 9002);
-  ASSERT_EQ(hvac->handleChannelConfig(&config, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  auto manager = adapter.resourceBindings();
-  time.advance(1000);
-  manager->iterate(time.value);
-  for (int i = 0; i < 2; ++i) {
-    ASSERT_EQ(adapter.shares, i + 1);
-    TSD_SuplaEnsureResourceShareResult result = {};
-    result.Result = SUPLA_SUPLAN_RESULT_OK;
-    result.DestinationDeviceId =
-        adapter.lastShare.DestinationResource.ResourceId == 9001 ? 303 : 404;
-    manager->ensureShareResult(result);
-    manager->iterate(time.value);
-  }
-  EXPECT_GT(datagrams.locates, 0);
-}
-
-TEST_F(SupLanBindings, TransientShareFailureRetriesWithoutDeclaringEmpty) {
-  TSDS_SuplaSetSuplanSourceAssociation source = {};
-  source.PeerContext = {1, 0, 1, 202, 1, 303, identity.rootEpoch(), 1};
-  source.AclRevision = 1;
-  source.AclEntryCount = 1;
-  source.Acl[0] = {1, 605, 1};
-  ASSERT_EQ(associations.accept(source).Result, SUPLA_SUPLAN_RESULT_OK);
-  auto config = bindingConfig(9001, 0);
-  ASSERT_EQ(hvac->handleChannelConfig(&config, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  auto manager = adapter.resourceBindings();
-  time.advance(1000);
-  manager->iterate(time.value);
-  ASSERT_EQ(adapter.shares, 1);
-  TSD_SuplaEnsureResourceShareResult result = {};
-  result.Result = SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR;
-  manager->ensureShareResult(result);
-  time.advance(999);
-  manager->iterate(time.value);
-  EXPECT_EQ(adapter.shares, 1);
-  EXPECT_EQ(datagrams.locates, 0);
-  time.advance(1);
-  manager->iterate(time.value);
-  EXPECT_EQ(adapter.shares, 2);
-  result.Result = SUPLA_SUPLAN_RESULT_OK;
-  result.DestinationDeviceId = 303;
-  manager->ensureShareResult(result);
-  manager->iterate(time.value);
-  EXPECT_GT(datagrams.locates, 0);
-}
-
-TEST_F(SupLanBindings,
-       AcceptedRemovalPublishesEmptyBindingsDespitePersistenceFailure) {
-  ScopedCryptoTestState rng{5};
-  TSDS_SuplaSetSuplanSourceAssociation source = {};
-  source.PeerContext = {1, 0, 1, 202, 1, 303, identity.rootEpoch(), 1};
-  source.AclRevision = 1;
-  source.Flags = SUPLA_SUPLAN_SOURCE_FLAG_RETURN_PEER_KEY;
-  source.AclEntryCount = 1;
-  source.Acl[0] = {1, 605, 1};
-  const auto provisioned = associations.accept(source);
-  ASSERT_EQ(provisioned.Result, SUPLA_SUPLAN_RESULT_OK);
-  ASSERT_EQ(provisioned.PeerKeySize, 32);
-  PeerContext context;
-  ASSERT_TRUE(decodePeerContext(peers.get(1)->contextBytes, &context));
-  PeerTable destinationPeers;
-  const AclEntry expected = {{kResourceTypeChannel, 605}, kPermissionRead};
-  uint8_t destinationPeer;
-  ASSERT_TRUE(destinationPeers.addPeer(&context, provisioned.PeerKey, 1,
-                                      &expected, 1, &destinationPeer, true));
-  IdlePort destinationPort;
-  destinationPort.time = &time;
-  destinationPort.address = {0x0200007f, 2016};
-  datagrams.linked = &destinationPort;
-  destinationPort.linked = &datagrams;
-  BindingReceiver receiver;
-  Runtime destination(&crypto, &destinationPort, &receiver, &destinationPeers,
-                      {1, 303}, 29);
-  auto manager = adapter.resourceBindings();
-  auto pump = [&]() {
-    for (int i = 0; i < 200; ++i) {
-      time.advance(10);
-      manager->iterate(time.value);
-      runtime.iterate();
-      destination.iterate();
-    }
-  };
-  auto config = bindingConfig(9001, 0);
-  ASSERT_EQ(hvac->handleChannelConfig(&config, false),
-            SUPLA_CONFIG_RESULT_TRUE);
-  ASSERT_TRUE(storage.commit());  // Durable old Source fallback.
-  manager->iterate(time.value);
-  ASSERT_EQ(adapter.shares, 1);
-  TSD_SuplaEnsureResourceShareResult result = {};
-  result.Result = SUPLA_SUPLAN_RESULT_OK;
-  result.DestinationDeviceId = 303;
-  manager->ensureShareResult(result);
-  pump();
-  EXPECT_GT(datagrams.locates, 0);
-  EXPECT_GT(destination.diagnostics().locateRx, 0);
-  EXPECT_EQ(destination.diagnostics().invalidLocateDrop, 0);
-  EXPECT_GT(runtime.diagnostics().locateReplyRx, 0);
-  EXPECT_GT(runtime.diagnostics().sessionEstablished, 0);
-  EXPECT_GT(destination.diagnostics().sessionEstablished, 0);
-  ASSERT_EQ(receiver.snapshots.size(), 1);
-  ASSERT_EQ(receiver.snapshots[0].size(), 13);
-  EXPECT_EQ(receiver.snapshots[0][0], 1);
-  EXPECT_EQ(getUint32(receiver.snapshots[0].data() + 8), 9001);
-  ASSERT_FALSE(runtime.bindingsInFlight());
-
-  // Invalid input never changes the active configuration or topology.
-  auto invalid = bindingConfig(0, 0);
-  invalid.ConfigSize = 1;
-  ASSERT_EQ(hvac->handleChannelConfig(&invalid, false),
-            SUPLA_CONFIG_RESULT_DATA_ERROR);
-  pump();
-  EXPECT_EQ(receiver.snapshots.size(), 1U);
-  EXPECT_EQ(hvac->bindingTarget(0), ChannelReference::server(9001));
-
-  // Accepted removal is authoritative even while persistence keeps failing.
-  auto unset = bindingConfig(0, 0);
-  storage.failCommit = true;
-  ASSERT_EQ(hvac->handleChannelConfig(&unset, false), SUPLA_CONFIG_RESULT_TRUE);
-  pump();
-  ASSERT_EQ(receiver.snapshots.size(), 2U);
-  ASSERT_EQ(receiver.snapshots[1].size(), 1U);
-  EXPECT_EQ(receiver.snapshots[1][0], 0);
-  time.advance(5001);
-  storage.saveIfNeeded();
-  EXPECT_FALSE(runtime.bindingsInFlight());
-  // Source loses its newer RAM config, while Destination keeps Count=0.
-  storage.reboot();
-  hvac->onLoadConfig(nullptr);
-  ASSERT_EQ(hvac->bindingTarget(0), ChannelReference::server(9001));
-  ASSERT_TRUE(identity.registrationStarted());
-  identity.registrationSucceeded();
-  delete manager;
-  adapter.remoteResources()->bindings = nullptr;
-  manager = adapter.resourceBindings();
-  ASSERT_NE(manager, nullptr);
-  pump();
-  EXPECT_EQ(receiver.snapshots.size(), 2U);
-  TSD_SuplaDeviceIdentities ids = {};
-  ids.DeviceId = 202;
-  ids.ChannelCount = 5;
-  for (int i = 0; i < 5; ++i) ids.ChannelId[i] = 601 + i;
-  ASSERT_EQ(identity.accept(ids).Result, SUPLA_SUPLAN_RESULT_OK);
-  // Identity alone is insufficient: the latest Server config must arrive.
-  pump();
-  EXPECT_EQ(receiver.snapshots.size(), 2U);
-  ASSERT_EQ(hvac->handleChannelConfig(&unset, false), SUPLA_CONFIG_RESULT_TRUE);
-  identity.syncDone();
-  pump();
-  ASSERT_EQ(receiver.snapshots.size(), 3U);
-  EXPECT_EQ(receiver.snapshots.back(), std::vector<uint8_t>({0}));
-  storage.failCommit = false;
-  time.advance(5001);
-  storage.saveIfNeeded();
-  pump();
-  EXPECT_EQ(receiver.snapshots.size(), 3U);
-  datagrams.linked = nullptr;
-}
-
 TEST_F(SupLanBindings, FailedLegacyCleanupDoesNotScheduleBackgroundCommits) {
   Sensor::ContainerConfig legacy;
   legacy.sensorData[0].channelNumber = 0;
@@ -1960,7 +1438,7 @@ TEST_F(SupLanBindings, LargeProfileServes170ResourcesWith340Contributors) {
   identity.syncDone();
   auto bindings = adapter.resourceBindings();
   auto resources = adapter.remoteResources();
-  std::vector<std::vector<uint8_t>> bodies;
+  std::vector<Edges> bodies;
   auto provision = [&](int peer, uint32_t revision, bool grant) {
     request.PeerContext.SourceNodeId = 101 + peer;
     request.AclRevision = revision;
@@ -1973,15 +1451,12 @@ TEST_F(SupLanBindings, LargeProfileServes170ResourcesWith340Contributors) {
   for (int peer = 0; peer < 9; ++peer) {
     ASSERT_EQ(provision(peer, 2, true), SUPLA_SUPLAN_RESULT_OK);
     const int sources = peer == 8 ? 10 : 20;
-    std::vector<uint8_t> body(1 + 24 * sources, 0);
-    body[0] = 2 * sources;
+    Edges body;
     for (int i = 0; i < 2 * sources; ++i) {
-      auto entry = body.data() + 1 + 12 * i;
-      entry[0] = entry[1] = entry[6] = 1;
-      putUint32(entry + 2, 1001 + peer * 20 + i / 2);
-      putUint32(entry + 7, i % 2 ? 606 : 604);
+      body.push_back({static_cast<uint32_t>(1001 + peer * 20 + i / 2),
+                      static_cast<uint32_t>(i % 2 ? 606 : 604)});
     }
-    ASSERT_EQ(bindings->accept(peer, body.data(), body.size()), 3);
+    ASSERT_EQ(bindings->accept(snapshot(peer, body)), SUPLA_SUPLAN_RESULT_OK);
     bodies.push_back(body);
   }
   bindings->iterate(time.value);
@@ -2020,29 +1495,23 @@ TEST_F(SupLanBindings, LargeProfileServes170ResourcesWith340Contributors) {
   request.Resources[0] = {2, 109, 1};
   ASSERT_EQ(associations.accept(request).Result, SUPLA_SUPLAN_RESULT_OK);
   auto globalOverflow = bodies[8];
-  globalOverflow.resize(1 + 12 * 21);
-  globalOverflow[0] = 21;
-  auto globalExtra = globalOverflow.data() + 1 + 12 * 20;
-  globalExtra[0] = globalExtra[1] = globalExtra[6] = 1;
-  putUint32(globalExtra + 2, 9998);
-  putUint32(globalExtra + 7, 604);
+  globalOverflow.push_back({9998, 604});
   const auto beforeGlobal = storage.events.size();
-  EXPECT_EQ(bindings->accept(8, globalOverflow.data(), globalOverflow.size()),
-            26);
+  EXPECT_EQ(bindings->accept(snapshot(8, globalOverflow, 2)),
+            SUPLA_SUPLAN_RESULT_CAPACITY_EXCEEDED);
   EXPECT_EQ(storage.events.size(), beforeGlobal);
   EXPECT_EQ(bindings->bindingCount(), 340);
   const auto writes = storage.events.size();
-  ASSERT_EQ(bindings->accept(0, bodies[0].data(), bodies[0].size()), 3);
+  ASSERT_EQ(bindings->accept(snapshot(0, bodies[0])), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_EQ(storage.events.size(), writes);
   // Malformed oversized input must not persist a prefix.
   auto overflow = bodies[0];
-  overflow.resize(1 + 12 * 41);
-  overflow[0] = 41;
-  EXPECT_EQ(bindings->accept(0, overflow.data(), overflow.size()), 24);
+  overflow.resize(41);
+  EXPECT_EQ(bindings->accept(snapshot(0, overflow)),
+            SUPLA_SUPLAN_RESULT_CAPACITY_EXCEEDED);
   EXPECT_EQ(storage.events.size(), writes);
-  uint8_t empty = 0;
   storage.failCommit = true;
-  EXPECT_NE(bindings->accept(0, &empty, 1), 3);
+  EXPECT_NE(bindings->accept(snapshot(0, {}, 2)), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_EQ(bindings->bindingCount(), 340);
   EXPECT_EQ(resources->consumerCount(), 340);
   storage.failCommit = false;
@@ -2073,7 +1542,7 @@ TEST_F(SupLanBindings, LargeProfileServes170ResourcesWith340Contributors) {
   EXPECT_EQ(resources->consumerCount(), 300);
   EXPECT_EQ(resources->resourceCount(), 150);
   ASSERT_EQ(provision(0, 4, true), SUPLA_SUPLAN_RESULT_OK);
-  ASSERT_EQ(bindings->accept(0, bodies[0].data(), bodies[0].size()), 3);
+  ASSERT_EQ(bindings->accept(snapshot(0, bodies[0])), SUPLA_SUPLAN_RESULT_OK);
   bindings->iterate(time.value);
   EXPECT_EQ(resources->consumerCount(), 340);
   EXPECT_EQ(resources->resourceCount(), 170);
@@ -2093,9 +1562,8 @@ TEST_F(SupLanBindings, LargeProfileServes170ResourcesWith340Contributors) {
   EXPECT_TRUE(bindings->relayDemand(5, &configured));
   // Removing only one output retains the shared Source state and READ.
   auto one = bodies[0];
-  one.erase(one.begin() + 13, one.begin() + 25);
-  --one[0];
-  ASSERT_EQ(bindings->accept(0, one.data(), one.size()), 3);
+  one.erase(one.begin() + 1);
+  ASSERT_EQ(bindings->accept(snapshot(0, one, 2)), SUPLA_SUPLAN_RESULT_OK);
   bindings->iterate(time.value);
   EXPECT_EQ(bindings->bindingCount(), 339);
   EXPECT_EQ(resources->consumerCount(), 339);
@@ -2109,86 +1577,12 @@ TEST_F(SupLanBindings, LargeProfileServes170ResourcesWith340Contributors) {
   request.Resources[0] = {2, 101, 1};
   ASSERT_EQ(associations.accept(request).Result, SUPLA_SUPLAN_RESULT_OK);
   auto qOverflow = bodies[0];
-  qOverflow.resize(1 + 12 * 41);
-  qOverflow[0] = 41;
-  auto extra = qOverflow.data() + 1 + 12 * 40;
-  extra[0] = extra[1] = extra[6] = 1;
-  putUint32(extra + 2, 9999);
-  putUint32(extra + 7, 604);
+  qOverflow.push_back({9999, 604});
   const auto beforeQ = storage.events.size();
-  EXPECT_EQ(bindings->accept(0, qOverflow.data(), qOverflow.size()), 26);
+  EXPECT_EQ(bindings->accept(snapshot(0, qOverflow, 2)),
+            SUPLA_SUPLAN_RESULT_CAPACITY_EXCEEDED);
   EXPECT_EQ(storage.events.size(), beforeQ);
   EXPECT_EQ(bindings->bindingCount(), 339);
-}
-TEST_F(SupLanBindings,
-       R2SourceTwentyHvacCreatesFortyShareEdgesWithoutReadConsumers) {
-  std::vector<std::unique_ptr<FollowupHvac>> extra;
-  std::vector<Control::HvacBase *> sources{hvac};
-  for (int i = 1; i < 20; ++i) {
-    extra.emplace_back(new FollowupHvac(&output));
-    auto source = extra.back().get();
-    source->getChannel()->setDefault(SUPLA_CHANNELFNC_HVAC_THERMOSTAT);
-    source->onLoadConfig(nullptr);
-    source->onInit();
-    sources.push_back(source);
-  }
-  ASSERT_TRUE(identity.registrationStarted());
-  identity.registrationSucceeded();
-  TSD_SuplaDeviceIdentities ids = {};
-  ids.DeviceId = 202;
-  ids.ChannelCount = 24;
-  for (int i = 0; i < 24; ++i) ids.ChannelId[i] = 601 + i;
-  ASSERT_EQ(identity.accept(ids).Result, SUPLA_SUPLAN_RESULT_OK);
-  identity.syncDone();
-  for (auto source : sources) {
-    TChannelConfig_HVAC wire;
-    source->copyFullChannelConfigTo(&wire);
-    wire.MainThermometerChannelId = wire.AuxThermometerChannelId = 0;
-    wire.BinarySensorChannelId = wire.MasterThermostatChannelId = 0;
-    wire.PumpSwitchChannelId = 9001;
-    wire.HeatOrColdSourceSwitchChannelId = 9002;
-    TSD_ChannelConfig config = {};
-    config.Func = SUPLA_CHANNELFNC_HVAC_THERMOSTAT;
-    config.ConfigSize = sizeof(wire);
-    std::memcpy(config.Config, &wire, sizeof(wire));
-    ASSERT_EQ(source->handleChannelConfig(&config, false),
-              SUPLA_CONFIG_RESULT_TRUE);
-  }
-  std::vector<std::pair<uint32_t, uint32_t>> edges;
-  auto bindings = adapter.resourceBindings();
-  for (int i = 0; i < 40; ++i) {
-    time.advance(1000);
-    bindings->iterate(time.value);
-    ASSERT_EQ(adapter.shares, i + 1);
-    edges.emplace_back(adapter.lastShare.SourceResource.ResourceId,
-                       adapter.lastShare.DestinationResource.ResourceId);
-    TSD_SuplaEnsureResourceShareResult result = {};
-    result.Result = SUPLA_SUPLAN_RESULT_OK;
-    result.DestinationDeviceId = 303;
-    bindings->ensureShareResult(result);
-  }
-  std::sort(edges.begin(), edges.end());
-  EXPECT_EQ(std::unique(edges.begin(), edges.end()), edges.end());
-  EXPECT_EQ(edges.size(), 40U);
-  EXPECT_EQ(adapter.remoteResources()->consumerCount(), 0);
-  EXPECT_EQ(adapter.remoteResources()->resourceCount(), 0);
-  // Reconstruct volatile Source routing from the durable HVAC configs.
-  storage.reboot();
-  for (auto source : sources) source->onLoadConfig(nullptr);
-  ResourceBindingManager restarted(&peers, nullptr,
-                                   adapter.remoteResources(), &adapter);
-  restarted.attachAssociations(&associations);
-  for (int i = 0; i < 40; ++i) {
-    time.advance(1000);
-    restarted.iterate(time.value);
-    ASSERT_EQ(adapter.shares, 41 + i);
-    TSD_SuplaEnsureResourceShareResult result = {};
-    result.Result = SUPLA_SUPLAN_RESULT_OK;
-    result.DestinationDeviceId = 303;
-    restarted.ensureShareResult(result);
-  }
-  EXPECT_EQ(adapter.remoteResources()->consumerCount(), 0);
-  // Replies above are mocked routing approvals, not Core/E2E evidence.
 }
 #endif  // SUPLAN_R2_PRODUCT_TESTS
 
@@ -2228,11 +1622,10 @@ TEST_F(SupLanBindings, BindingEnumerationFailureDoesNotAcceptNewPersistentSet) {
   ASSERT_NE(bindings, nullptr);
   bindings->attachAssociations(&associations);
   storage.failEnumeration = true;
-  const uint8_t empty[] = {0};
-  EXPECT_NE(bindings->accept(0, empty, sizeof(empty)), 3);
+  EXPECT_NE(bindings->accept(snapshot(0, {}, 2)), SUPLA_SUPLAN_RESULT_OK);
   storage.failEnumeration = false;
   time.advance(1000);
-  EXPECT_EQ(bindings->accept(0, empty, sizeof(empty)), 3);
+  EXPECT_EQ(bindings->accept(snapshot(0, {}, 2)), SUPLA_SUPLAN_RESULT_OK);
 }
 
 TEST_F(SupLanBindings, PeerStoreRetryUsesLiveClockAndHandlesWrap) {
@@ -2270,7 +1663,7 @@ TEST_F(SupLanBindings, PeerEnumerationFailureCannotRestoreOldGrant) {
 TEST_F(SupLanBindings, RemovedTargetBindingCannotActuateReusedChannelId) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   manager->iterate(time.value);
   hvacSample(true);
   manager->iterate(time.value);
@@ -2279,7 +1672,7 @@ TEST_F(SupLanBindings, RemovedTargetBindingCannotActuateReusedChannelId) {
   ASSERT_TRUE(relay->getChannel()->prepareForRemoval());
   EXPECT_EQ(manager->bindingCount(), 0);
   EXPECT_EQ(manager->relayBindingStatus(3), RelayBindingStatus::None);
-  EXPECT_EQ(PeerStoreTest::size(storage, "slb_0"), -1);
+  EXPECT_EQ(PeerStoreTest::size(storage, "slb_0"), 37);  // Revision only.
   delete relay;
   relay = new Control::Relay(1);
   ASSERT_TRUE(relay->getChannel()->setChannelNumber(3));
@@ -2330,24 +1723,19 @@ TEST_F(SupLanBindings, RemovalPreservesUnrelatedBindingAndSharedConsumer) {
   ASSERT_EQ(identity.accept(ids).Result, SUPLA_SUPLAN_RESULT_OK);
   identity.syncDone();
   auto manager = adapter.resourceBindings();
-  const auto one = binding();
-  std::vector<uint8_t> body(one.begin(), one.end());
-  body.resize(25);
-  body[0] = 2;
-  std::memcpy(body.data() + 13, one.data() + 1, 12);
-  putUint32(body.data() + 20, 606);
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  Edges body = {{1001, 604}, {1001, 606}};
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   manager->iterate(time.value);
   hvacSample(true);
   manager->iterate(time.value);
   ASSERT_TRUE(relay->getChannel()->prepareForRemoval());
   EXPECT_EQ(manager->bindingCount(), 1);
-  std::array<char, 41> persisted = {};
+  std::array<char, 45> persisted = {};
   ASSERT_EQ(PeerStoreTest::size(storage, "slb_0"), persisted.size());
   ASSERT_TRUE(PeerStoreTest::read(
       storage, "slb_0", persisted.data(), persisted.size()));
-  EXPECT_EQ(static_cast<uint8_t>(persisted[28]), 1);
-  EXPECT_EQ(getUint32(reinterpret_cast<const uint8_t *>(persisted.data()) + 36),
+  EXPECT_EQ(static_cast<uint8_t>(persisted[36]), 1);
+  EXPECT_EQ(getUint32(reinterpret_cast<const uint8_t *>(persisted.data()) + 41),
             606U);
   // Before any registration/cleanup loop, no in-memory deleted edge remains.
   EXPECT_EQ(adapter.remoteResources()->consumerCount(), 1);
@@ -2384,7 +1772,7 @@ TEST_F(SupLanBindings, RemovalPreservesUnrelatedBindingAndSharedConsumer) {
 TEST_F(SupLanBindings, BindingRemovalCommitFailureAbortsAndReplaysAfterReboot) {
   auto manager = adapter.resourceBindings();
   auto body = binding();
-  ASSERT_EQ(manager->accept(0, body.data(), body.size()), 3);
+  ASSERT_EQ(manager->accept(snapshot(0, body)), SUPLA_SUPLAN_RESULT_OK);
   storage.failCommitNumber = storage.commits + 2;  // Fence, then binding erase.
   EXPECT_FALSE(relay->getChannel()->prepareForRemoval());
   EXPECT_EQ(relay->getChannel()->getServerChannelId(), 604U);
@@ -2397,7 +1785,7 @@ TEST_F(SupLanBindings, BindingRemovalCommitFailureAbortsAndReplaysAfterReboot) {
   identity.load(&storage);
   associations.load(&storage, &identity);
   manager->attachAssociations(&associations);
-  EXPECT_EQ(PeerStoreTest::size(storage, "slb_0"), -1);
+  EXPECT_EQ(PeerStoreTest::size(storage, "slb_0"), 37);  // Revision only.
   EXPECT_TRUE(relay->getChannel()->prepareForRemoval());
   manager->iterate(time.value);
   EXPECT_EQ(manager->bindingCount(), 0);

@@ -20,6 +20,7 @@ namespace Device {
 class RemoteResourceManager;
 class RemoteChannelManager;
 class ResourceBindingManager;
+class ResourceBindingSnapshot;
 }
 
 namespace Protocol {
@@ -49,11 +50,9 @@ class ProtocolLayer : public Device::RemoteAccessPort {
   virtual bool isSupLanServerCapable() const { return false; }
   virtual void onFactoryReset() {}
   virtual Device::ResourceBindingManager *resourceBindings() { return nullptr; }
-  virtual bool ensureResourceShare(const TDS_SuplaEnsureResourceShare &) {
-    return false;
-  }
-  virtual void ensureResourceShareResult(
-      const TSD_SuplaEnsureResourceShareResult &) {}
+  virtual bool setSuplanResourceBindings(
+      const Device::ResourceBindingSnapshot &,
+      TDS_SuplaSetSuplanResourceBindingsResult *) { return false; }
   virtual Device::RemoteResourceManager *remoteResources() { return nullptr; }
   virtual Device::RemoteChannelManager *remoteChannels();
   virtual bool ensureResourceAccess(const TDS_SuplaEnsureResourceAccess &) {

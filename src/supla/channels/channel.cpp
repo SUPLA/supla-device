@@ -1770,7 +1770,10 @@ bool Channel::isFunctionValid(uint32_t function) const {
         case SUPLA_CHANNELFNC_CONTAINER_LEVEL_SENSOR:
         case SUPLA_CHANNELFNC_FLOOD_SENSOR:
         case SUPLA_CHANNELFNC_BINARY_SENSOR:
-        case SUPLA_CHANNELFNC_MOTION_SENSOR: {
+        case SUPLA_CHANNELFNC_MOTION_SENSOR:
+        case SUPLA_CHANNELFNC_SMOKE_SENSOR:
+        case SUPLA_CHANNELFNC_CARBON_MONOXIDE_SENSOR:
+        case SUPLA_CHANNELFNC_GAS_SENSOR: {
           return true;
         }
         default: {

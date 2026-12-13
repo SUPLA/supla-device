@@ -10,6 +10,7 @@
 #include <supla/sensor/binary.h>
 #include <simple_time.h>
 #include <arduino_mock.h>
+#include <config_simulator.h>
 
 #include "../doubles/supla_io_mock.h"
 
@@ -36,6 +37,22 @@ class AdvancingTime : public TimeInterface {
   uint32_t value = 0;
   uint32_t incrementOnRead = 0;
 };
+
+TEST(BinarySensorTests, RestoresAlarmSensorFunctionOnStartup) {
+  Supla::Channel::resetToDefaults();
+  SimpleTime time;
+  ConfigSimulator config;
+  Supla::Sensor::VirtualBinary sensor;
+
+  for (int function : {SUPLA_CHANNELFNC_SMOKE_SENSOR,
+                       SUPLA_CHANNELFNC_CARBON_MONOXIDE_SENSOR,
+                       SUPLA_CHANNELFNC_GAS_SENSOR}) {
+    sensor.setDefaultFunction(SUPLA_CHANNELFNC_BINARY_SENSOR);
+    ASSERT_TRUE(config.setChannelFunction(sensor.getChannelNumber(), function));
+    sensor.onLoadConfig(nullptr);
+    EXPECT_EQ(sensor.getChannel()->getDefaultFunction(), function);
+  }
+}
 
 TEST(BinarySensorTests, VirtualBinaryValuesTest) {
   Supla::Channel::resetToDefaults();

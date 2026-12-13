@@ -203,6 +203,8 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>admissionGenerati
 Static Public Attributes</h2></td></tr>
 <tr class="memitem:a879301f694b95d5b5d5cc5d63b4ee3bb" id="r_a879301f694b95d5b5d5cc5d63b4ee3bb"><td class="memItemLeft" align="right" valign="top">static constexpr uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a879301f694b95d5b5d5cc5d63b4ee3bb">kConsumerFilterBytes</a></td></tr>
 <tr class="separator:a879301f694b95d5b5d5cc5d63b4ee3bb"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a789f807c0b7261a3c97ad5934e0707f3" id="r_a789f807c0b7261a3c97ad5934e0707f3"><td class="memItemLeft" align="right" valign="top">static constexpr size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a789f807c0b7261a3c97ad5934e0707f3">kAlignedFilterBytes</a></td></tr>
+<tr class="separator:a789f807c0b7261a3c97ad5934e0707f3"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pro-methods" name="pro-methods"></a>
 Protected Member Functions</h2></td></tr>
@@ -232,6 +234,31 @@ class&#160;</td><td class="memItemRight" valign="bottom"><b>ServerStreamBackend<
 <tr class="separator:a0e7335daf5a6f178d0e55e90552adb50"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <h2 class="groupheader">Member Data Documentation</h2>
+<a id="a789f807c0b7261a3c97ad5934e0707f3" name="a789f807c0b7261a3c97ad5934e0707f3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a789f807c0b7261a3c97ad5934e0707f3">&#9670;&#160;</a></span>kAlignedFilterBytes</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">size_t Supla::Device::RemoteChannelManager::kAlignedFilterBytes</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">static</span><span class="mlabel">constexpr</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<b>Initial value:</b><div class="fragment"><div class="line">=</div>
+<div class="line">      (kConsumerFilterBytes + <span class="keyword">alignof</span>(<span class="keywordtype">void</span> *) - 1) / <span class="keyword">alignof</span>(<span class="keywordtype">void</span> *) *</div>
+<div class="line">      <span class="keyword">alignof</span>(<span class="keywordtype">void</span> *)</div>
+</div><!-- fragment -->
+</div>
+</div>
 <a id="a879301f694b95d5b5d5cc5d63b4ee3bb" name="a879301f694b95d5b5d5cc5d63b4ee3bb"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a879301f694b95d5b5d5cc5d63b4ee3bb">&#9670;&#160;</a></span>kConsumerFilterBytes</h2>
 

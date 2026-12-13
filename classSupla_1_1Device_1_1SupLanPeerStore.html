@@ -123,6 +123,9 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>load</b> (size_t extr
 <tr class="memitem:a70a6e0fe22d3fb131d788996bd9fe86f" id="r_a70a6e0fe22d3fb131d788996bd9fe86f"><td class="memItemLeft" align="right" valign="top"><a id="a70a6e0fe22d3fb131d788996bd9fe86f" name="a70a6e0fe22d3fb131d788996bd9fe86f"></a>
 const uint8_t *&#160;</td><td class="memItemRight" valign="bottom"><b>get</b> (Type type, uint8_t slot, size_t *size) const</td></tr>
 <tr class="separator:a70a6e0fe22d3fb131d788996bd9fe86f"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a71411ab55b08905145f07410cb5ab7ef" id="r_a71411ab55b08905145f07410cb5ab7ef"><td class="memItemLeft" align="right" valign="top"><a id="a71411ab55b08905145f07410cb5ab7ef" name="a71411ab55b08905145f07410cb5ab7ef"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>prepareRecord</b> (Type type, uint8_t slot, size_t length, uint8_t **body)</td></tr>
+<tr class="separator:a71411ab55b08905145f07410cb5ab7ef"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:af077c704b134f424cd3ee37a76a3a508" id="r_af077c704b134f424cd3ee37a76a3a508"><td class="memItemLeft" align="right" valign="top"><a id="af077c704b134f424cd3ee37a76a3a508" name="af077c704b134f424cd3ee37a76a3a508"></a>
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>replace</b> (Type type, uint8_t slot, const uint8_t *record, size_t size)</td></tr>
 <tr class="separator:af077c704b134f424cd3ee37a76a3a508"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -186,9 +189,9 @@ static constexpr size_t&#160;</td><td class="memItemRight" valign="bottom"><b>kH
 </table>
 </div><div class="memdoc">
 <b>Initial value:</b><div class="fragment"><div class="line">=</div>
-<div class="line">      9 + 105U * SUPLAN_MAX_PERSISTENT_PEERS +</div>
+<div class="line">      9 + 113U * SUPLAN_MAX_PERSISTENT_PEERS +</div>
 <div class="line">      6U * (SUPLAN_MAX_TOTAL_ACL_ENTRIES + SUPLAN_MAX_TOTAL_EXPECTED_ENTRIES) +</div>
-<div class="line">      12U * SUPLAN_MAX_RESOURCE_BINDINGS</div>
+<div class="line">      8U * SUPLAN_MAX_RESOURCE_BINDINGS</div>
 </div><!-- fragment -->
 </div>
 </div>

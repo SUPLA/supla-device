@@ -1,0 +1,7 @@
+<map id="TSD_SuplaSetSuplanResourceBindings" name="TSD_SuplaSetSuplanResourceBindings">
+<area shape="rect" id="Node000001" title=" " alt="" coords="96,94,298,135"/>
+<area shape="rect" id="Node000002" href="$structTSuplaSuplanPeerContext.html" title=" " alt="" coords="5,5,179,31"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="118,39,177,91,174,95,115,43"/>
+<area shape="rect" id="Node000003" href="$structTSuplaSuplanResourceBinding.html" title=" " alt="" coords="202,5,403,31"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="280,43,221,95,218,91,276,39"/>
+</map>

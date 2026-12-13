@@ -299,14 +299,9 @@ size_t&#160;</td><td class="memItemRight" valign="bottom"><b>serverStreamAllocat
 <tr class="memitem:aa2b0f473ac59183bb3295af0d90d492d" id="r_aa2b0f473ac59183bb3295af0d90d492d"><td class="memItemLeft" align="right" valign="top"><a id="aa2b0f473ac59183bb3295af0d90d492d" name="aa2b0f473ac59183bb3295af0d90d492d"></a>
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>ownsSrpc</b> (void *handle) const</td></tr>
 <tr class="separator:aa2b0f473ac59183bb3295af0d90d492d"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ac8ac5d621c2d8345ae8df15146c76dfa" id="r_ac8ac5d621c2d8345ae8df15146c76dfa"><td class="memItemLeft" align="right" valign="top"><a id="ac8ac5d621c2d8345ae8df15146c76dfa" name="ac8ac5d621c2d8345ae8df15146c76dfa"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>cancelEnsureResourceShare</b> ()</td></tr>
-<tr class="separator:ac8ac5d621c2d8345ae8df15146c76dfa"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a619ad4b1820b90c7db0dce9314dac4b8" id="r_a619ad4b1820b90c7db0dce9314dac4b8"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a619ad4b1820b90c7db0dce9314dac4b8">ensureResourceShare</a> (const <a class="el" href="structTDS__SuplaEnsureResourceShare.html">TDS_SuplaEnsureResourceShare</a> &amp;request) override</td></tr>
-<tr class="separator:a619ad4b1820b90c7db0dce9314dac4b8"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ad47e56692cfecfbfa35fd3847bfb71f0" id="r_ad47e56692cfecfbfa35fd3847bfb71f0"><td class="memItemLeft" align="right" valign="top"><a id="ad47e56692cfecfbfa35fd3847bfb71f0" name="ad47e56692cfecfbfa35fd3847bfb71f0"></a>
-bool&#160;</td><td class="memItemRight" valign="bottom"><b>acceptShareResult</b> ()</td></tr>
-<tr class="separator:ad47e56692cfecfbfa35fd3847bfb71f0"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:abe5038e1c08ac9f2e7b0ef7721aba577" id="r_abe5038e1c08ac9f2e7b0ef7721aba577"><td class="memItemLeft" align="right" valign="top"><a id="abe5038e1c08ac9f2e7b0ef7721aba577" name="abe5038e1c08ac9f2e7b0ef7721aba577"></a>
+void&#160;</td><td class="memItemRight" valign="bottom"><b>onSetSuplanResourceBindings</b> (const unsigned char *payload)</td></tr>
+<tr class="separator:abe5038e1c08ac9f2e7b0ef7721aba577"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a73ddd3dcc15001f77734b6c8ff4b671f" id="r_a73ddd3dcc15001f77734b6c8ff4b671f"><td class="memItemLeft" align="right" valign="top"><a id="a73ddd3dcc15001f77734b6c8ff4b671f" name="a73ddd3dcc15001f77734b6c8ff4b671f"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>cancelEnsureResourceAccess</b> ()</td></tr>
 <tr class="separator:a73ddd3dcc15001f77734b6c8ff4b671f"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -425,9 +420,9 @@ virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>onFactoryRese
 <tr class="memitem:a3529c8ad4929e239bb79f89cd987a794 inherit pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer" id="r_a3529c8ad4929e239bb79f89cd987a794"><td class="memItemLeft" align="right" valign="top">
 virtual <a class="el" href="classSupla_1_1Device_1_1ResourceBindingManager.html">Device::ResourceBindingManager</a> *&#160;</td><td class="memItemRight" valign="bottom"><b>resourceBindings</b> ()</td></tr>
 <tr class="separator:a3529c8ad4929e239bb79f89cd987a794 inherit pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:abffd89f065b1c8029e35c5518decbe67 inherit pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer" id="r_abffd89f065b1c8029e35c5518decbe67"><td class="memItemLeft" align="right" valign="top">
-virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>ensureResourceShareResult</b> (const <a class="el" href="structTSD__SuplaEnsureResourceShareResult.html">TSD_SuplaEnsureResourceShareResult</a> &amp;)</td></tr>
-<tr class="separator:abffd89f065b1c8029e35c5518decbe67 inherit pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a72299ba654537c332a53032d62e2adca inherit pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer" id="r_a72299ba654537c332a53032d62e2adca"><td class="memItemLeft" align="right" valign="top">
+virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>setSuplanResourceBindings</b> (const <a class="el" href="classSupla_1_1Device_1_1ResourceBindingSnapshot.html">Device::ResourceBindingSnapshot</a> &amp;, <a class="el" href="structTDS__SuplaSetSuplanResourceBindingsResult.html">TDS_SuplaSetSuplanResourceBindingsResult</a> *)</td></tr>
+<tr class="separator:a72299ba654537c332a53032d62e2adca inherit pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a456a4bb542ffc40ed1f88b2dd9d035a5 inherit pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer" id="r_a456a4bb542ffc40ed1f88b2dd9d035a5"><td class="memItemLeft" align="right" valign="top">
 virtual <a class="el" href="classSupla_1_1Device_1_1RemoteResourceManager.html">Device::RemoteResourceManager</a> *&#160;</td><td class="memItemRight" valign="bottom"><b>remoteResources</b> ()</td></tr>
 <tr class="separator:a456a4bb542ffc40ed1f88b2dd9d035a5 inherit pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -480,12 +475,6 @@ virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>ensure</b> (c
 <tr class="memitem:ae35b0c3d48b1813289ebafdd7d78efb9 inherit pub_methods_classSupla_1_1Device_1_1RemoteAccessPort" id="r_ae35b0c3d48b1813289ebafdd7d78efb9"><td class="memItemLeft" align="right" valign="top">
 virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>cancelEnsure</b> ()</td></tr>
 <tr class="separator:ae35b0c3d48b1813289ebafdd7d78efb9 inherit pub_methods_classSupla_1_1Device_1_1RemoteAccessPort"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:af69f61facb93d2813655c45c5166665e inherit pub_methods_classSupla_1_1Device_1_1RemoteAccessPort" id="r_af69f61facb93d2813655c45c5166665e"><td class="memItemLeft" align="right" valign="top">
-virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>share</b> (const <a class="el" href="structTDS__SuplaEnsureResourceShare.html">TDS_SuplaEnsureResourceShare</a> &amp;)</td></tr>
-<tr class="separator:af69f61facb93d2813655c45c5166665e inherit pub_methods_classSupla_1_1Device_1_1RemoteAccessPort"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a823306d394a1f38dd4ecce24c656ee98 inherit pub_methods_classSupla_1_1Device_1_1RemoteAccessPort" id="r_a823306d394a1f38dd4ecce24c656ee98"><td class="memItemLeft" align="right" valign="top">
-virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>cancelShare</b> ()</td></tr>
-<tr class="separator:a823306d394a1f38dd4ecce24c656ee98 inherit pub_methods_classSupla_1_1Device_1_1RemoteAccessPort"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
 Static Public Member Functions</h2></td></tr>
@@ -595,9 +584,6 @@ uint16_t&#160;</td><td class="memItemRight" valign="bottom"><b>connectionFailCou
 <tr class="memitem:ab45adeca95617c1f97b5590fe49b5a2a" id="r_ab45adeca95617c1f97b5590fe49b5a2a"><td class="memItemLeft" align="right" valign="top"><a id="ab45adeca95617c1f97b5590fe49b5a2a" name="ab45adeca95617c1f97b5590fe49b5a2a"></a>
 uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>reconnectAttemptCounter</b> = 0</td></tr>
 <tr class="separator:ab45adeca95617c1f97b5590fe49b5a2a"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:abb2ad470e035696627ce85d4b439dbb0" id="r_abb2ad470e035696627ce85d4b439dbb0"><td class="memItemLeft" align="right" valign="top"><a id="abb2ad470e035696627ce85d4b439dbb0" name="abb2ad470e035696627ce85d4b439dbb0"></a>
-unsigned int&#160;</td><td class="memItemRight" valign="bottom"><b>shareRequestStartedMs</b> = 0</td></tr>
-<tr class="separator:abb2ad470e035696627ce85d4b439dbb0"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a5563636fb6a57e289c954dd6fb917c2d" id="r_a5563636fb6a57e289c954dd6fb917c2d"><td class="memItemLeft" align="right" valign="top"><a id="a5563636fb6a57e289c954dd6fb917c2d" name="a5563636fb6a57e289c954dd6fb917c2d"></a>
 unsigned int&#160;</td><td class="memItemRight" valign="bottom"><b>ensureRequestStartedMs</b> = 0</td></tr>
 <tr class="separator:a5563636fb6a57e289c954dd6fb917c2d"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -696,33 +682,6 @@ static <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Protoco
           <td class="memname">bool Supla::Protocol::SuplaSrpc::ensureResourceAccess </td>
           <td>(</td>
           <td class="paramtype">const <a class="el" href="structTDS__SuplaEnsureResourceAccess.html">TDS_SuplaEnsureResourceAccess</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>request</em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">override</span><span class="mlabel">virtual</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Reimplemented from <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Supla::Protocol::ProtocolLayer</a>.</p>
-
-</div>
-</div>
-<a id="a619ad4b1820b90c7db0dce9314dac4b8" name="a619ad4b1820b90c7db0dce9314dac4b8"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a619ad4b1820b90c7db0dce9314dac4b8">&#9670;&#160;</a></span>ensureResourceShare()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">bool Supla::Protocol::SuplaSrpc::ensureResourceShare </td>
-          <td>(</td>
-          <td class="paramtype">const <a class="el" href="structTDS__SuplaEnsureResourceShare.html">TDS_SuplaEnsureResourceShare</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>request</em></span></td><td>)</td>
           <td></td>
         </tr>
       </table>

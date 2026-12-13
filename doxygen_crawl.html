@@ -647,8 +647,6 @@
 <a href="structTDS__SuplaDeviceIdentitiesResult-members.html"/>
 <a href="structTDS__SuplaEnsureResourceAccess.html"/>
 <a href="structTDS__SuplaEnsureResourceAccess-members.html"/>
-<a href="structTDS__SuplaEnsureResourceShare.html"/>
-<a href="structTDS__SuplaEnsureResourceShare-members.html"/>
 <a href="structTDS__SuplaRegisterDevice.html"/>
 <a href="structTDS__SuplaRegisterDevice-members.html"/>
 <a href="structTDS__SuplaRegisterDevice__B.html"/>
@@ -667,6 +665,8 @@
 <a href="structTDS__SuplaRegisterDeviceHeader-members.html"/>
 <a href="structTDS__SuplaSetSuplanDestinationAssociationResult.html"/>
 <a href="structTDS__SuplaSetSuplanDestinationAssociationResult-members.html"/>
+<a href="structTDS__SuplaSetSuplanResourceBindingsResult.html"/>
+<a href="structTDS__SuplaSetSuplanResourceBindingsResult-members.html"/>
 <a href="structTDS__SuplaSetSuplanSourceAssociationResult.html"/>
 <a href="structTDS__SuplaSetSuplanSourceAssociationResult-members.html"/>
 <a href="structTDSC__ChannelState.html"/>
@@ -825,14 +825,14 @@
 <a href="structTSD__SuplaDeviceIdentities-members.html"/>
 <a href="structTSD__SuplaEnsureResourceAccessResult.html"/>
 <a href="structTSD__SuplaEnsureResourceAccessResult-members.html"/>
-<a href="structTSD__SuplaEnsureResourceShareResult.html"/>
-<a href="structTSD__SuplaEnsureResourceShareResult-members.html"/>
 <a href="structTSD__SuplaRegisterDeviceResult.html"/>
 <a href="structTSD__SuplaRegisterDeviceResult-members.html"/>
 <a href="structTSD__SuplaRegisterDeviceResult__B.html"/>
 <a href="structTSD__SuplaRegisterDeviceResult__B-members.html"/>
 <a href="structTSD__SuplaRemoteChannelState.html"/>
 <a href="structTSD__SuplaRemoteChannelState-members.html"/>
+<a href="structTSD__SuplaSetSuplanResourceBindings.html"/>
+<a href="structTSD__SuplaSetSuplanResourceBindings-members.html"/>
 <a href="structTSDC__RegistrationEnabled.html"/>
 <a href="structTSDC__RegistrationEnabled-members.html"/>
 <a href="structTSDC__SuplaGetVersionResult.html"/>
@@ -885,6 +885,8 @@
 <a href="structTSuplaSuplanPeerContext-members.html"/>
 <a href="structTSuplaSuplanResource.html"/>
 <a href="structTSuplaSuplanResource-members.html"/>
+<a href="structTSuplaSuplanResourceBinding.html"/>
+<a href="structTSuplaSuplanResourceBinding-members.html"/>
 <a href="structTThermostat__ExtendedValue.html"/>
 <a href="structTThermostat__ExtendedValue-members.html"/>
 <a href="structTThermostat__Schedule.html"/>
@@ -1301,6 +1303,8 @@
 <a href="structSupla_1_1Device_1_1RemoteResourceManager_1_1SnapshotSummary-members.html"/>
 <a href="classSupla_1_1Device_1_1ResourceBindingManager.html"/>
 <a href="classSupla_1_1Device_1_1ResourceBindingManager-members.html"/>
+<a href="classSupla_1_1Device_1_1ResourceBindingSnapshot.html"/>
+<a href="classSupla_1_1Device_1_1ResourceBindingSnapshot-members.html"/>
 <a href="classSupla_1_1Device_1_1SecurityLogger.html"/>
 <a href="classSupla_1_1Device_1_1SecurityLogger-members.html"/>
 <a href="classSupla_1_1Device_1_1ServerAssociations.html"/>
@@ -1677,8 +1681,6 @@
 <a href="structSupla_1_1SupLan_1_1ApplicationDataView-members.html"/>
 <a href="classSupla_1_1SupLan_1_1ApplicationPort.html"/>
 <a href="classSupla_1_1SupLan_1_1ApplicationPort-members.html"/>
-<a href="structSupla_1_1SupLan_1_1BindingRetry.html"/>
-<a href="structSupla_1_1SupLan_1_1BindingRetry-members.html"/>
 <a href="structSupla_1_1SupLan_1_1CapacityDiagnostic.html"/>
 <a href="structSupla_1_1SupLan_1_1CapacityDiagnostic-members.html"/>
 <a href="structSupla_1_1SupLan_1_1ControlActionView.html"/>
@@ -2336,6 +2338,7 @@
 <a href="classSupla_1_1Device_1_1RemoteDeviceConfig.html"/>
 <a href="classSupla_1_1Device_1_1RemoteResourceManager.html"/>
 <a href="classSupla_1_1Device_1_1ResourceBindingManager.html"/>
+<a href="classSupla_1_1Device_1_1ResourceBindingSnapshot.html"/>
 <a href="classSupla_1_1Device_1_1SecurityLogger.html"/>
 <a href="classSupla_1_1Device_1_1ServerAssociations.html"/>
 <a href="classSupla_1_1Device_1_1ServerIdentity.html"/>
@@ -3252,7 +3255,6 @@
 <a href="structSupla_1_1SupLan_1_1AclEntry.html"/>
 <a href="structSupla_1_1SupLan_1_1AdaptedFrameView.html"/>
 <a href="structSupla_1_1SupLan_1_1ApplicationDataView.html"/>
-<a href="structSupla_1_1SupLan_1_1BindingRetry.html"/>
 <a href="structSupla_1_1SupLan_1_1CapacityDiagnostic.html"/>
 <a href="structSupla_1_1SupLan_1_1ControlActionView.html"/>
 <a href="structSupla_1_1SupLan_1_1Diagnostics.html"/>
@@ -3395,7 +3397,6 @@
 <a href="structTDS__SuplaDeviceChannel__E.html"/>
 <a href="structTDS__SuplaDeviceIdentitiesResult.html"/>
 <a href="structTDS__SuplaEnsureResourceAccess.html"/>
-<a href="structTDS__SuplaEnsureResourceShare.html"/>
 <a href="structTDS__SuplaRegisterDevice.html"/>
 <a href="structTDS__SuplaRegisterDeviceHeader.html"/>
 <a href="structTDS__SuplaRegisterDevice__B.html"/>
@@ -3405,6 +3406,7 @@
 <a href="structTDS__SuplaRegisterDevice__F.html"/>
 <a href="structTDS__SuplaRegisterDevice__G.html"/>
 <a href="structTDS__SuplaSetSuplanDestinationAssociationResult.html"/>
+<a href="structTDS__SuplaSetSuplanResourceBindingsResult.html"/>
 <a href="structTDS__SuplaSetSuplanSourceAssociationResult.html"/>
 <a href="structTDeviceConfig__AutomaticTimeSync.html"/>
 <a href="structTDeviceConfig__ButtonVolume.html"/>
@@ -3505,10 +3507,10 @@
 <a href="structTSD__SuplaChannelNewValue.html"/>
 <a href="structTSD__SuplaDeviceIdentities.html"/>
 <a href="structTSD__SuplaEnsureResourceAccessResult.html"/>
-<a href="structTSD__SuplaEnsureResourceShareResult.html"/>
 <a href="structTSD__SuplaRegisterDeviceResult.html"/>
 <a href="structTSD__SuplaRegisterDeviceResult__B.html"/>
 <a href="structTSD__SuplaRemoteChannelState.html"/>
+<a href="structTSD__SuplaSetSuplanResourceBindings.html"/>
 <a href="structTSuplaChannelExtendedValue.html"/>
 <a href="structTSuplaChannelValue.html"/>
 <a href="structTSuplaChannelValue__B.html"/>
@@ -3519,6 +3521,7 @@
 <a href="structTSuplaSuplanAclEntry.html"/>
 <a href="structTSuplaSuplanPeerContext.html"/>
 <a href="structTSuplaSuplanResource.html"/>
+<a href="structTSuplaSuplanResourceBinding.html"/>
 <a href="structTThermostatTemperatureCfg.html"/>
 <a href="structTThermostatValueGroup.html"/>
 <a href="structTThermostat__ExtendedValue.html"/>

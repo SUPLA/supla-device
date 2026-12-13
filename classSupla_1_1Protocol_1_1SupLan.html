@@ -198,20 +198,10 @@ Public Member Functions</h2></td></tr>
 <tr class="separator:aedb2019fd15fea74433743ce3bbab1cb"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a66d721e89e06e77e0ab2e9794758f2ad" id="r_a66d721e89e06e77e0ab2e9794758f2ad"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a66d721e89e06e77e0ab2e9794758f2ad">authorizationReplacing</a> (const <a class="el" href="structSupla_1_1SupLan_1_1PeerContext.html">Supla::SupLan::PeerContext</a> &amp;context, const <a class="el" href="structSupla_1_1SupLan_1_1AclEntry.html">Supla::SupLan::AclEntry</a> *expected, uint16_t count) override</td></tr>
 <tr class="separator:a66d721e89e06e77e0ab2e9794758f2ad"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a99697f7b1a0c12fb1a2bd7aae5825693" id="r_a99697f7b1a0c12fb1a2bd7aae5825693"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structSupla_1_1SupLan_1_1BindingRetry.html">Supla::SupLan::BindingRetry</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a99697f7b1a0c12fb1a2bd7aae5825693">bindingRetry</a> () override</td></tr>
-<tr class="separator:a99697f7b1a0c12fb1a2bd7aae5825693"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a0c16a006efaa7f20aa84f8f17851db04" id="r_a0c16a006efaa7f20aa84f8f17851db04"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0c16a006efaa7f20aa84f8f17851db04">bindingSessionNeeded</a> (uint8_t peer) override</td></tr>
-<tr class="separator:a0c16a006efaa7f20aa84f8f17851db04"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:aa31f0a9d396b488081059ceff6ea3517" id="r_aa31f0a9d396b488081059ceff6ea3517"><td class="memItemLeft" align="right" valign="top">uint8_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa31f0a9d396b488081059ceff6ea3517">receiveBindings</a> (uint8_t peer, const uint8_t *body, size_t length) override</td></tr>
-<tr class="separator:aa31f0a9d396b488081059ceff6ea3517"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a352c5e83fa8734b0f65b9ddbffea69a8" id="r_a352c5e83fa8734b0f65b9ddbffea69a8"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a352c5e83fa8734b0f65b9ddbffea69a8">prepareBackend</a> (uint8_t delivery, <a class="el" href="classSupla_1_1Device_1_1RemoteChannelManager.html">Device::RemoteChannelManager</a> *manager) override</td></tr>
 <tr class="separator:a352c5e83fa8734b0f65b9ddbffea69a8"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a8e9cf7a6866b1729a416bf819bbc7b08" id="r_a8e9cf7a6866b1729a416bf819bbc7b08"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8e9cf7a6866b1729a416bf819bbc7b08">share</a> (const <a class="el" href="structTDS__SuplaEnsureResourceShare.html">TDS_SuplaEnsureResourceShare</a> &amp;request) override</td></tr>
-<tr class="separator:a8e9cf7a6866b1729a416bf819bbc7b08"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a14f5f2c185293f2ec78e19d1c211305c" id="r_a14f5f2c185293f2ec78e19d1c211305c"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a14f5f2c185293f2ec78e19d1c211305c">cancelShare</a> () override</td></tr>
-<tr class="separator:a14f5f2c185293f2ec78e19d1c211305c"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a094bba9373c7d4309d278e45bff9b167" id="r_a094bba9373c7d4309d278e45bff9b167"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a094bba9373c7d4309d278e45bff9b167">ensureResourceShareResult</a> (const <a class="el" href="structTSD__SuplaEnsureResourceShareResult.html">TSD_SuplaEnsureResourceShareResult</a> &amp;result) override</td></tr>
-<tr class="separator:a094bba9373c7d4309d278e45bff9b167"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aaf9b9f1b512753a44b97141ebd650d39" id="r_aaf9b9f1b512753a44b97141ebd650d39"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aaf9b9f1b512753a44b97141ebd650d39">setSuplanResourceBindings</a> (const <a class="el" href="classSupla_1_1Device_1_1ResourceBindingSnapshot.html">Device::ResourceBindingSnapshot</a> &amp;request, <a class="el" href="structTDS__SuplaSetSuplanResourceBindingsResult.html">TDS_SuplaSetSuplanResourceBindingsResult</a> *result) override</td></tr>
+<tr class="separator:aaf9b9f1b512753a44b97141ebd650d39"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a416c72093cf35147f71a1d4fb5bea0b4" id="r_a416c72093cf35147f71a1d4fb5bea0b4"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a416c72093cf35147f71a1d4fb5bea0b4">ensure</a> (const <a class="el" href="structTDS__SuplaEnsureResourceAccess.html">TDS_SuplaEnsureResourceAccess</a> &amp;request) override</td></tr>
 <tr class="separator:a416c72093cf35147f71a1d4fb5bea0b4"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a13d4cdd971b3e03882c861d341040ada" id="r_a13d4cdd971b3e03882c861d341040ada"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a13d4cdd971b3e03882c861d341040ada">cancelEnsure</a> () override</td></tr>
@@ -231,8 +221,6 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>wakeWindowComplete</b
 <tr class="memitem:afdc937b20784eed06646252f31e32064" id="r_afdc937b20784eed06646252f31e32064"><td class="memItemLeft" align="right" valign="top"><a id="afdc937b20784eed06646252f31e32064" name="afdc937b20784eed06646252f31e32064"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>announceSleep</b> (uint32_t durationSec)</td></tr>
 <tr class="separator:afdc937b20784eed06646252f31e32064"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a24cc0c223b11520ff2e8cd84a61f56a4" id="r_a24cc0c223b11520ff2e8cd84a61f56a4"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a24cc0c223b11520ff2e8cd84a61f56a4">fullChannelSnapshots</a> () const override</td></tr>
-<tr class="separator:a24cc0c223b11520ff2e8cd84a61f56a4"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a81a461deec2cf49e808898f5c79a78b8" id="r_a81a461deec2cf49e808898f5c79a78b8"><td class="memItemLeft" align="right" valign="top"><a id="a81a461deec2cf49e808898f5c79a78b8" name="a81a461deec2cf49e808898f5c79a78b8"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>attachServerAssociations</b> (<a class="el" href="classSupla_1_1Device_1_1ServerAssociations.html">Supla::Device::ServerAssociations</a> *state)</td></tr>
 <tr class="separator:a81a461deec2cf49e808898f5c79a78b8"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -332,9 +320,6 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>setVerboseLog</b> (bo
 <tr class="memitem:a21373fc2087b7eff086309b3c2361604 inherit pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer" id="r_a21373fc2087b7eff086309b3c2361604"><td class="memItemLeft" align="right" valign="top">
 virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>restoreServerIdentity</b> ()</td></tr>
 <tr class="separator:a21373fc2087b7eff086309b3c2361604 inherit pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:afa12d40726f88954aaca14a51af7a152 inherit pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer" id="r_afa12d40726f88954aaca14a51af7a152"><td class="memItemLeft" align="right" valign="top">
-virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>ensureResourceShare</b> (const <a class="el" href="structTDS__SuplaEnsureResourceShare.html">TDS_SuplaEnsureResourceShare</a> &amp;)</td></tr>
-<tr class="separator:afa12d40726f88954aaca14a51af7a152 inherit pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a1a1887de4a39206cffb944433d372494 inherit pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer" id="r_a1a1887de4a39206cffb944433d372494"><td class="memItemLeft" align="right" valign="top">
 virtual <a class="el" href="classSupla_1_1Device_1_1RemoteChannelManager.html">Device::RemoteChannelManager</a> *&#160;</td><td class="memItemRight" valign="bottom"><b>remoteChannels</b> ()</td></tr>
 <tr class="separator:a1a1887de4a39206cffb944433d372494 inherit pub_methods_classSupla_1_1Protocol_1_1ProtocolLayer"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -493,60 +478,6 @@ static <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Protoco
 
 </div>
 </div>
-<a id="a99697f7b1a0c12fb1a2bd7aae5825693" name="a99697f7b1a0c12fb1a2bd7aae5825693"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a99697f7b1a0c12fb1a2bd7aae5825693">&#9670;&#160;</a></span>bindingRetry()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname"><a class="el" href="structSupla_1_1SupLan_1_1BindingRetry.html">Supla::SupLan::BindingRetry</a> * Supla::Protocol::SupLan::bindingRetry </td>
-          <td>(</td>
-          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">inline</span><span class="mlabel">override</span><span class="mlabel">virtual</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Reimplemented from <a class="el" href="classSupla_1_1SupLan_1_1ApplicationPort.html">Supla::SupLan::ApplicationPort</a>.</p>
-
-</div>
-</div>
-<a id="a0c16a006efaa7f20aa84f8f17851db04" name="a0c16a006efaa7f20aa84f8f17851db04"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a0c16a006efaa7f20aa84f8f17851db04">&#9670;&#160;</a></span>bindingSessionNeeded()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">bool Supla::Protocol::SupLan::bindingSessionNeeded </td>
-          <td>(</td>
-          <td class="paramtype">uint8_t</td>          <td class="paramname"><span class="paramname"><em>peer</em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">override</span><span class="mlabel">virtual</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Reimplemented from <a class="el" href="classSupla_1_1SupLan_1_1ApplicationPort.html">Supla::SupLan::ApplicationPort</a>.</p>
-
-</div>
-</div>
 <a id="a13d4cdd971b3e03882c861d341040ada" name="a13d4cdd971b3e03882c861d341040ada"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a13d4cdd971b3e03882c861d341040ada">&#9670;&#160;</a></span>cancelEnsure()</h2>
 
@@ -558,33 +489,6 @@ static <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Protoco
       <table class="memname">
         <tr>
           <td class="memname">void Supla::Protocol::SupLan::cancelEnsure </td>
-          <td>(</td>
-          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">override</span><span class="mlabel">virtual</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Reimplemented from <a class="el" href="classSupla_1_1Device_1_1RemoteAccessPort.html">Supla::Device::RemoteAccessPort</a>.</p>
-
-</div>
-</div>
-<a id="a14f5f2c185293f2ec78e19d1c211305c" name="a14f5f2c185293f2ec78e19d1c211305c"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a14f5f2c185293f2ec78e19d1c211305c">&#9670;&#160;</a></span>cancelShare()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void Supla::Protocol::SupLan::cancelShare </td>
           <td>(</td>
           <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
           <td></td>
@@ -829,60 +733,6 @@ static <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Protoco
 </div><div class="memdoc">
 
 <p>Reimplemented from <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Supla::Protocol::ProtocolLayer</a>.</p>
-
-</div>
-</div>
-<a id="a094bba9373c7d4309d278e45bff9b167" name="a094bba9373c7d4309d278e45bff9b167"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a094bba9373c7d4309d278e45bff9b167">&#9670;&#160;</a></span>ensureResourceShareResult()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void Supla::Protocol::SupLan::ensureResourceShareResult </td>
-          <td>(</td>
-          <td class="paramtype">const <a class="el" href="structTSD__SuplaEnsureResourceShareResult.html">TSD_SuplaEnsureResourceShareResult</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>result</em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">override</span><span class="mlabel">virtual</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Reimplemented from <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Supla::Protocol::ProtocolLayer</a>.</p>
-
-</div>
-</div>
-<a id="a24cc0c223b11520ff2e8cd84a61f56a4" name="a24cc0c223b11520ff2e8cd84a61f56a4"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a24cc0c223b11520ff2e8cd84a61f56a4">&#9670;&#160;</a></span>fullChannelSnapshots()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">bool Supla::Protocol::SupLan::fullChannelSnapshots </td>
-          <td>(</td>
-          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
-          <td> const</td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">inline</span><span class="mlabel">override</span><span class="mlabel">virtual</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Reimplemented from <a class="el" href="classSupla_1_1SupLan_1_1ApplicationPort.html">Supla::SupLan::ApplicationPort</a>.</p>
 
 </div>
 </div>
@@ -1567,42 +1417,6 @@ static <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Protoco
 
 </div>
 </div>
-<a id="aa31f0a9d396b488081059ceff6ea3517" name="aa31f0a9d396b488081059ceff6ea3517"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#aa31f0a9d396b488081059ceff6ea3517">&#9670;&#160;</a></span>receiveBindings()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">uint8_t Supla::Protocol::SupLan::receiveBindings </td>
-          <td>(</td>
-          <td class="paramtype">uint8_t</td>          <td class="paramname"><span class="paramname"><em>peer</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">const uint8_t *</td>          <td class="paramname"><span class="paramname"><em>body</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">size_t</td>          <td class="paramname"><span class="paramname"><em>length</em></span>&#160;)</td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">override</span><span class="mlabel">virtual</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Reimplemented from <a class="el" href="classSupla_1_1SupLan_1_1ApplicationPort.html">Supla::SupLan::ApplicationPort</a>.</p>
-
-</div>
-</div>
 <a id="ad3f9e4401be84bb6fc37ac110e45a6cc" name="ad3f9e4401be84bb6fc37ac110e45a6cc"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ad3f9e4401be84bb6fc37ac110e45a6cc">&#9670;&#160;</a></span>receiveState()</h2>
 
@@ -1891,6 +1705,37 @@ static <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Protoco
 
 </div>
 </div>
+<a id="aaf9b9f1b512753a44b97141ebd650d39" name="aaf9b9f1b512753a44b97141ebd650d39"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aaf9b9f1b512753a44b97141ebd650d39">&#9670;&#160;</a></span>setSuplanResourceBindings()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool Supla::Protocol::SupLan::setSuplanResourceBindings </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="classSupla_1_1Device_1_1ResourceBindingSnapshot.html">Device::ResourceBindingSnapshot</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>request</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structTDS__SuplaSetSuplanResourceBindingsResult.html">TDS_SuplaSetSuplanResourceBindingsResult</a> *</td>          <td class="paramname"><span class="paramname"><em>result</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">override</span><span class="mlabel">virtual</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Reimplemented from <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Supla::Protocol::ProtocolLayer</a>.</p>
+
+</div>
+</div>
 <a id="acab738cf367f680311d4d50d8cbcd48c" name="acab738cf367f680311d4d50d8cbcd48c"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#acab738cf367f680311d4d50d8cbcd48c">&#9670;&#160;</a></span>setSuplanSourceAssociation()</h2>
 
@@ -1919,33 +1764,6 @@ static <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Protoco
 </div><div class="memdoc">
 
 <p>Reimplemented from <a class="el" href="classSupla_1_1Protocol_1_1ProtocolLayer.html">Supla::Protocol::ProtocolLayer</a>.</p>
-
-</div>
-</div>
-<a id="a8e9cf7a6866b1729a416bf819bbc7b08" name="a8e9cf7a6866b1729a416bf819bbc7b08"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a8e9cf7a6866b1729a416bf819bbc7b08">&#9670;&#160;</a></span>share()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">bool Supla::Protocol::SupLan::share </td>
-          <td>(</td>
-          <td class="paramtype">const <a class="el" href="structTDS__SuplaEnsureResourceShare.html">TDS_SuplaEnsureResourceShare</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>request</em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">override</span><span class="mlabel">virtual</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Reimplemented from <a class="el" href="classSupla_1_1Device_1_1RemoteAccessPort.html">Supla::Device::RemoteAccessPort</a>.</p>
 
 </div>
 </div>

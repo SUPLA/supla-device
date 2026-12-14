@@ -129,6 +129,7 @@ void RollerShutter::relayUpOff() {
 void RollerShutter::startClosing() {
   lastMovementStartTime = millis();
   currentDirection = Directions::DOWN_DIR;
+  lastDirection = currentDirection;
   if (rsConfig.motorUpsideDown == 2) {
     relayDownOff();
     relayUpOn();
@@ -141,6 +142,7 @@ void RollerShutter::startClosing() {
 void RollerShutter::startOpening() {
   lastMovementStartTime = millis();
   currentDirection = Directions::UP_DIR;
+  lastDirection = currentDirection;
   if (rsConfig.motorUpsideDown == 2) {
     relayUpOff();
     relayDownOn();
@@ -207,6 +209,13 @@ void RollerShutter::onTimer() {
 
   if (isCalibrationRequested()) {
     if (targetPosition != STOP_POSITION) {
+      if ((targetPosition == MOVE_UP_POSITION &&
+           currentDirection == Directions::DOWN_DIR) ||
+          (targetPosition == MOVE_DOWN_POSITION &&
+           currentDirection == Directions::UP_DIR)) {
+        // Keep the new target for the reversal after the motor interlock.
+        stopCalibration();
+      }
       if (!isCalibrationInProgress()) {
         // If roller shutter wasn't in move when calibration is requested, we
         // select direction based on requested targetPosition
@@ -260,6 +269,11 @@ void RollerShutter::onTimer() {
         }
         if (targetPosition < 0) {
           setTargetPosition(STOP_REQUEST);
+        } else if (targetTilt >= 0 &&
+                   tiltConfig.tiltControlType ==
+                       SUPLA_TILT_CONTROL_TYPE_CHANGES_POSITION_WHILE_TILTING) {
+          // Tilt compensation needs the position established by calibration.
+          setTargetPosition(targetPosition, targetTilt);
         }
         stopMovement();
       }
@@ -615,6 +629,15 @@ void RollerShutter::calculateCurrentPositionAndTilt() {
 }
 
 void RollerShutter::setTargetPosition(int newPosition, int newTilt) {
+  const bool movementRequested =
+      (newPosition >= 0 && newPosition <= 100) ||
+      newPosition == MOVE_UP_POSITION || newPosition == MOVE_DOWN_POSITION;
+  if (movementRequested && getCurrentPosition() == UNKNOWN_POSITION &&
+      openingTimeMs != 0 && closingTimeMs != 0 &&
+      !isCalibrationRequested() && !isCalibrationInProgress()) {
+    setCalibrationNeeded();
+  }
+
   // Position adjustment requires nonzero movement times. They may legitimately
   // be unavailable for channels with
   // SUPLA_CHANNEL_FLAG_TIME_SETTING_NOT_AVAILABLE.

@@ -96,10 +96,10 @@
       "name": "Supla::Control::HvacBase",
       "header": "supla/control/hvac_base.h",
       "limits": {
-        "host": 1112,
-        "avr": 1010,
-        "esp8266": 1056,
-        "esp32": 1056
+        "host": 408,
+        "avr": 286,
+        "esp8266": 360,
+        "esp32": 360
       }
     },
     {
@@ -136,12 +136,11 @@
       "name": "Supla::Control::ValveBase",
       "header": "supla/control/valve_base.h",
       "limits": {
-        "host": 320,
-        "avr": 242,
-        "esp8266": 280,
-        "esp32": 280
-      },
-      "reason": "M4 canonical 20 x 5-byte references replace 20 x 1-byte local numbers; durability lifecycle adds 8 bytes (7 on AVR)."
+        "host": 312,
+        "avr": 235,
+        "esp8266": 272,
+        "esp32": 272
+      }
     },
     {
       "name": "Supla::Control::RollerShutterInterface",
@@ -419,12 +418,11 @@
       "name": "Supla::Sensor::Container",
       "header": "supla/sensor/container.h",
       "limits": {
-        "host": 256,
-        "avr": 182,
-        "esp8266": 224,
-        "esp32": 224
-      },
-      "reason": "M4 canonical references add 40 bytes, full wire reserved scalar block 32 bytes, durability lifecycle 8 bytes (7 on AVR)."
+        "host": 248,
+        "avr": 175,
+        "esp8266": 216,
+        "esp32": 216
+      }
     },
     {
       "name": "Supla::Sensor::TemperatureDropSensor",
@@ -440,10 +438,10 @@
       "name": "Supla::Protocol::Mqtt",
       "header": "supla/protocol/mqtt.h",
       "limits": {
-        "host": 1144,
-        "avr": 1115,
-        "esp8266": 1128,
-        "esp32": 1128
+        "host": 808,
+        "avr": 779,
+        "esp8266": 792,
+        "esp32": 792
       }
     },
     {
@@ -490,12 +488,11 @@
       "name": "Supla::Protocol::SuplaSrpc",
       "header": "supla/protocol/supla_srpc.h",
       "limits": {
-        "host": 240,
-        "avr": 121,
-        "esp8266": 164,
-        "esp32": 164
-      },
-      "reason": "Legacy peer-store cleanup state in the embedded ServerIdentity increases padding: host +8 B, ESP8266/ESP32 +4 B. AVR has no ServerIdentity member."
+        "host": 232,
+        "avr": 58,
+        "esp8266": 160,
+        "esp32": 160
+      }
     },
     {
       "name": "Supla::WebServer",
@@ -530,21 +527,20 @@
       "name": "Supla::SupLan::Runtime",
       "header": "suplan/suplan_runtime.h",
       "limits": {
-        "host": 5104,
-        "esp8266": 5008,
-        "esp32": 7152
+        "host": 4864,
+        "esp8266": 4736,
+        "esp32": 6512
       },
-      "reason": "Standard profile: 4 retry slots and 8 deferred events (was 2 and 4) so READs to several peers run in parallel; ESP32 +352 B. Host +8 B for DEVICE READ wait/fan-out state per session (sequence, send time, cursor and flags); ESP8266 and ESP32 stay within their limits."
+      "reason": "Shared ACK history holds 16 results on host and ESP8266, 32 on ESP32. The host probe includes SUPLAN_TESTING hooks."
     },
     {
       "name": "Supla::Protocol::SupLan",
       "header": "supla/protocol/suplan_protocol.h",
       "limits": {
-        "host": 120,
+        "host": 112,
         "esp8266": 64,
         "esp32": 64
-      },
-      "reason": "Bounded diagnostic rate limit and recovery reporting; measured host 120 B, ESP8266/ESP32 64 B. No per-peer or per-resource logging state."
+      }
     },
     {
       "name": "Supla::Device::ServerIdentity",
@@ -559,11 +555,10 @@
       "name": "Supla::Device::ServerAssociations",
       "header": "supla/suplan/suplan_server_associations.h",
       "limits": {
-        "host": 680,
-        "esp8266": 656,
-        "esp32": 2144
-      },
-      "reason": "ADR-015 owner notification adds one pointer; measured host needs 680 B, MCU owners remain within existing limits."
+        "host": 64,
+        "esp8266": 40,
+        "esp32": 64
+      }
     },
     {
       "name": "Supla::Control::HvacReferenceValue",
@@ -590,7 +585,7 @@
       "header": "supla/control/hvac_config.h",
       "limits": {
         "host": 108,
-        "avr": 108,
+        "avr": 107,
         "esp8266": 108,
         "esp32": 108
       }
@@ -649,27 +644,18 @@
       "name": "Supla::Device::RemoteResourceManager",
       "header": "supla/suplan/remote_resource_manager.h",
       "limits": {
-        "host": 2024,
-        "esp8266": 1988,
-        "esp32": 7748
+        "host": 208,
+        "esp8266": 156,
+        "esp32": 180
       }
     },
     {
       "name": "Supla::Device::ResourceBindingManager",
       "header": "supla/suplan/resource_binding_manager.h",
       "limits": {
-        "host": 1088,
-        "esp8266": 1064,
-        "esp32": 4928
-      }
-    },
-    {
-      "name": "Supla::SupLan::BindingRetry",
-      "header": "suplan/suplan_runtime.h",
-      "limits": {
-        "host": 160,
-        "esp8266": 160,
-        "esp32": 448
+        "host": 72,
+        "esp8266": 52,
+        "esp32": 56
       }
     },
     {
@@ -685,9 +671,9 @@
       "name": "Supla::Device::ServerStreamBackend",
       "header": "supla/channels/server_stream_backend.h",
       "limits": {
-        "host": 104,
-        "esp8266": 88,
-        "esp32": 88
+        "host": 88,
+        "esp8266": 68,
+        "esp32": 68
       }
     }
   ]

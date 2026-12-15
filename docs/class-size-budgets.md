@@ -31,7 +31,7 @@ python3 extras/tools/check_class_sizes.py --measure \
 The checked-in limits currently equal those measured values; there is no
 unreviewed safety margin.
 
-The baseline was measured on 2026-09-21 with host `g++`,
+The baseline was measured on 2026-12-15 with host `g++`,
 `arduino:avr:mega`, `esp8266:esp8266:generic`, and
 `esp32:esp32:esp32wrover` using the locally installed Arduino core versions.
 The host probe uses the same `SUPLA_TEST` and `SUPLA_DEVICE` configuration as
@@ -58,14 +58,27 @@ When a deliberate change needs more room, measure and review the target build
 first, then update only the affected architecture entries in the JSON file.
 Adding a new long-lived core class should include a corresponding entry.
 
-`Supla::SupLan::Runtime` scales with the SupLAN profile. Its retry, deferred
-and per-pass receive capacities derive from `SUPLAN_PROFILE` in
-`src/suplan/suplan_config.h` and can still be overridden per macro. The
-constrained profile (ESP8266 and the host default) keeps 2 retry slots and 4
-deferred events. Standard (the ESP32 default) holds 4 and 8, Large 12 and 16,
-so one Destination reads several Sources in parallel. Measured with host `g++`
-without test hooks: Constrained 4992 B (unchanged), Standard 6784 → 7168 B,
-Large 12672 → 14240 B; `esp32:esp32:esp32wrover` Standard 6800 → 7152 B.
+## SupLAN RAM budgets
+
+`Supla::SupLan::Runtime` shares one ACK history across sessions. Each entry
+uses six bytes. `SUPLAN_ACK_HISTORY_SIZE` overrides the profile default in
+`src/suplan/suplan_config.h`. Each session retains its own replay window.
+
+| Profile | Retry slots | Deferred events | ACK entries | Host without test hooks |
+| --- | ---: | ---: | ---: | ---: |
+| Constrained | 2 | 4 | 16 | 4752 B |
+| Standard | 4 | 8 | 32 | 6528 B |
+| Large | 12 | 16 | 32 | 12128 B |
+
+The host budget includes test hooks and measures 4864 B for Constrained.
+The Arduino probes measure 4736 B for ESP8266 (Constrained) and 6512 B for
+ESP32 (Standard). The budgets for `RemoteResourceManager` and
+`ResourceBindingManager` exclude tables allocated on demand.
+
+## Earlier measurements
+
+The figures below describe earlier revisions and specific build settings.
+Use the JSON limits for the current default builds.
 
 Binding reconciliation keeps fixed revision counters and uses the existing
 padding for peer/channel lookup hints. Remote consumer lookups use a bounded

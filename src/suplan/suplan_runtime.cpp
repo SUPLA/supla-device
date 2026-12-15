@@ -123,6 +123,7 @@ Runtime::Runtime(CryptoPort *crypto, DatagramPort *datagrams,
       fragmentReassembler_(), diagnostics_(), poolHighWater_(),
       applicationBuffer_(), transmitFrame_(),
       fragmentEndpoint_() {
+  memset(ackSessions_, 0xff, sizeof(ackSessions_));
   for (uint8_t i = 0; i < SUPLAN_MAX_ACTIVE_SESSIONS; ++i) {
     clearSessionEntry(&sessions_[i]);
   }
@@ -143,6 +144,12 @@ Runtime::Runtime(CryptoPort *crypto, DatagramPort *datagrams,
 
 void Runtime::clearSessionEntry(SessionEntry *session) {
   if (session == nullptr) return;
+  if (session->used) {
+    const auto index = session - sessions_;
+    for (unsigned i = 0; i < SUPLAN_ACK_HISTORY_SIZE; ++i) {
+      if (ackSessions_[i] == index) ackSessions_[i] = 0xff;
+    }
+  }
   finishDeviceRead(*session);
   session->used = false;
   session->peerIndex = 0;
@@ -154,7 +161,6 @@ void Runtime::clearSessionEntry(SessionEntry *session) {
   session->receiveReplay.reset();
   session->lastActivityMs = 0;
   session->deviceReadPublishing = false;
-  memset(session->ackResults, 0, sizeof(session->ackResults));
 }
 
 void Runtime::clearPendingHandshake(PendingHandshake *pending) {
@@ -3038,9 +3044,6 @@ void Runtime::processProtected(const Endpoint &source, const uint8_t *frame,
   if (result == kProtectedDataDuplicate) {
     ++diagnostics_.dataDuplicate;
   } else {
-    // A fresh authenticated sequence owns this replay-window cache slot,
-    // even if application validation or dispatch produces no ACK.
-    session->ackResults[static_cast<uint8_t>(sequence & 63U)] = 0;
     ++diagnostics_.dataRx;
   }
   processing_ = true;
@@ -3228,10 +3231,11 @@ void Runtime::handleNative(uint8_t peerIndex, SessionEntry *session,
       ++diagnostics_.invalidDataDrop;
       return;
     }
-    const uint8_t slot = static_cast<uint8_t>(sequence & 63U);
     if (duplicate) {
       ++diagnostics_.controlDuplicateSuppressed;
-      sendAck(peerIndex, session, sequence, session->ackResults[slot]);
+      if (const auto *result = cachedAck(session, sequence)) {
+        sendAck(peerIndex, session, sequence, *result);
+      }
       return;
     }
     uint8_t result = kResultNotAllowed;
@@ -3245,7 +3249,7 @@ void Runtime::handleNative(uint8_t peerIndex, SessionEntry *session,
       emit(DiagnosticEvent::RejectAuthority);
       ++diagnostics_.aclReject;
     }
-    session->ackResults[slot] = result;
+    rememberAck(session, sequence, result);
     sendAck(peerIndex, session, sequence, result);
     return;
   }
@@ -3263,7 +3267,6 @@ void Runtime::handleNative(uint8_t peerIndex, SessionEntry *session,
       if (!recovery_[peerIndex].nextRefreshMs) {
         recovery_[peerIndex].nextRefreshMs = 1;
       }
-      session->ackResults[static_cast<uint8_t>(sequence & 63U)] = kResultTrue;
     }
     sendAck(peerIndex, session, sequence, kResultTrue);
     return;
@@ -3388,26 +3391,28 @@ void Runtime::handleNative(uint8_t peerIndex, SessionEntry *session,
   if (resource.type == kResourceTypeDevice) {
     PeerContext context = {};
     if (!deviceReadScope(peerIndex, resource, context)) return;
-    const auto slot = static_cast<uint8_t>(sequence & 63U);
     const auto sessionId = session->sessionId;
     synchronizeAuthorization();
     if (!session->used || session->sessionId != sessionId) return;
     if (duplicate) {
-      if (session->ackResults[slot] == kResultTrue &&
-          !interested(peerIndex, resource)) return;
-    } else {
-      const bool accepted = hasDeviceReadChannel(peerIndex, resource) &&
-          rememberInterest(peerIndex, resource);
-      session->ackResults[slot] = accepted ? kResultTrue : kResultNotAllowed;
-      if (accepted) {
-        ++diagnostics_.readDispatched;
-        session->deviceReadCursor = 0;
-        session->deviceReadPublishing = true;
-        if (nextDeviceReadSession_ == 0xff) nextDeviceReadSession_ = 0;
+      const auto *result = cachedAck(session, sequence);
+      if (result &&
+          (*result != kResultTrue || interested(peerIndex, resource))) {
+        sendAck(peerIndex, session, sequence, *result);
       }
+      return;
     }
-    if (session->ackResults[slot])
-      sendAck(peerIndex, session, sequence, session->ackResults[slot]);
+    const bool accepted = hasDeviceReadChannel(peerIndex, resource) &&
+        rememberInterest(peerIndex, resource);
+    const uint8_t result = accepted ? kResultTrue : kResultNotAllowed;
+    rememberAck(session, sequence, result);
+    if (accepted) {
+      ++diagnostics_.readDispatched;
+      session->deviceReadCursor = 0;
+      session->deviceReadPublishing = true;
+      if (nextDeviceReadSession_ == 0xff) nextDeviceReadSession_ = 0;
+    }
+    sendAck(peerIndex, session, sequence, result);
     return;
   }
   const PeerRecord *peer = peers_->get(peerIndex);
@@ -3415,11 +3420,9 @@ void Runtime::handleNative(uint8_t peerIndex, SessionEntry *session,
   const bool readAuthorized = permissions & kPermissionRead;
   const bool actionAuthorized = permissions & kPermissionActionTrigger;
   if (duplicate) {
-    const uint8_t cacheIndex = static_cast<uint8_t>(sequence & 63U);
-    const uint8_t result = session->ackResults[cacheIndex];
-    if (result != 0 && isLocalSource(peer) &&
-        (readAuthorized || actionAuthorized)) {
-      sendAck(peerIndex, session, sequence, result);
+    const auto *result = cachedAck(session, sequence);
+    if (result && isLocalSource(peer) && (readAuthorized || actionAuthorized)) {
+      sendAck(peerIndex, session, sequence, *result);
     }
     return;
   }
@@ -3443,8 +3446,7 @@ void Runtime::handleNative(uint8_t peerIndex, SessionEntry *session,
       if (application_ != nullptr) {
         application_->readInterestRefreshed(peerIndex, resource, true);
       }
-      session->ackResults[static_cast<uint8_t>(sequence & 63U)] =
-          kResultTrue;
+      rememberAck(session, sequence, kResultTrue);
       sendAck(peerIndex, session, sequence, kResultTrue);
     }
     return;
@@ -3466,7 +3468,7 @@ void Runtime::handleNative(uint8_t peerIndex, SessionEntry *session,
   if (application_ != nullptr) {
     application_->readInterestRefreshed(peerIndex, resource, false);
   }
-  session->ackResults[static_cast<uint8_t>(sequence & 63U)] = kResultTrue;
+  rememberAck(session, sequence, kResultTrue);
   size_t responseLength = 0;
   if (buildResourceApplication(kMessageClassNative, 6, 0, resource,
                                applicationBuffer_ + payloadOffset,
@@ -3498,33 +3500,27 @@ void Runtime::handleSuplaCall(uint8_t peerIndex, SessionEntry *session,
       ++diagnostics_.invalidDataDrop;
       return;
     }
-    uint8_t result = kResultNotAllowed;
-    if (isLocalSource(peer) &&
-        peers_->authorize(peerIndex, resource, kPermissionControl)) {
-      if (duplicate) {
-        ++diagnostics_.controlDuplicateSuppressed;
-        const uint8_t cacheIndex = static_cast<uint8_t>(sequence & 63U);
-        result = session->ackResults[cacheIndex];
-        sendAck(peerIndex, session, sequence, result);
-        return;
+    const bool allowed = isLocalSource(peer) &&
+        peers_->authorize(peerIndex, resource, kPermissionControl);
+    if (!allowed) {
+      emit(DiagnosticEvent::RejectAuthority);
+      ++diagnostics_.aclReject;
+    }
+    if (duplicate) {
+      ++diagnostics_.controlDuplicateSuppressed;
+      if (const auto *result = cachedAck(session, sequence)) {
+        sendAck(peerIndex, session, sequence, *result);
       }
+      return;
+    }
+    uint8_t result = kResultNotAllowed;
+    if (allowed) {
       result = application_ == nullptr ? kResultChannelNotFound
           : application_->dispatchControl(resource, application.messageType,
                                            payload, payloadLength);
       ++diagnostics_.controlDispatched;
-    } else {
-      emit(DiagnosticEvent::RejectAuthority);
-      ++diagnostics_.aclReject;
-      if (duplicate) {
-        ++diagnostics_.controlDuplicateSuppressed;
-        const uint8_t cacheIndex = static_cast<uint8_t>(sequence & 63U);
-        result = session->ackResults[cacheIndex];
-        sendAck(peerIndex, session, sequence, result);
-        return;
-      }
     }
-    const uint8_t cacheIndex = static_cast<uint8_t>(sequence & 63U);
-    session->ackResults[cacheIndex] = result;
+    rememberAck(session, sequence, result);
     sendAck(peerIndex, session, sequence, result);
     return;
   }
@@ -3573,11 +3569,9 @@ void Runtime::handleSuplaCall(uint8_t peerIndex, SessionEntry *session,
       ++diagnostics_.invalidDataDrop;
       return;
     }
-    const uint8_t cacheIndex = static_cast<uint8_t>(sequence & 63U);
     if (duplicate) {
-      const uint8_t result = session->ackResults[cacheIndex];
-      if (result != 0) {
-        sendAck(peerIndex, session, sequence, result);
+      if (const auto *result = cachedAck(session, sequence)) {
+        sendAck(peerIndex, session, sequence, *result);
       }
       return;
     }
@@ -3586,12 +3580,36 @@ void Runtime::handleSuplaCall(uint8_t peerIndex, SessionEntry *session,
                                   payload, payloadLength);
     }
     ++diagnostics_.actionRx;
-    session->ackResults[cacheIndex] = kResultTrue;
+    rememberAck(session, sequence, kResultTrue);
     sendAck(peerIndex, session, sequence, kResultTrue);
     return;
   }
   emit(DiagnosticEvent::RejectPacket);
   ++diagnostics_.invalidDataDrop;
+}
+
+const uint8_t *Runtime::cachedAck(const SessionEntry *session,
+                                  uint32_t sequence) const {
+  const auto index = session - sessions_;
+  for (unsigned i = 0; i < SUPLAN_ACK_HISTORY_SIZE; ++i) {
+    if (ackSessions_[i] == index && ackSequences_[i] == sequence) {
+      return &ackResults_[i];
+    }
+  }
+  return nullptr;
+}
+
+void Runtime::rememberAck(const SessionEntry *session, uint32_t sequence,
+                          uint8_t result) {
+  // The application callback may have closed the session during dispatch.
+  if (!session->used) return;
+
+  // Only fresh inbound operations advance the FIFO. Eviction never changes
+  // replay protection, even when the initial ACK is lost.
+  ackSessions_[nextAck_] = static_cast<uint8_t>(session - sessions_);
+  ackSequences_[nextAck_] = sequence;
+  ackResults_[nextAck_] = result;
+  if (++nextAck_ == SUPLAN_ACK_HISTORY_SIZE) nextAck_ = 0;
 }
 
 void Runtime::sendAck(uint8_t peerIndex, SessionEntry *session,

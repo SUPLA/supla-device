@@ -214,6 +214,10 @@ class FakeApplication : public Supla::SupLan::ApplicationPort {
                           const uint8_t *payload,
                           size_t payloadLength) override {
     ++controlCalls;
+    if (forgetPeerOnControl != 0xff) {
+      runtime->forgetSession(forgetPeerOnControl);
+      return SUPLA_RESULTCODE_TRUE;
+    }
     if (payloadLength == 17) {
       value = payload[9];
     }
@@ -277,9 +281,10 @@ class FakeApplication : public Supla::SupLan::ApplicationPort {
     }
   }
 
-  void operationAcknowledged(uint8_t, const ResourceId &, uint32_t,
+  void operationAcknowledged(uint8_t, const ResourceId &, uint32_t sequence,
                              uint8_t result) override {
     ++acknowledged;
+    lastAckSequence = sequence;
     lastAckResult = result;
   }
 
@@ -312,6 +317,8 @@ class FakeApplication : public Supla::SupLan::ApplicationPort {
   uint32_t stateCalls;
   uint32_t actionCalls;
   uint32_t acknowledged;
+  uint32_t lastAckSequence = 0;
+  uint8_t forgetPeerOnControl = 0xff;
   uint8_t lastAckResult;
   uint32_t lastActionId = 0;
   uint32_t lastStateType;
@@ -3773,7 +3780,7 @@ TEST(SupLanRuntime, ReusedAckSlotCannotCompleteAnUnacceptedRead) {
   ASSERT_TRUE(pair.peersA.replaceAcl(pair.peerA, 2, &readOnly, 1));
   uint8_t control[17] = {};
   control[4] = 0xFF;
-  // Sequence 0 leaves a negative CONTROL result in cache slot 0.
+  // Sequence 0 leaves a negative CONTROL result in the history.
   ASSERT_TRUE(pair.runtimeB.sendControl(pair.peerB, pair.resource, control,
                                        sizeof(control)));
   pair.pump(20);
@@ -3828,6 +3835,105 @@ TEST(SupLanRuntime, ReusedAckSlotRetainsNewControlResultForDuplicates) {
   EXPECT_EQ(pair.runtimeB.poolDiagnostics().retries.used, 0U);
 }
 
+TEST(SupLanRuntime, EvictedControlIsNeitherAcknowledgedNorDispatchedAgain) {
+  if (SUPLAN_ACK_HISTORY_SIZE >= 64) GTEST_SKIP();
+  RuntimePair pair;
+  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
+  pair.pump(20);
+  uint8_t control[17] = {};
+  control[4] = 0xff;
+  ASSERT_TRUE(pair.runtimeB.sendControl(pair.peerB, pair.resource, control,
+                                       sizeof(control)));
+  ASSERT_EQ(pair.network.packets.size(), 1U);
+  const Packet first = pair.network.packets.front();
+  pair.pump(2);
+  for (unsigned i = 0; i < SUPLAN_ACK_HISTORY_SIZE; ++i) {
+    ASSERT_TRUE(pair.runtimeB.sendControl(pair.peerB, pair.resource, control,
+                                         sizeof(control)));
+    pair.pump(2);
+  }
+  ASSERT_EQ(pair.appA.controlCalls, SUPLAN_ACK_HISTORY_SIZE + 1U);
+  const auto acks = pair.runtimeA.diagnostics().ackTx;
+  pair.network.packets.push_back(first);
+  pair.runtimeA.iterate();
+  EXPECT_EQ(pair.runtimeA.diagnostics().controlDuplicateSuppressed, 1U);
+  EXPECT_EQ(pair.runtimeA.diagnostics().ackTx, acks);
+  EXPECT_EQ(pair.appA.controlCalls, SUPLAN_ACK_HISTORY_SIZE + 1U);
+}
+
+TEST(SupLanRuntime, ReplacedSessionCannotAcknowledgeReadFromOldControl) {
+  RuntimePair pair;
+  uint8_t control[17] = {};
+  control[4] = 0xff;
+  ASSERT_TRUE(pair.runtimeB.sendControl(pair.peerB, pair.resource, control,
+                                       sizeof(control)));
+  pair.pump(20);
+  ASSERT_EQ(pair.appB.acknowledged, 1U);
+  ASSERT_TRUE(pair.runtimeA.forgetSession(pair.peerA));
+  ASSERT_TRUE(pair.runtimeB.forgetSession(pair.peerB));
+  // The new session starts at sequence zero again. This READ gets no ACK.
+  pair.appA.stateAvailable = false;
+  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
+  pair.pump(20);
+  EXPECT_EQ(pair.runtimeA.diagnostics().resourceNotFound, 1U);
+  EXPECT_GT(pair.runtimeA.diagnostics().dataDuplicate, 0U);
+  EXPECT_EQ(pair.appB.acknowledged, 1U);
+  EXPECT_TRUE(pair.runtimeB.readNeedsRefresh(pair.peerB, pair.resource));
+}
+
+TEST(SupLanRuntime, ControlCallbackCannotLeaveAnAckAfterForgettingSession) {
+  RuntimePair pair;
+  pair.appA.forgetPeerOnControl = pair.peerA;
+  uint8_t control[17] = {};
+  control[4] = 0xff;
+  ASSERT_TRUE(pair.runtimeB.sendControl(pair.peerB, pair.resource, control,
+                                       sizeof(control)));
+  for (int i = 0; i < 20 && !pair.appA.controlCalls; ++i) pair.pump(1);
+  ASSERT_EQ(pair.appA.controlCalls, 1U);
+  ASSERT_FALSE(pair.runtimeA.hasSession(pair.peerA));
+  ASSERT_TRUE(pair.runtimeB.forgetSession(pair.peerB));
+
+  pair.appA.stateAvailable = false;
+  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
+  pair.pump(20);
+  EXPECT_EQ(pair.runtimeA.diagnostics().resourceNotFound, 1U);
+  EXPECT_GT(pair.runtimeA.diagnostics().dataDuplicate, 0U);
+  EXPECT_EQ(pair.runtimeA.diagnostics().ackTx, 0U);
+  EXPECT_EQ(pair.appB.acknowledged, 0U);
+}
+
+TEST(SupLanRuntime, ConcurrentSessionsKeepDistinctAcksForSameSequence) {
+  if (SUPLAN_MAX_ACTIVE_SESSIONS < 2 || SUPLAN_ACK_HISTORY_SIZE < 2) {
+    GTEST_SKIP();
+  }
+  RuntimePair pair;
+  const Supla::SupLan::AclEntry readOnly = {
+      pair.resource, Supla::SupLan::kPermissionRead};
+  ASSERT_TRUE(pair.peersA.replaceAcl(pair.peerA, 2, &readOnly, 1));
+  uint8_t control[17] = {};
+  control[4] = 0xff;
+  ASSERT_TRUE(pair.runtimeB.sendControl(pair.peerB, pair.resource, control,
+                                       sizeof(control)));
+  pair.pump(20);
+  ASSERT_EQ(pair.appB.acknowledged, 1U);
+  ASSERT_EQ(pair.appB.lastAckResult, SUPLA_RESULTCODE_NOT_ALLOWED);
+  const auto sequence = pair.appB.lastAckSequence;
+
+  // The retry must recover the action's ACK even with the older denial cached.
+  const ResourceId button = {Supla::SupLan::kResourceTypeChannel, 50002};
+  uint8_t action[15] = {0xff, 1};
+  pair.runtimeA.testHooks()->dropNextAckTx = 1;
+  ASSERT_TRUE(pair.runtimeB.publishAction(pair.actionPeerB, button, action,
+                                          sizeof(action)));
+  pair.pump(40);
+  ASSERT_EQ(pair.runtimeA.poolDiagnostics().sessions.used, 2U);
+  EXPECT_EQ(pair.runtimeA.diagnostics().dataDuplicate, 1U);
+  EXPECT_EQ(pair.appA.actionCalls, 1U);
+  ASSERT_EQ(pair.appB.acknowledged, 2U);
+  EXPECT_EQ(pair.appB.lastAckSequence, sequence);
+  EXPECT_EQ(pair.appB.lastAckResult, SUPLA_RESULTCODE_TRUE);
+}
+
 TEST(SupLanRuntime, FailedAeadCannotInvalidateAnOlderCachedAck) {
   RuntimePair pair;
   uint8_t control[17] = {};
@@ -3848,7 +3954,10 @@ TEST(SupLanRuntime, FailedAeadCannotInvalidateAnOlderCachedAck) {
     }
   }
   ASSERT_TRUE(found);
-  for (unsigned i = 0; i < 63; ++i) {
+  // Fill the history without evicting the first authenticated result.
+  const unsigned count = SUPLAN_ACK_HISTORY_SIZE < 64
+      ? SUPLAN_ACK_HISTORY_SIZE : 64;
+  for (unsigned i = 1; i < count; ++i) {
     ASSERT_TRUE(pair.runtimeB.sendControl(pair.peerB, pair.resource, control,
                                          sizeof(control)));
     pair.pump(2);
@@ -3863,7 +3972,7 @@ TEST(SupLanRuntime, FailedAeadCannotInvalidateAnOlderCachedAck) {
   pair.runtimeA.iterate();
   EXPECT_EQ(pair.runtimeA.diagnostics().ackTx, acks + 1);
   EXPECT_EQ(pair.runtimeA.diagnostics().controlDuplicateSuppressed, 1U);
-  EXPECT_EQ(pair.appA.controlCalls, 64U);
+  EXPECT_EQ(pair.appA.controlCalls, count);
 }
 
 TEST(SupLanSleepySource, AuthenticatedSleepWakeAndActualInterestLoss) {

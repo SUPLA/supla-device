@@ -325,10 +325,6 @@ class Runtime {
     bool deviceReadWaiting : 1;
     bool deviceReadAckPending : 1;
     bool deviceReadPublishing : 1;
-    // ReplayWindow accepts duplicates only inside its 64-packet window. The
-    // sequence modulo 64 therefore uniquely selects the cached result while
-    // the duplicate remains admissible.
-    uint8_t ackResults[64];
   };
 
   struct PendingHandshake {
@@ -523,6 +519,10 @@ class Runtime {
   void processApplication(SessionEntry *session, uint32_t sequence,
                           const uint8_t *data, size_t length,
                           bool duplicate);
+  const uint8_t *cachedAck(const SessionEntry *session,
+                           uint32_t sequence) const;
+  void rememberAck(const SessionEntry *session, uint32_t sequence,
+                   uint8_t result);
   void sendAck(uint8_t peerIndex, SessionEntry *session, uint32_t sequence,
                uint8_t result);
   void noteReadState(uint8_t peerIndex, const ResourceId &resource);
@@ -573,6 +573,11 @@ class Runtime {
   bool retryDeferredForRx_ : 1;
   uint16_t nextReadDependency_ = 0;
   uint8_t nextDeviceReadSession_ = 0xff;  // No state fan-out scheduled.
+  uint8_t nextAck_ = 0;
+  // Separate columns avoid padding. Only the owner marks a slot valid.
+  uint32_t ackSequences_[SUPLAN_ACK_HISTORY_SIZE];
+  uint8_t ackResults_[SUPLAN_ACK_HISTORY_SIZE];
+  uint8_t ackSessions_[SUPLAN_ACK_HISTORY_SIZE];
   SessionEntry sessions_[SUPLAN_MAX_ACTIVE_SESSIONS];
   PendingHandshake pending_[SUPLAN_MAX_PENDING_HANDSHAKES];
   OutstandingLocate locates_[SUPLAN_MAX_OUTSTANDING_LOCATES];

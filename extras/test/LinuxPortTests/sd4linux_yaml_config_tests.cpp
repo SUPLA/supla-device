@@ -1667,6 +1667,35 @@ TEST(Sd4linuxYamlConfigTests, RejectsUnsupportedInitialStateForRelays) {
   EXPECT_EQ(Supla::Element::last(), previousElement);
 }
 
+TEST(Sd4linuxYamlConfigTests, SupportsDifferentialHvacDefaultFunction) {
+  TestLinuxYamlConfig config;
+  FakePayload payload;
+  auto channel = YAML::Load(
+      "main_thermometer_channel_no: 1\n"
+      "aux_thermometer_channel_no: 2\n"
+      "default_function: diff\n");
+
+  for (bool custom : {true, false}) {
+    SCOPED_TRACE(custom);
+    auto previousElement = Supla::Element::last();
+    if (custom) {
+      ASSERT_TRUE(config.addCustomHvac(channel, 0, &payload));
+    } else {
+      channel["cmd_on"] = "on";
+      channel["cmd_off"] = "off";
+      ASSERT_TRUE(config.addHvac(channel, 0));
+    }
+    ASSERT_NE(Supla::Element::last(), previousElement);
+    auto hvac = dynamic_cast<Supla::Control::HvacBase*>(Supla::Element::last());
+    ASSERT_NE(hvac, nullptr);
+    EXPECT_EQ(hvac->getChannel()->getDefaultFunction(),
+              SUPLA_CHANNELFNC_HVAC_THERMOSTAT_DIFFERENTIAL);
+    EXPECT_TRUE(hvac->isFunctionSupported(
+        SUPLA_CHANNELFNC_HVAC_THERMOSTAT_DIFFERENTIAL));
+    delete hvac;
+  }
+}
+
 TEST(Sd4linuxYamlConfigTests, RejectsUnsupportedHvacDefaultFunction) {
   TestLinuxYamlConfig config;
   auto previousElement = Supla::Element::last();

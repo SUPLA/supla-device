@@ -2215,6 +2215,7 @@ bool Supla::LinuxYamlConfig::addHvac(const YAML::Node& ch, int channelNumber) {
       hvac->getChannel()->setDefaultFunction(
           SUPLA_CHANNELFNC_HVAC_DOMESTIC_HOT_WATER);
     } else if (function == "diff") {
+      hvac->enableDifferentialFunctionSupport();
       hvac->getChannel()->setDefaultFunction(
           SUPLA_CHANNELFNC_HVAC_THERMOSTAT_DIFFERENTIAL);
     } else {
@@ -2406,6 +2407,7 @@ bool Supla::LinuxYamlConfig::addCustomHvac(const YAML::Node& ch,
       hvac->getChannel()->setDefaultFunction(
           SUPLA_CHANNELFNC_HVAC_DOMESTIC_HOT_WATER);
     } else if (function == "diff") {
+      hvac->enableDifferentialFunctionSupport();
       hvac->getChannel()->setDefaultFunction(
           SUPLA_CHANNELFNC_HVAC_THERMOSTAT_DIFFERENTIAL);
     } else {

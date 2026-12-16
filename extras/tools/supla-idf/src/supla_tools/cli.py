@@ -16,7 +16,7 @@ from .build import BuildError, BuildExecution, BuildPlan, plan_build, plan_pinne
 from .cve_assess import assess_cves
 from .development import debug, monitor, provision_device_data
 from .release_review import CVE_REPORT
-from .sbom import DEFAULT_CVE_TIMEOUT, SbomError, check_cves
+from .sbom import DEFAULT_CVE_TIMEOUT, SbomError, check_cves, cve_report_only_warning, scan_records
 from .command import CommandResult, CommandRunner
 from .checks import ChecksError, ChecksReport, run_checks
 from .compatibility import (
@@ -57,6 +57,7 @@ from .package import (
     CVE_REPORT_ONLY_WARNING,
     PackageError,
     PackageExecution,
+    PackagePlan,
     VerifyReport,
     check_archive_paths,
     pinned_package_inputs,
@@ -1273,13 +1274,25 @@ def _write_build(execution: BuildExecution, output_format: str, stdout: TextIO) 
         stdout.write(execution.result.stderr)
 
 
+def _package_cve_warning(plan: PackagePlan) -> str:
+    artifact = next((item for item in plan.artifacts if item.member == CVE_REPORT), None)
+    if artifact is not None:
+        try:
+            data = artifact.content if artifact.content is not None else artifact.source.read_bytes()
+            _, records = scan_records(json.loads(data))
+            return cve_report_only_warning(records)
+        except (OSError, TypeError, ValueError, SbomError):
+            pass
+    return CVE_REPORT_ONLY_WARNING
+
+
 def _write_package(execution: PackageExecution, output_format: str, stdout: TextIO) -> None:
     if output_format == "json":
         _write_json(execution.to_dict(), stdout)
         return
     plan = execution.plan
     if plan.info.get("cve_report_only") is True:
-        write_diagnostic(stdout, "warning", f"WARNING: {CVE_REPORT_ONLY_WARNING}\n")
+        write_diagnostic(stdout, "warning", f"WARNING: {_package_cve_warning(plan)}\n")
     for warning in plan.warnings:
         write_diagnostic(stdout, "warning", f"WARNING: {warning}\n")
     stdout.write(f"product: {plan.product}\n")
@@ -2025,7 +2038,7 @@ def main(
             _write_build(execution, output_format, output)
             if package_execution is not None:
                 if args.cve_report_only:
-                    write_diagnostic(output, "warning", f"WARNING: {CVE_REPORT_ONLY_WARNING}\n")
+                    write_diagnostic(output, "warning", f"WARNING: {_package_cve_warning(package_execution.plan)}\n")
                 for warning in package_execution.plan.warnings:
                     if warning not in execution.warnings:
                         write_diagnostic(output, "warning", f"WARNING: {warning}\n")

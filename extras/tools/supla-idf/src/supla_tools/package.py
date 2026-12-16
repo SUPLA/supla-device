@@ -25,7 +25,7 @@ from .paths import (
 )
 from .release_review import CVE_ASSESSMENT, CVE_REPORT, review_requirements, validate_release_review
 from .sbom import (
-    SbomError, check_cves, generate_spdx, portable_spdx, scan_records,
+    SbomError, check_cves, cve_report_only_warning, generate_spdx, portable_spdx, scan_records,
     unassessed_cve_warning, validate_spdx,
 )
 from .sdkconfig import SdkconfigError, parse_sdkconfig
@@ -1163,7 +1163,14 @@ def verify_package(
                     if pinned_release:
                         errors.append("pinned release verification requires a completed CVE review")
                     else:
-                        warnings.append(CVE_REPORT_ONLY_WARNING)
+                        warning = CVE_REPORT_ONLY_WARNING
+                        try:
+                            report = json.loads(raw_members[CVE_REPORT])
+                            _, records = scan_records(report)
+                            warning = cve_report_only_warning(records)
+                        except (KeyError, TypeError, ValueError, UnicodeDecodeError, SbomError):
+                            pass
+                        warnings.append(warning)
                 if marker is True:
                     try:
                         _validate_release_evidence(raw_members, info)

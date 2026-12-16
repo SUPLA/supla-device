@@ -146,6 +146,22 @@ def unassessed_cve_warning(records: list[dict[str, str]]) -> str | None:
     return f"CVE scanner results without product assessment: {total} matches ({counts}){suffix}"
 
 
+def cve_report_only_warning(records: list[dict[str, str]]) -> str:
+    """Summarize scanner results shown with a pilot-package warning."""
+    levels = dict.fromkeys(("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"), 0)
+    for record in records:
+        if record["vulnerable"] == "YES":
+            severity = str(record.get("cvss_base_severity") or "UNKNOWN").upper()
+            levels[severity if severity in levels else "UNKNOWN"] += 1
+    confirmed = [f"{name} {count}" for name, count in levels.items() if count]
+    potential = sum(record["vulnerable"] == "MAYBE" for record in records)
+    excluded = sum(record["vulnerable"] == "EXCLUDED" for record in records)
+    unverified = len({record["pkg_name"] for record in records if record["vulnerable"] == "SKIPPED"})
+    summary = ", ".join(confirmed) if confirmed else "no confirmed findings"
+    summary += f"; potential {potential}, excluded {excluded}, skipped/unverified packages {unverified}"
+    return f"CVE assessment was skipped. This package is for pilot use. Scan: {summary}."
+
+
 def read_json_object(data: bytes, name: str) -> dict[str, object]:
     try:
         value = json.loads(data)

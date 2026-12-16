@@ -619,7 +619,9 @@ add_executable(serverstreamwiretests
   ../../src/supla-common/srpc.c ../../src/supla-common/proto.c
   ../../src/supla-common/lck.c ../../src/supla-common/log.c)
 target_include_directories(serverstreamwiretests PRIVATE ../../src)
-target_compile_definitions(serverstreamwiretests PRIVATE SUPLA_DEVICE)
+# Verify SRPC passes user_params when only the C++ caller disables logging.
+target_compile_definitions(serverstreamwiretests PRIVATE SUPLA_DEVICE
+  $<$<COMPILE_LANGUAGE:CXX>:SUPLA_DISABLE_LOGS>)
 target_link_libraries(serverstreamwiretests PRIVATE gtest_main)
 add_test(NAME serverstreamwiretests COMMAND serverstreamwiretests)
 

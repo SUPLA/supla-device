@@ -11,7 +11,7 @@ import re
 import shutil
 import tempfile
 from time import localtime, time
-from typing import Mapping
+from typing import Callable, Mapping
 from uuid import UUID
 import zipfile
 
@@ -1047,14 +1047,19 @@ def _with_automatic_scan(plan: PackagePlan, tool: str) -> PackagePlan:
 
 def run_package(
     plan: PackagePlan, *, dry_run: bool = False, scan_tool: str = "esp-idf-sbom",
+    progress: Callable[[str], None] | None = None,
 ) -> PackageExecution:
     """Create both package variants, or return the plan without writing."""
 
     if dry_run:
         return PackageExecution(plan=plan)
+    report_progress = progress or (lambda _: None)
+    report_progress("checking package destinations")
     check_archive_paths((plan.archive_path, plan.archive_with_elf_path))
     if plan.generate_scan:
+        report_progress("generating SBOM and scanning for CVEs")
         plan = _with_automatic_scan(plan, scan_tool)
+    report_progress("preparing package files and checksums")
     packaged_at = localtime(time())[:6]
     timestamps = {}
     for artifact in plan.artifacts_with_elf:
@@ -1069,8 +1074,10 @@ def run_package(
         firmware_output(plan.project_dir).mkdir(exist_ok=True)
     else:
         _prepare_output(plan.output_dir)
+    report_progress(f"writing {plan.archive_path.name}")
     _write_archive(plan.archive_path, plan.artifacts, plan.info, timestamps, packaged_at)
     try:
+        report_progress(f"writing {plan.archive_with_elf_path.name}")
         _write_archive(plan.archive_with_elf_path, plan.artifacts_with_elf, plan.info, timestamps, packaged_at)
     except BaseException:
         plan.archive_path.unlink(missing_ok=True)

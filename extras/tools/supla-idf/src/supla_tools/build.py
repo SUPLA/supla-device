@@ -533,6 +533,7 @@ def plan_pinned_build(
     idf_path: Path | str | None = None,
     toolkit_root: Path | None = None,
     dry_run: bool = False,
+    require_changelog: bool = False,
 ) -> BuildPlan:
     """Plan a pinned build using only materialized Git snapshots."""
     if profile not in ("release", "release_logs"):
@@ -600,8 +601,22 @@ def plan_pinned_build(
             if committed_manifest.products[product_name].ota is None:
                 raise BuildError(f"{product_name}: set ota in the producer HEAD manifest for a pinned release")
             sdk_snapshot = root / "supla-device-checkout"
-            toolkit_snapshot = root / "toolkit-checkout"
             snapshot_git_commit(dependency, sdk_snapshot, pin)
+            if require_changelog:
+                try:
+                    version = resolve_package_version(
+                        committed_manifest, product_name, source, supla_device_dir=sdk_snapshot,
+                    )
+                    description, missing_description = release_description(
+                        source / committed_manifest.products[product_name].directory,
+                        version.supla_version, f"v{version.board_version_number}",
+                    )
+                except VersionError as error:
+                    raise BuildError(str(error)) from error
+                if description is None:
+                    raise BuildError(str(missing_description))
+
+            toolkit_snapshot = root / "toolkit-checkout"
             snapshot_git_commit(toolkit, toolkit_snapshot, toolkit_commit, allow_subdirectory=True)
             plan = plan_build(
                 committed_manifest, product_name, source, output, profile=profile,

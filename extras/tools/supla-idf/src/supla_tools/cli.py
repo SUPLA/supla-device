@@ -8,7 +8,7 @@ from pathlib import Path
 import shlex
 import sys
 import tempfile
-from typing import Sequence, TextIO
+from typing import Callable, Sequence, TextIO
 from uuid import uuid4
 
 from . import __version__
@@ -1286,6 +1286,14 @@ def _package_cve_warning(plan: PackagePlan) -> str:
     return CVE_REPORT_ONLY_WARNING
 
 
+def _package_progress(stream: TextIO, output_format: str) -> Callable[[str], None]:
+    def report(message: str) -> None:
+        if output_format == "text":
+            write_diagnostic(stream, "info", f"supla-idf package: {message}\n")
+            stream.flush()
+    return report
+
+
 def _write_package(execution: PackageExecution, output_format: str, stdout: TextIO) -> None:
     if output_format == "json":
         _write_json(execution.to_dict(), stdout)
@@ -1927,7 +1935,7 @@ def main(
                         args.product, workspace, profile=args.profile, project_dir=args.project_dir,
                         manifest=args.manifest, manifest_dir=args.manifest_dir,
                         supla_device_dir=args.supla_device_dir, idf_path=args.idf_path,
-                        dry_run=args.dry_run,
+                        dry_run=args.dry_run, require_changelog=args.package,
                     )
                     assert plan.pinned_provenance is not None
                     producer = plan.pinned_provenance["producer"]
@@ -1975,6 +1983,8 @@ def main(
                 )
                 if args.package and not args.dry_run and execution.result.returncode == 0:
                     if pinned_build:
+                        if output_format == "text":
+                            _package_progress(output, output_format)("generating SBOM and scanning for CVEs")
                         report_path = plan.output_dir / CVE_REPORT
                         _, cve_report = check_cves(
                             plan.output_dir / "sbom.spdx", tool=args.sbom_tool, local_db=False,
@@ -2010,6 +2020,8 @@ def main(
                                 write_diagnostic(errors, "error", f"supla-idf build: {message}. Saved report at {report_path}\n")
                                 errors.write("Resume without rebuilding:\n" + "\n".join(commands) + "\n")
                             return 2
+                    progress = _package_progress(output, output_format)
+                    progress("validating package inputs and preparing metadata")
                     package_plan = plan_package(
                         plan.manifest, plan.product, producer_dir, plan.output_dir,
                         None, args.version, profile=plan.profile,
@@ -2017,8 +2029,11 @@ def main(
                         pinned_release=pinned_build, cve_report_only=args.cve_report_only,
                         ota_publication=ota_publication,
                     )
-                    package_execution = run_package(package_plan, scan_tool=args.sbom_tool)
+                    package_execution = run_package(
+                        package_plan, scan_tool=args.sbom_tool, progress=progress,
+                    )
                     for archive in package_execution.archives:
+                        progress(f"verifying {archive.name}")
                         report = verify_package(
                             archive, product=plan.product, profile=plan.profile,
                             package_version=package_plan.package_version,
@@ -2048,6 +2063,8 @@ def main(
 
     if args.command == "package":
         try:
+            progress = _package_progress(errors, output_format)
+            progress("validating package inputs and preparing metadata")
             manifest = load_manifest(args.manifest)
             plan = plan_package(
                 manifest,
@@ -2065,7 +2082,7 @@ def main(
                     beta=args.ota_beta, security=args.ota_security, targets_path=args.ota_targets,
                 ),
             )
-            execution = run_package(plan, dry_run=args.dry_run)
+            execution = run_package(plan, dry_run=args.dry_run, progress=progress)
         except (ManifestError, PackageError, OSError) as error:
             if output_format == "json":
                 _write_json({"ok": False, "errors": [str(error)]}, output)

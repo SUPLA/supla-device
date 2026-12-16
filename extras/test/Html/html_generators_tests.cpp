@@ -1114,7 +1114,6 @@ TEST_F(HtmlCaptureTest, RelayRollerShutterPairExposesBothRelayEngines) {
 
   EXPECT_EQ(10000u, primaryRelay->getStoredTurnOnDurationMs());
   EXPECT_EQ(500u, secondaryRelay->getStoredTurnOnDurationMs());
-  Supla::Channel::resetToDefaults();
 }
 
 TEST_F(HtmlCaptureTest, TimeParametersRendersClockControls) {
@@ -2095,8 +2094,6 @@ TEST_F(HtmlCaptureTest, ChannelFunctionParametersRenderRelayRollerPairFields) {
   EXPECT_THAT(sendHtml, HasSubstr(">Light switch</option>"));
   EXPECT_THAT(sendHtml, HasSubstr(">Roller shutter</option>"));
   EXPECT_THAT(sendHtml, HasSubstr(">Facade blind</option>"));
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST_F(HtmlCaptureTest,
@@ -2137,8 +2134,6 @@ TEST_F(HtmlCaptureTest,
   EXPECT_THAT(sendHtml, HasSubstr(">Light switch</option>"));
   EXPECT_THAT(sendHtml, Not(HasSubstr(">Roller shutter</option>")));
   EXPECT_THAT(sendHtml, Not(HasSubstr(">Facade blind</option>")));
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST_F(HtmlCaptureTest,
@@ -2168,8 +2163,6 @@ TEST_F(HtmlCaptureTest,
   EXPECT_EQ(pair.getSecondaryChannel()->getDefaultFunction(),
             SUPLA_CHANNELFNC_LIGHTSWITCH);
   EXPECT_TRUE(pair.isInRollerShutterMode());
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST_F(HtmlCaptureTest, ChannelFunctionParametersSetRelayRollerPairSecondary) {
@@ -2194,8 +2187,6 @@ TEST_F(HtmlCaptureTest, ChannelFunctionParametersSetRelayRollerPairSecondary) {
   EXPECT_EQ(pair.getSecondaryChannel()->getDefaultFunction(),
             SUPLA_CHANNELFNC_POWERSWITCH);
   EXPECT_TRUE(pair.isInRelayMode());
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST_F(HtmlCaptureTest,
@@ -2217,8 +2208,6 @@ TEST_F(HtmlCaptureTest,
             SUPLA_CHANNELFNC_LIGHTSWITCH);
   EXPECT_EQ(pair.getSecondaryChannel()->getDefaultFunction(),
             SUPLA_CHANNELFNC_LIGHTSWITCH);
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST_F(HtmlCaptureTest,
@@ -2268,8 +2257,6 @@ TEST_F(HtmlCaptureTest,
   time.advance(501);
   relay.iterateAlways();
   EXPECT_FALSE(relay.getChannel()->getValueBool());
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST_F(HtmlCaptureTest,
@@ -2353,8 +2340,6 @@ TEST_F(HtmlCaptureTest,
   time.advance(501);
   pair.iterateAlways();
   EXPECT_FALSE(pair.getSecondaryChannel()->getValueBool());
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST_F(HtmlCaptureTest, HvacTemperatureResponsesPreserveMappingAndEmptyValues) {

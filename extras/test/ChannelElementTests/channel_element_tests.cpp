@@ -45,8 +45,6 @@ TEST(ChannelElementTests, OwnsChannelByDefault) {
   EXPECT_EQ(element.getChannelNumber(), 0);
   EXPECT_EQ(Supla::Channel::Begin(), element.getChannel());
   EXPECT_EQ(Supla::Element::getElementByChannelNumber(0), &element);
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST(ChannelElementTests, UsesExternalChannelWithoutDuplicateRegistration) {
@@ -61,8 +59,6 @@ TEST(ChannelElementTests, UsesExternalChannelWithoutDuplicateRegistration) {
   EXPECT_EQ(Supla::Channel::Begin(), &externalChannel);
   EXPECT_EQ(Supla::Channel::Last(), &externalChannel);
   EXPECT_EQ(Supla::Element::getElementByChannelNumber(0), &element);
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST(ChannelElementTests, DetachedExternalChannelElementIsNotRegistered) {
@@ -78,8 +74,6 @@ TEST(ChannelElementTests, DetachedExternalChannelElementIsNotRegistered) {
   EXPECT_EQ(Supla::Element::getElementByChannelNumber(0), lookupBefore);
   EXPECT_EQ(Supla::Element::begin(), elementBefore);
   EXPECT_EQ(Supla::Element::last(), lastElementBefore);
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST(ChannelElementTests, ActionDelegationToChannel) {

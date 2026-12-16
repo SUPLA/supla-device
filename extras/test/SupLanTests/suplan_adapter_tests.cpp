@@ -239,6 +239,14 @@ class InMemoryConfig : public ConfigSimulator {
   bool commit() override { return true; }
 };
 
+class SupLanAdapter : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    // Reset registration before any local relay registers its channel.
+    Supla::Channel::resetToDefaults();
+  }
+};
+
 class AdapterFanoutPair {
  public:
   SimpleTime time;
@@ -346,7 +354,7 @@ class AdapterFanoutPair {
   }
 };
 
-TEST(SupLanAdapter, FansOutStateExtendedStateAndActionToAuthorizedPeers) {
+TEST_F(SupLanAdapter, FansOutStateExtendedStateAndActionToAuthorizedPeers) {
   AdapterFanoutPair pair;
   ASSERT_TRUE(pair.configured);
   ASSERT_TRUE(pair.protocolA.verifyConfig());
@@ -392,7 +400,7 @@ TEST(SupLanAdapter, FansOutStateExtendedStateAndActionToAuthorizedPeers) {
   EXPECT_EQ(pair.appC.actionCalls, 1U);
 }
 
-TEST(SupLanAdapter, DisconnectInvalidatesSessionsButPreservesReadInterest) {
+TEST_F(SupLanAdapter, DisconnectInvalidatesSessionsButPreservesReadInterest) {
   AdapterFanoutPair pair;
   ASSERT_TRUE(pair.configured);
   ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
@@ -428,7 +436,7 @@ TEST(SupLanAdapter, DisconnectInvalidatesSessionsButPreservesReadInterest) {
   EXPECT_EQ(pair.runtimeA.poolDiagnostics().sessions.used, 1U);
 }
 
-TEST(SupLanAdapter, DispatchesControlToInitializedSuplaRelay) {
+TEST_F(SupLanAdapter, DispatchesControlToInitializedSuplaRelay) {
   AdapterFanoutPair pair;
   ASSERT_TRUE(pair.configured);
   auto &relay = pair.relay;
@@ -447,7 +455,7 @@ TEST(SupLanAdapter, DispatchesControlToInitializedSuplaRelay) {
   EXPECT_TRUE(relay.isOn());
 }
 
-TEST(SupLanAdapter, TransportLifecycleIsIndependentAndRestartable) {
+TEST_F(SupLanAdapter, TransportLifecycleIsIndependentAndRestartable) {
   SimpleTime time;
   Supla::SupLan::OpenSslCryptoPort crypto;
   ScopedCryptoTestState rng(3);
@@ -501,7 +509,7 @@ TEST(SupLanAdapter, TransportLifecycleIsIndependentAndRestartable) {
   EXPECT_FALSE(protocol.protectsNetworkFromPeerRestart());
 }
 
-TEST(SupLanAdapter, LocalChannelUpdateFansOutToBothProtocolLayers) {
+TEST_F(SupLanAdapter, LocalChannelUpdateFansOutToBothProtocolLayers) {
   testing::NiceMock<ProtocolLayerMock> srpc;
   testing::NiceMock<ProtocolLayerMock> suplanPeer;
   Supla::Control::VirtualRelay relay;
@@ -518,8 +526,7 @@ TEST(SupLanAdapter, LocalChannelUpdateFansOutToBothProtocolLayers) {
 
 }  // namespace
 
-TEST(SupLanAdapter, NativeActionUsesFunctionGuardAndRealSourceRelay) {
-  Supla::Channel::resetToDefaults();
+TEST_F(SupLanAdapter, NativeActionUsesFunctionGuardAndRealSourceRelay) {
   AdapterFanoutPair pair;
   ASSERT_TRUE(pair.configured);
   auto &relay = pair.relay;
@@ -546,7 +553,7 @@ TEST(SupLanAdapter, NativeActionUsesFunctionGuardAndRealSourceRelay) {
   EXPECT_FALSE(relay.isOn());
 }
 
-TEST(SupLanAdapter,
+TEST_F(SupLanAdapter,
      D2dValidityReadAndMetadataPublicationAgreeWithoutValueChange) {
   AdapterFanoutPair pair;
   ASSERT_TRUE(pair.configured);
@@ -582,7 +589,7 @@ TEST(SupLanAdapter,
   EXPECT_EQ(snapshot().ValueValidityTimeSec, 30U);
 }
 
-TEST(SupLanAdapter, D2dOnlyMetadataDoesNotDirtyOrdinaryProtocolValue) {
+TEST_F(SupLanAdapter, D2dOnlyMetadataDoesNotDirtyOrdinaryProtocolValue) {
   testing::NiceMock<ProtocolLayerMock> srpc;
   Supla::Control::VirtualRelay relay;
   relay.getChannel()->sendUpdate();  // Drain initialization value, if any.
@@ -598,7 +605,7 @@ TEST(SupLanAdapter, D2dOnlyMetadataDoesNotDirtyOrdinaryProtocolValue) {
 extern "C" unsigned int supla_test_log_calls();
 extern "C" const char *supla_test_get_last_log();
 
-TEST(SupLanAdapter, HealthyReadTraceIsOptionalButFailuresRemainVisible) {
+TEST_F(SupLanAdapter, HealthyReadTraceIsOptionalButFailuresRemainVisible) {
   AdapterFanoutPair pair;
   using E = Supla::SupLan::DiagnosticEvent;
   const int oldLevel = supla_log_get_level();
@@ -628,7 +635,7 @@ TEST(SupLanAdapter, HealthyReadTraceIsOptionalButFailuresRemainVisible) {
   supla_log_set_level(oldLevel);
 }
 
-TEST(SupLanAdapter, DiagnosticRejectFloodIsRateLimitedAndNeverSends) {
+TEST_F(SupLanAdapter, DiagnosticRejectFloodIsRateLimitedAndNeverSends) {
   AdapterFanoutPair pair;
   ASSERT_TRUE(pair.configured);
   const auto calls = supla_test_log_calls();
@@ -658,7 +665,7 @@ TEST(SupLanAdapter, DiagnosticRejectFloodIsRateLimitedAndNeverSends) {
   supla_log_set_level(oldLevel);
 }
 
-TEST(SupLanAdapter, CapacityDetailsAreRateLimitedWithoutInventingContext) {
+TEST_F(SupLanAdapter, CapacityDetailsAreRateLimitedWithoutInventingContext) {
   AdapterFanoutPair pair;
   using C = Supla::SupLan::CapacityDiagnostic;
   const int oldLevel = supla_log_get_level();
@@ -699,7 +706,7 @@ TEST(SupLanAdapter, CapacityDetailsAreRateLimitedWithoutInventingContext) {
   supla_log_set_level(oldLevel);
 }
 
-TEST(SupLanAdapter, RecoveryReportIsAggregatedAndCompletesOnce) {
+TEST_F(SupLanAdapter, RecoveryReportIsAggregatedAndCompletesOnce) {
   AdapterFanoutPair pair;
   const int oldLevel = supla_log_get_level();
   supla_log_set_level(LOG_INFO);

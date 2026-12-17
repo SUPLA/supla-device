@@ -34,6 +34,13 @@ mark_as_advanced(
 
 include(FetchContent)
 
+# The FreeRTOS CI image ships the pinned GoogleTest sources.
+if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_GOOGLETEST
+   AND DEFINED ENV{SUPLA_GOOGLETEST_SOURCE_DIR})
+  set(FETCHCONTENT_SOURCE_DIR_GOOGLETEST "$ENV{SUPLA_GOOGLETEST_SOURCE_DIR}"
+      CACHE PATH "Preloaded GoogleTest sources")
+endif()
+
 FetchContent_Declare(
   json
   GIT_REPOSITORY https://github.com/nlohmann/json.git

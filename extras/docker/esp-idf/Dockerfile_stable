@@ -1,4 +1,4 @@
-FROM ubuntu:25.10
+FROM ubuntu:26.04
 LABEL maintainer="Krzysztof Lewandowski <krzysiek@supla.org>"
 
 # Install required packages
@@ -14,11 +14,13 @@ RUN mkdir supla
 WORKDIR /supla
 
 # Download and install espressif toolset and esp-idf
+ARG IDF_TARGETS=esp32
 RUN mkdir esp && \
     cd esp && \
-    git clone -b v6.0.2 --recursive https://github.com/espressif/esp-idf.git esp-idf && \
+    git clone -b v6.1.1 --recursive https://github.com/espressif/esp-idf.git esp-idf && \
     cd esp-idf && \
-    ./install.sh all
+    ./install.sh "${IDF_TARGETS}" && \
+    rm -rf "${IDF_TOOLS_PATH:-$HOME/.espressif}/dist"
 
 # Download supla-device
 RUN git clone --recursive https://github.com/SUPLA/supla-device.git && \

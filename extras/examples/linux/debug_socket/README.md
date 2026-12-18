@@ -51,6 +51,8 @@ printf 'show-status\n' | nc -U /tmp/sd4linux-debug.sock
 printf 'show-resources\n' | nc -U /tmp/sd4linux-debug.sock
 printf 'show-counters\n' | nc -U /tmp/sd4linux-debug.sock
 printf 'show-pools\n' | nc -U /tmp/sd4linux-debug.sock
+printf 'remote-list\n' | nc -U /tmp/sd4linux-debug.sock
+printf 'remote-state outdoor\n' | nc -U /tmp/sd4linux-debug.sock
 printf 'read 12345\n' | nc -U /tmp/sd4linux-debug.sock
 printf 'control 12345 1\n' | nc -U /tmp/sd4linux-debug.sock
 ```
@@ -58,6 +60,14 @@ printf 'control 12345 1\n' | nc -U /tmp/sd4linux-debug.sock
 `show-status` reports Linux network readiness, SRPC registration, SupLAN UDP
 state, active session count and port. `hvac-config`, `channel-state` and
 `remote-state` provide additional read-only diagnostics.
+
+`remote-list` returns a JSON array of configured remote readings.
+`remote-state <name>` returns one reading with the same fields as File/MQTT
+plus `snapshots` (accepted snapshots since startup, including duplicates of
+the value) and `received_ms` (SDK millisecond clock at last reception, null
+before the first snapshot). Access and availability are independent.
+`remote-state <numeric-id>` retains the plain-text D2D diagnostic.
+These commands inspect the local SDK state without issuing a new READ per query.
 
 The `-DSUPLAN_BUILD_TEST_HARNESS=ON` build also provides `fault`, `mtu`,
 `sleep-hint`, `wake-hint`, `local-valve-open`, `local-channel-function`,

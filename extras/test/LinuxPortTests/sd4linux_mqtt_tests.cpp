@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include <linux_mqtt_client.h>
+#include <linux_remote_channel.h>
 #include <mqtt_client.h>
 #include <supla/source/mqtt_src.h>
 #include <supla/output/mqtt.h>
@@ -71,6 +72,42 @@ class LinuxMqttTests : public ::testing::Test {
     Supla::LinuxMqttClient::getInstance().reset();
   }
 };
+
+TEST_F(LinuxMqttTests, RemoteOutputQueuesJsonWithRequestedQosWithoutRetain) {
+  for (int qos = 0; qos <= 2; ++qos) {
+    config.config = YAML::Load(
+        "mqtt: {host: localhost, use_ssl: false}\nsuplan: {enabled: true}\n"
+        "supla: {proto: 30}\nremote_channels:\n  door:\n"
+        "    delivery: SupLanPeer\n    channel_id: 44\n"
+        "    output: {type: MQTT, control_topic: test/door, qos: " +
+        std::to_string(qos) + "}");
+    ASSERT_TRUE(config.loadChannels());
+    Supla::LinuxSupLanConfig lan;
+    ASSERT_TRUE(config.getSupLanConfig(&lan));
+    ASSERT_EQ(lan.remotes.size(), 1U);
+    Supla::LinuxRemoteChannel remote(lan.remotes[0]);
+    mqtt_client transport = {};
+    transport.error = MQTT_OK;
+    alignas(mqtt_queued_message) uint8_t bytes[1024] = {};
+    MQTT_PAL_MUTEX_INIT(&transport.mutex);
+    mqtt_mq_init(&transport.mq, bytes, sizeof(bytes));
+    client->mq_client = &transport;
+    TDS_SuplaDeviceChannel_E snapshot = {};
+    snapshot.Type = SUPLA_CHANNELTYPE_RELAY;
+    snapshot.Default = SUPLA_CHANNELFNC_POWERSWITCH;
+    snapshot.value[0] = 1;
+    const Supla::ChannelState state(&snapshot, true);
+    remote.publish(Supla::ChannelAccessStatus::AUTHORIZED, state, 0);
+    remote.publish(Supla::ChannelAccessStatus::AUTHORIZED, state, 1);
+    client->mq_client = nullptr;
+    pthread_mutex_destroy(&transport.mutex);
+    ASSERT_EQ(mqtt_mq_length(&transport.mq), 1);
+    EXPECT_EQ(bytes[0], 0x30 | (qos << 1));
+    std::string packet(reinterpret_cast<char*>(bytes), sizeof(bytes));
+    EXPECT_NE(packet.find("test/door"), std::string::npos);
+    EXPECT_NE(packet.find(R"("value":true)"), std::string::npos);
+  }
+}
 
 TEST_F(LinuxMqttTests, InvalidSecurityCannotCreateSourcesOutputsOrTransport) {
   client.reset();

@@ -193,7 +193,8 @@ class RemoteChannelManager {
   bool usable(RemoteChannelKey key, const RemoteChannelResource &resource,
                uint32_t nowMs) const;
   // Called only after the backend's authentication/authorization/source check.
-  void acceptSnapshot(RemoteChannelResource *resource, const uint8_t *payload,
+  void acceptSnapshot(RemoteDelivery delivery,
+                       RemoteChannelResource *resource, const uint8_t *payload,
                        size_t length, uint32_t nowMs);
   uint32_t nextGeneration_ = 0;
 

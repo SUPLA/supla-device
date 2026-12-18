@@ -490,7 +490,8 @@ bool RemoteChannelManager::action(RemoteChannelKey key, uint32_t actionId,
   return (resource->effective & SupLan::kPermissionControl) &&
       adapter->actionResource(*resource, actionId, params, length, owner);
 }
-void RemoteChannelManager::acceptSnapshot(RemoteChannelResource *resource,
+void RemoteChannelManager::acceptSnapshot(RemoteDelivery delivery,
+    RemoteChannelResource *resource,
     const uint8_t *payload, size_t length, uint32_t nowMs) {
   if (!resource || !payload || length != sizeof(resource->snapshot)) return;
   TDS_SuplaDeviceChannel_E snapshot;
@@ -504,6 +505,12 @@ void RemoteChannelManager::acceptSnapshot(RemoteChannelResource *resource,
   resource->receivedMs = nowMs;
   resource->continuityPending = false;
   resource->hasSnapshot = true;
+#ifdef __linux__
+  if (access_)
+    access_->onRemoteSnapshot({resource->channelId, delivery}, nowMs);
+#else
+  (void)delivery;
+#endif
 }
 void RemoteChannelManager::ensureResult(
     const TSD_SuplaEnsureResourceAccessResult &result) {

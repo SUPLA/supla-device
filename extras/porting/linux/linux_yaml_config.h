@@ -48,6 +48,7 @@ channels:
 #define EXTRAS_PORTING_LINUX_LINUX_YAML_CONFIG_H_
 
 #include <supla/channel_element.h>
+#include <supla/channels/remote_channel_manager.h>
 #include <supla/control/control_payload.h>
 #include <supla/output/output.h>
 #include <supla/parser/parser.h>
@@ -75,7 +76,15 @@ class LinuxLighting;
 class Relay;
 }
 
+struct LinuxRemoteConfig {
+  std::string name;
+  RemoteChannelKey key;
+  Output::Output* output = nullptr;  // Owned by LinuxYamlConfig.
+  bool mqtt = false;
+};
+
 struct LinuxSupLanConfig {
+  std::vector<LinuxRemoteConfig> remotes;
   bool enabled = false;
   uint16_t unicastPort = 2016;
   std::string bindAddress = "0.0.0.0";
@@ -151,6 +160,8 @@ class LinuxYamlConfig : public KeyValue {
 
  protected:
   bool loadTopLevelSources(const YAML::Node& sourcesNode);
+  std::vector<LinuxRemoteConfig> remoteChannels;
+  bool loadRemoteChannels();
   bool loadTopLevelParsers(const YAML::Node& parsersNode);
   bool parseChannel(const YAML::Node& ch, int channelNumber);
   bool addSourceAndParser(const YAML::Node& node,

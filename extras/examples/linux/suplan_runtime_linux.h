@@ -9,6 +9,7 @@
 #include <suplan/suplan_runtime.h>
 #include <supla/suplan/suplan_server_associations.h>
 
+#include <linux_remote_channel.h>
 #include <linux_yaml_config.h>
 #include <suplan_crypto_openssl.h>
 #include <suplan_udp_linux.h>
@@ -25,6 +26,7 @@ class LinuxSupLanRuntime {
   ~LinuxSupLanRuntime();
 
   bool initialize(uint8_t srpcVersion);
+  void iterateRemotes(uint32_t now);
   bool processDebugCommand(const char* line,
                            Debug::ResponseWriter* writer);
   Protocol::SupLan* protocol() const;
@@ -42,6 +44,7 @@ class LinuxSupLanRuntime {
 
  private:
   class TransportLifecycle;
+  class Adapter;
 
   static void onApplicationEvent(
       void* context, Protocol::SupLanApplicationEvent event,
@@ -76,6 +79,7 @@ class LinuxSupLanRuntime {
   std::unique_ptr<Protocol::SupLan> protocol_;
   std::unique_ptr<SupLan::Runtime> runtime_;
   std::unique_ptr<Device::ServerAssociations> associations_;
+  std::vector<LinuxRemoteChannel> remotes_;
 };
 
 }  // namespace Supla

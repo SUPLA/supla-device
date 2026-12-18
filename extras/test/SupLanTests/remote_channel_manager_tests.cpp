@@ -28,6 +28,12 @@ class Access : public Supla::Device::RemoteAccessPort {
     requests.push_back(request);
     return true;
   }
+#ifdef __linux__
+  std::vector<RemoteChannelKey> snapshots;
+  void onRemoteSnapshot(const RemoteChannelKey &key, uint32_t) override {
+    snapshots.push_back(key);
+  }
+#endif
   void cancelEnsure() override { discarded = pending; }
   void reply(RemoteChannelManager &manager, uint8_t status) {
     ASSERT_TRUE(pending);
@@ -56,7 +62,8 @@ class Manager : public RemoteChannelManager {
     snapshot.Default = SUPLA_CHANNELFNC_THERMOMETER;
     snapshot.ValueValidityTimeSec = 1;
     memcpy(snapshot.value, &value, sizeof(value));
-    acceptSnapshot(resource, reinterpret_cast<const uint8_t *>(&snapshot),
+    acceptSnapshot(key.delivery, resource,
+                   reinterpret_cast<const uint8_t *>(&snapshot),
                    sizeof(snapshot), now);
   }
   void revoke(RemoteChannelResource &resource) { invalidate(&resource); }
@@ -135,6 +142,20 @@ class RemoteChannelManagement : public testing::Test {
                                         &skeleton));
   }
 };
+#ifdef __linux__
+TEST_F(RemoteChannelManagement, CountsSameTickSnapshotsByDelivery) {
+  attach();
+  ASSERT_TRUE(manager.consume(demand(1, peer)));
+  ASSERT_TRUE(manager.consume(demand(2, stream)));
+  ASSERT_TRUE(manager.consume(demand(3, stream)));
+  manager.publish(stream, 21, 100);
+  manager.publish(peer, 21, 100);
+  manager.publish(stream, 21, 100);
+  EXPECT_EQ(port.snapshots, (std::vector<RemoteChannelKey>{
+      stream, peer, stream}));
+}
+#endif
+
 TEST_F(RemoteChannelManagement,
        AbsentRemovalCancelsControlsWithoutRescanningUnchangedDemand) {
   attach();

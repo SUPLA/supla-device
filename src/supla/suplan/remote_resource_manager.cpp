@@ -262,7 +262,7 @@ void RemoteResourceManager::receive(uint8_t peerIndex,
   const bool first = !resource->hasSnapshot;
   const auto previousOffline = resource->snapshot.Offline;
   const auto previousTtl = resource->snapshot.ValueValidityTimeSec;
-  acceptSnapshot(resource, payload, length, nowMs);
+  acceptSnapshot(RemoteDelivery::SupLanPeer, resource, payload, length, nowMs);
   if (!resource->hasSnapshot) return;
   if (bindings) bindings->snapshotChanged();
   const uint32_t refreshMs = healthyRefreshMs(id.id,

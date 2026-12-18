@@ -3,6 +3,7 @@
 
 #include <config_key_collector.h>
 #include <gtest/gtest.h>
+#include <linux_remote_channel.h>
 #include <simple_time.h>
 #include <config_simulator.h>
 #include <supla-common/proto.h>
@@ -26,6 +27,8 @@
 #include <thread>
 #include <variant>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 #include "linux_yaml_config.h"
 #include "supla/control/action_trigger_parsed.h"
@@ -1351,6 +1354,102 @@ TEST(Sd4linuxYamlConfigTests, UsesDefaultAndConfiguredSuplaProtocolVersion) {
 
   config.config = YAML::Load("supla:\n  proto: 255\n");
   EXPECT_EQ(config.getProtoVersion(), SUPLA_PROTO_VERSION);
+}
+
+TEST(Sd4linuxYamlConfigTests, RemoteOnlyDoesNotRegisterLocalChannels) {
+  TestLinuxYamlConfig config;
+  const auto before = Supla::Channel::Begin();
+  config.config = YAML::Load(R"(
+supla: {proto: 30}
+suplan: {enabled: true}
+remote_channels:
+  outside: {channel_id: 12345, delivery: ServerStream}
+  outside_lan: {channel_id: 12345, delivery: SupLanPeer}
+)");
+  ASSERT_TRUE(config.loadChannels());
+  Supla::LinuxSupLanConfig lan;
+  ASSERT_TRUE(config.getSupLanConfig(&lan));
+  ASSERT_EQ(lan.remotes.size(), 2U);
+  EXPECT_EQ(lan.remotes[0].key.delivery, Supla::RemoteDelivery::ServerStream);
+  EXPECT_EQ(lan.remotes[1].key.delivery, Supla::RemoteDelivery::SupLanPeer);
+  EXPECT_EQ(lan.remotes[0].key.channelId, lan.remotes[1].key.channelId);
+  EXPECT_EQ(lan.remotes[0].output, nullptr);
+  EXPECT_EQ(Supla::Channel::Begin(), before);
+}
+
+TEST(Sd4linuxYamlConfigTests, InvalidRemoteConfigurationFailsAtLoad) {
+  const std::string prefix = "supla: {proto: 30}\nsuplan: {enabled: true}\n";
+  const std::string valid = "{channel_id: 1, delivery: ServerStream}";
+  for (const auto& yaml : std::vector<std::string>{
+           "remote_channels: {t: " + valid + "}",
+           "supla: {proto: 29}\nsuplan: {enabled: true}\n"
+           "remote_channels: {t: " + valid + "}",
+           prefix + "remote_channels: {}",
+           prefix + "remote_channels: {123: " + valid + "}",
+           prefix + "remote_channels: {t: " + valid + ", t: " + valid + "}",
+           prefix + "remote_channels: {t: {channel_id: 0, "
+                    "delivery: SupLanPeer}}",
+           prefix + "remote_channels: {t: {channel_id: 2147483648, "
+                    "delivery: ServerStream}}",
+           prefix + "remote_channels: {t: {channel_id: 1, delivery: Unknown}}",
+           prefix + "remote_channels: {t: {channel_id: 1, delivery: SupLanPeer,"
+                    " permissions: CONTROL}}",
+           prefix + "remote_channels: {t: {channel_id: 1, delivery: SupLanPeer,"
+                    " output: {type: Cmd, command: false}}}",
+           prefix + "remote_channels: {t: {channel_id: 1, delivery: SupLanPeer,"
+                    " output: {type: File}}}",
+           prefix + "remote_channels: {t: {channel_id: 1, delivery: SupLanPeer,"
+                    " output: {type: MQTT, control_topic: 'a/#'}}}"}) {
+    TestLinuxYamlConfig config;
+    config.config = YAML::Load(yaml);
+    EXPECT_FALSE(config.loadChannels()) << yaml;
+  }
+}
+
+TEST_F(Sd4linuxYamlCredentialTests, RemoteFilePublishesChangesAndInvalidation) {
+  const auto path = tempDirectory / "outside.json";
+  TestLinuxYamlConfig config;
+  config.config = YAML::Load(
+      "supla: {proto: 30}\nsuplan: {enabled: true}\nremote_channels:\n"
+      "  outside:\n    channel_id: 12345\n    delivery: ServerStream\n"
+      "    output: {type: File, file: '" + path.string() + "'}\n");
+  ASSERT_TRUE(config.loadChannels());
+  Supla::LinuxSupLanConfig lan;
+  ASSERT_TRUE(config.getSupLanConfig(&lan));
+  ASSERT_EQ(lan.remotes.size(), 1U);
+  Supla::LinuxRemoteChannel remote(lan.remotes.front());
+  using Status = Supla::ChannelAccessStatus;
+  auto read = [&]() { return nlohmann::json::parse(std::ifstream(path)); };
+  TDS_SuplaDeviceChannel_E snapshot = {};
+  snapshot.Type = SUPLA_CHANNELTYPE_THERMOMETER;
+  snapshot.Default = SUPLA_CHANNELFNC_THERMOMETER;
+  double value = -12.25;
+  memcpy(snapshot.value, &value, sizeof(value));
+  Supla::ChannelState state(&snapshot, true);
+  remote.publish(Status::PENDING_APPROVAL, state, 0);
+  EXPECT_FALSE(read().at("available").get<bool>());
+  EXPECT_TRUE(read().at("raw").is_null());
+  remote.publish(Status::AUTHORIZED, state, 1);
+  EXPECT_EQ(read().at("value"), value);
+  EXPECT_EQ(read().at("raw").size(), 8U);
+  std::ofstream(path) << "unchanged";
+  remote.received(2);
+  remote.publish(Status::AUTHORIZED, state, 2);
+  std::string marker;
+  std::ifstream(path) >> marker;
+  EXPECT_EQ(marker, "unchanged");
+  snapshot.ValueValidityTimeSec = 60;
+  remote.publish(Status::AUTHORIZED, state, 3);
+  EXPECT_EQ(read().at("validity_sec"), 60);
+  snapshot.Offline = 1;
+  remote.publish(Status::AUTHORIZED, state, 4);
+  EXPECT_TRUE(read().at("value").is_null());
+  EXPECT_TRUE(read().at("raw").is_null());
+  snapshot.Offline = 0;
+  remote.publish(Status::AUTHORIZED, state, 5);
+  EXPECT_EQ(read().at("value"), value);
+  remote.publish(Status::REJECTED, state, 6);
+  EXPECT_TRUE(read().at("value").is_null());
 }
 
 TEST(Sd4linuxYamlConfigTests, SupLanIsDisabledWhenSectionIsAbsent) {

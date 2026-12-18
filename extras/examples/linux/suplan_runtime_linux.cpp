@@ -4,6 +4,7 @@
 #include "suplan_runtime_linux.h"
 
 #include <SuplaDevice.h>
+#include <nlohmann/json.hpp>
 #include <supla/actions.h>
 #include <supla/channels/channel.h>
 #include <supla/channels/channel_state.h>
@@ -140,6 +141,27 @@ bool parsePeer(std::istringstream* input, uint8_t maxPeers, uint8_t* peer) {
 
 }  // namespace
 
+class LinuxSupLanRuntime::Adapter : public Protocol::SupLan {
+ public:
+  explicit Adapter(LinuxSupLanRuntime* owner)
+      : Protocol::SupLan(&SuplaDevice, &owner->peers_,
+                         LinuxSupLanRuntime::onApplicationEvent, owner),
+        owner(owner) {}
+
+  void onRemoteSnapshot(const RemoteChannelKey& key, uint32_t now) override {
+    for (auto& remote : owner->remotes_) {
+      if (remote.config.key == key) remote.received(now);
+    }
+  }
+
+ private:
+  LinuxSupLanRuntime* owner;
+};
+
+void LinuxSupLanRuntime::iterateRemotes(uint32_t now) {
+  for (auto& remote : remotes_) remote.iterate(now);
+}
+
 LinuxSupLanRuntime::LinuxSupLanRuntime(const LinuxSupLanConfig& config)
     : config_(config) {}
 
@@ -156,8 +178,7 @@ bool LinuxSupLanRuntime::initialize(uint8_t srpcVersion) {
   }
   transport_.reset(new TransportLifecycle(
       &datagrams_, config_.unicastPort, config_.bindAddress));
-  protocol_.reset(new Protocol::SupLan(
-      &SuplaDevice, &peers_, onApplicationEvent, this));
+  protocol_.reset(new Adapter(this));
   runtime_.reset(new SupLan::Runtime(&crypto_, &datagrams_, protocol_.get(),
                                    &peers_, {SupLan::kNodeIdDevice, 0},
                                    srpcVersion));
@@ -166,7 +187,10 @@ bool LinuxSupLanRuntime::initialize(uint8_t srpcVersion) {
   protocol_->attachRuntime(runtime_.get());
   protocol_->attachServerAssociations(associations_.get());
   protocol_->attachTransportLifecycle(transport_.get());
-  return protocol_->verifyConfig();
+  if (!protocol_->verifyConfig()) return false;
+  remotes_.reserve(config_.remotes.size());
+  for (const auto& config : config_.remotes) remotes_.emplace_back(config);
+  return true;
 }
 
 void LinuxSupLanRuntime::onApplicationEvent(
@@ -230,7 +254,7 @@ bool LinuxSupLanRuntime::processDebugCommand(
     writeText(writer,
         "SupLAN commands: show-status, show-resources, show-counters, "
         "show-pools, read <resource>, control <resource> <0|1>, "
-        "remote-state <resource>, channel-state <channel>, "
+        "remote-list, remote-state <name|resource>, channel-state <channel>, "
         "hvac-config <channel>"
 #ifdef SUPLAN_TESTING
         ", forget-session <peer>, clear-endpoint <peer>, transport <on|off>, "
@@ -313,9 +337,24 @@ bool LinuxSupLanRuntime::processDebugCommand(
                           ? "OK local function applied\n"
                           : "ERROR local function rejected\n");
 #endif  // SUPLAN_TESTING
+  } else if (command == "remote-list") {
+    auto list = nlohmann::json::array();
+    for (auto& remote : remotes_) list.push_back(remote.diagnostics());
+    writeText(writer, (list.dump() + "\n").c_str());
   } else if (command == "remote-state") {
+    std::string name;
+    input >> name;
+    for (auto& remote : remotes_) {
+      if (remote.config.name == name) {
+        writeText(writer, (remote.diagnostics().dump() + "\n").c_str());
+        return true;
+      }
+    }
+    // Preserve the original numeric D2D diagnostic.
+    std::istringstream number(name);
     uint32_t id = 0;
-    if (!(input >> id) || !id || !protocol_->remoteResources()) {
+    if (!(number >> id) || !number.eof() || !id ||
+        !protocol_->remoteResources()) {
       writeText(writer, "ERROR expected remote resource id\n");
       return true;
     }

@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <string>
 
+#include <nlohmann/json.hpp>
+
 // Required by the actual Linux logger linked with the SDK.
 int logLevel = 0;
 int runAsDaemon = 0;
@@ -21,10 +23,27 @@ class Writer : public Supla::Debug::ResponseWriter {
 int main() {
   Supla::LinuxSupLanConfig config;
   config.enabled = true;
+  config.remotes.push_back(
+      {"outdoor", {123, Supla::RemoteDelivery::ServerStream}});
+  config.remotes.push_back({"lan", {123, Supla::RemoteDelivery::SupLanPeer}});
   Supla::LinuxSupLanRuntime runtime(config);
   if (runtime.initialize(SUPLA_SUPLAN_MIN_PROTO_VERSION - 1)) return 1;
   if (!runtime.initialize(SUPLA_SUPLAN_MIN_PROTO_VERSION)) return 1;
   Writer writer;
+  runtime.iterateRemotes(1);
+  runtime.protocol()->onRemoteSnapshot(config.remotes[0].key, 42);
+  runtime.protocol()->onRemoteSnapshot(config.remotes[0].key, 42);
+  if (!runtime.processDebugCommand("remote-list", &writer)) return 6;
+  auto list = nlohmann::json::parse(writer.output);
+  if (list.size() != 2 || list[0]["snapshots"] != 2 ||
+      list[0]["received_ms"] != 42 || list[0]["available"] != false ||
+      list[1]["snapshots"] != 0 || !list[1]["value"].is_null()) return 7;
+  writer.output.clear();
+  if (!runtime.processDebugCommand("remote-state outdoor", &writer) ||
+      nlohmann::json::parse(writer.output) != list[0]) return 8;
+  writer.output.clear();
+  if (!runtime.processDebugCommand("remote-state 123", &writer) ||
+      writer.output.find("REMOTE id=123 ") != 0) return 9;
   const char *mutations[] = {
       "local-valve-open", "local-channel-function", "sleep-hint", "wake-hint",
       "hvac-upload", "transport", "forget-session", "clear-endpoint",

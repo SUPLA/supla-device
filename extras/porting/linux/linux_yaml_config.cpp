@@ -663,6 +663,7 @@ bool Supla::LinuxYamlConfig::getSupLanConfig(
     return false;
   }
   *result = {};
+  result->remotes = remoteChannels;
   const YAML::Node section = config["suplan"];
   if (!section) {
     return true;
@@ -878,6 +879,85 @@ bool Supla::LinuxYamlConfig::getMqttClientFileCA(char* result) const {
   return false;
 }
 
+bool Supla::LinuxYamlConfig::loadRemoteChannels() {
+  remoteChannels.clear();
+  const YAML::Node entries = config["remote_channels"];
+  if (!entries) return true;
+  LinuxSupLanConfig lan;
+  if (!entries.IsMap() || !entries.size() || !getSupLanConfig(&lan) ||
+      !lan.enabled || getProtoVersion() < SUPLA_SUPLAN_MIN_PROTO_VERSION) {
+    SUPLA_LOG_ERROR("Config: remote_channels requires a nonempty map, "
+                    "suplan.enabled and supla.proto >= %u",
+                    static_cast<unsigned>(SUPLA_SUPLAN_MIN_PROTO_VERSION));
+    return false;
+  }
+  std::set<std::string> names;
+  std::set<std::string> files;
+  for (const auto& entry : entries) {
+    const auto name = entry.first.as<std::string>();
+    const YAML::Node node = entry.second;
+    auto fail = [&](const char* reason) {
+      SUPLA_LOG_ERROR("Config: remote_channels.%s: %s", name.c_str(), reason);
+      return false;
+    };
+    if (name.empty() || !names.insert(name).second ||
+        name.find_first_not_of("0123456789") == std::string::npos ||
+        name.find_first_not_of("abcdefghijklmnopqrstuvwxyz"
+                               "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") !=
+            std::string::npos) {
+      return fail("expected unique nonnumeric name using A-Z a-z 0-9 _ . -");
+    }
+    if (!node.IsMap()) return fail("expected a map");
+    std::set<std::string> fields;
+    for (const auto& item : node) {
+      auto key = item.first.as<std::string>();
+      if (!fields.insert(key).second ||
+          (key != "channel_id" && key != "delivery" && key != "output"))
+        return fail("duplicate or unknown field");
+    }
+    const auto id = node["channel_id"].as<int64_t>(0);
+    if (id <= 0 || id > INT32_MAX) return fail("invalid channel_id");
+    const auto mode = node["delivery"].as<std::string>("");
+    if (mode != "ServerStream" && mode != "SupLanPeer")
+      return fail("delivery must be ServerStream or SupLanPeer");
+    LinuxRemoteConfig remote{name, {static_cast<uint32_t>(id),
+        mode == "ServerStream" ? RemoteDelivery::ServerStream
+                               : RemoteDelivery::SupLanPeer}};
+    const auto output = node["output"];
+    if (output) {
+      if (!output.IsMap()) return fail("expected an output map");
+      const auto type = output["type"].as<std::string>("");
+      remote.mqtt = type == "MQTT";
+      if (!remote.mqtt && type != "File")
+        return fail("output must be File or MQTT");
+      fields.clear();
+      for (const auto& item : output) {
+        auto key = item.first.as<std::string>();
+        if (!fields.insert(key).second ||
+            (key != "type" && (remote.mqtt
+                ? key != "control_topic" && key != "qos" : key != "file")))
+          return fail("duplicate or unknown output field");
+      }
+      const auto targetNode = output[remote.mqtt ? "control_topic" : "file"];
+      if (!targetNode || !targetNode.IsScalar())
+        return fail("expected file or control_topic");
+      const auto target = targetNode.as<std::string>();
+      if (target.empty() || target.find('\0') != std::string::npos)
+        return fail("missing or invalid output target");
+      if (remote.mqtt && output["qos"] && output["qos"].as<int>(-1) < 0)
+        return fail("expected integer qos in 0..2");
+      if (remote.mqtt && target.find_first_of("+#") != std::string::npos)
+        return fail("MQTT publish topic cannot contain wildcards");
+      if (!remote.mqtt && !files.insert(target).second)
+        return fail("duplicate remote output file");
+      remote.output = addOutput(output);
+      if (!remote.output) return fail("invalid output");
+    }
+    remoteChannels.push_back(remote);
+  }
+  return true;
+}
+
 bool Supla::LinuxYamlConfig::loadChannels() {
   channelNames.clear();
   lightingButtonChannels.clear();
@@ -889,8 +969,13 @@ bool Supla::LinuxYamlConfig::loadChannels() {
     if (!loadTopLevelParsers(config["parsers"])) {
       return false;
     }
+    if (!loadRemoteChannels()) return false;
     if (config["channels"]) {
       auto channels = config["channels"];
+      if (!channels.IsSequence()) {
+        SUPLA_LOG_ERROR("Config: channels must be a list");
+        return false;
+      }
       int channelCount = 0;
       for (auto it : channels) {
         usedChannelParameters.clear();
@@ -905,7 +990,7 @@ bool Supla::LinuxYamlConfig::loadChannels() {
         }
         channelCount++;
       }
-      if (channelCount == 0) {
+      if (channelCount == 0 && remoteChannels.empty()) {
         SUPLA_LOG_ERROR("Config: \"channels\" section missing in file");
         return false;
       }
@@ -920,6 +1005,7 @@ bool Supla::LinuxYamlConfig::loadChannels() {
       }
       return true;
     } else {
+      if (!remoteChannels.empty()) return loadButtons(config["buttons"]);
       SUPLA_LOG_ERROR("Config: \"channels\" section missing in file");
       return false;
     }

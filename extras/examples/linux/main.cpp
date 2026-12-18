@@ -335,6 +335,7 @@ int main(int argc, char *argv[]) {
         }
       }
       SuplaDevice.iterate();
+      if (suplanRuntime) suplanRuntime->iterateRemotes(millis());
       if (sleepy && !sleepy->iterate(*suplanRuntime)) break;
       delay(10);
     }

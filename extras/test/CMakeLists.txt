@@ -172,6 +172,7 @@ list(REMOVE_ITEM DOUBLE_SRC ${ESP_IDF_SPI_DOUBLE_SRC})
 set(SD4LINUX_PORT_SRC
   ../porting/linux/linux_process.cpp
   ../porting/linux/linux_yaml_config.cpp
+  ../porting/linux/linux_remote_channel.cpp
   ../porting/linux/linux_mqtt_client.cpp
   ../porting/linux/supla/source/mqtt_src.cpp
   ../porting/linux/linux_secure_file.cpp

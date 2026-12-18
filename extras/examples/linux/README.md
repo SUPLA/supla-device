@@ -176,6 +176,101 @@ The existing Unix debug socket supports `show-status`, `show-resources`,
 `read` and `control`. These commands remain
 subject to the existing debug-socket configuration and current authorization.
 
+### Read remote channels without registering local channels
+
+Each entry in the top-level `remote_channels` map requests READ access to
+a Server ChannelId. Entries do not create an Element or local Channel and do
+not affect local channel numbering. They work alongside `channels`. For a new
+test device, sd4linux also accepts a configuration with only remote channels.
+Keep the existing `channels` list when updating a registered device.
+
+The following example compares the same sensor over two independent paths.
+Replace the address, email, ChannelId and paths. Create a private, writable
+state directory for the test device. Omit the MQTT section and its output to
+run without a broker.
+
+```yaml
+name: Remote monitor
+state_files_path: /var/lib/sd4linux-monitor
+supla:
+  server: svr.example.org
+  mail: user@example.org
+  proto: 30
+suplan:
+  enabled: true
+mqtt:
+  host: localhost
+  use_ssl: false
+remote_channels:
+  outdoor:
+    channel_id: 12345
+    delivery: ServerStream
+    output:
+      type: File
+      file: /var/lib/sd4linux-monitor/outdoor.json
+  outdoor_lan:
+    channel_id: 12345
+    delivery: SupLanPeer
+    output:
+      type: MQTT
+      control_topic: supla/monitor/outdoor
+      qos: 1
+```
+
+Names must be unique and contain only letters (ASCII), digits, underscores,
+dots and hyphens. Purely numeric names are reserved for the existing debug
+command. `channel_id` must be a positive integer up to 2147483647.
+Specify `delivery` explicitly. Both paths use Server registration with TLS,
+proto 30 or later and `suplan.enabled: true`.
+
+- `ServerStream` receives state over SRPC. Disconnecting from the Server
+  invalidates the reading. The Server manages expiry.
+- `SupLanPeer` uses authorized D2D communication and the SDK's local validity
+  checks. The Source must support SupLAN and be reachable by the peer.
+- The paths never substitute for one another. Consumers of the same ChannelId
+  and delivery share the SDK subscription. An entry without `output` still
+  subscribes and is visible in the debug socket.
+
+Outputs contain the latest state as JSON. File replaces the contents of a
+dedicated file. MQTT publishes to `control_topic` with QoS 0 (default), 1 or 2
+without retain. Give each reading a separate file or topic. The initial state
+may be unavailable while waiting for identity, access or the first reading.
+
+```json
+{"name":"outdoor","channel_id":12345,"delivery":"ServerStream","access":"AUTHORIZED","available":true,"type":3034,"function":40,"validity_sec":0,"value":21.75,"raw":[0,0,0,0,0,192,53,64]}
+```
+
+Check `available` before using a reading. Unavailable readings have null
+`value` and `raw`. For available readings, `raw` contains the eight SUPLA
+value bytes. `value` is a boolean for relays and binary sensors, an integer
+for impulse counters, or the SDK's primary numeric value. It is null when
+there is no valid scalar projection. `validity_sec` is snapshot metadata.
+The output does not provide a heartbeat or an event history. Check the
+monitor's own liveness separately when consuming files.
+
+The SDK loop exports changes in access, availability, type, function,
+validity or value bytes. Identical refreshes only advance diagnostics.
+Multiple snapshots in one pass can produce a single output. Failed writes
+retry the latest state after one second. A detected MQTT disconnect forces
+a fresh publication when the client reconnects.
+
+#### Checking a subscription with the Server
+
+Start sd4linux with a private `--debug-socket` and follow the
+[debug socket instructions](debug_socket/README.md#suplan-commands).
+
+1. Inspect `remote-list` after registration. For a new permission request
+   check `PENDING_APPROVAL`, then approve the request in Cloud.
+2. Check `remote-state outdoor` for `AUTHORIZED` and a first snapshot.
+   Confirm that the monitor registers no extra local channels.
+3. Change the sensor value. Compare the JSON file, MQTT topic and both
+   snapshot counters. A new snapshot can contain the same reading.
+4. Disconnect the Source and check expiry. Disconnect the monitor from SRPC
+   while leaving the LAN up. ServerStream must lose its value. A valid
+   SupLanPeer reading can remain available.
+5. Reconnect and verify fresh data. Revoke the last applicable READ grant
+   and check that previously available bytes disappear from the output.
+
 ### SupLAN test commands
 
 Remove `suplan.mode` and `suplan.role` from older YAML files. A previously used

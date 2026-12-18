@@ -138,7 +138,7 @@ bool ServerStreamBackend::receive(const TSD_SuplaRemoteChannelState &state,
     // A current authenticated full state is also the Server's post-approval
     // activation signal. Pending alone never exposes any cached bytes.
     if (!resource->generation) manager_->invalidate(resource);
-    manager_->acceptSnapshot(resource,
+    manager_->acceptSnapshot(RemoteDelivery::ServerStream, resource,
         reinterpret_cast<const uint8_t *>(&state.Channel),
         sizeof(state.Channel), nowMs);
     if (resource->interest != Interest::Requested) {

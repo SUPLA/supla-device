@@ -174,5 +174,6 @@ enum MQTTErrors Supla::LinuxMqttClient::publish(const std::string& topic,
                       topic.c_str(),
                       static_cast<const void*>(payload.c_str()),
                       payload.size(),
-                      qos);
+                      qos == 1 ? MQTT_PUBLISH_QOS_1 :
+                      qos == 2 ? MQTT_PUBLISH_QOS_2 : MQTT_PUBLISH_QOS_0);
 }

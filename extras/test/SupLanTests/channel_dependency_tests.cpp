@@ -584,7 +584,7 @@ TEST(ChannelDependency, MissingIdentityDefersWireButKeepsLocalValue) {
   ServerIdentity identity;
   identity.load(&storage);
   thermometer.getChannel()->setNewValue(23.125);
-  EXPECT_EQ(hvac.getPrimaryTemp(), 2312);
+  EXPECT_EQ(hvac.getPrimaryTemp(), 2313);
   TChannelConfig_HVAC wire;
   memset(&wire, 0xff, sizeof(wire));
   int size = 123;

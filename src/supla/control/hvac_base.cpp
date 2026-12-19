@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "hvac_base.h"
+
+#include <supla/sensor/measurement_conversion.h>
 #include <supla/control/remote_action.h>
 
 #include <stdint.h>
@@ -2996,14 +2998,8 @@ TWeeklyScheduleProgram HvacBase::getProgramById(
 }
 
 _supla_int16_t HvacBase::getPrimaryTemp() {
-  const double temperature = mainThermometerState().temperature();
-  if (!isfinite(temperature) || temperature <= TEMPERATURE_NOT_AVAILABLE) {
-    return INT16_MIN;
-  }
-  const double scaled = temperature * 100;
-  if (scaled > INT16_MAX) return INT16_MAX;
-  if (scaled <= INT16_MIN) return INT16_MIN + 1;
-  return scaled;
+  return Supla::Sensor::toHundredths(mainThermometerState().temperature(),
+                                     TEMPERATURE_NOT_AVAILABLE);
 }
 
 _supla_int16_t HvacBase::getSecondaryTemp() {
@@ -3013,12 +3009,7 @@ _supla_int16_t HvacBase::getSecondaryTemp() {
     const auto temperature =
         dependencyState(config.reference(config.AuxThermometer), 1)
             .temperature();
-    if (!isfinite(temperature) || temperature <= TEMPERATURE_NOT_AVAILABLE)
-      return INT16_MIN;
-    const auto scaled = temperature * 100;
-    if (scaled > INT16_MAX) return INT16_MAX;
-    if (scaled <= INT16_MIN) return INT16_MIN + 1;
-    return scaled;
+    return Supla::Sensor::toHundredths(temperature, TEMPERATURE_NOT_AVAILABLE);
   }
 
   return INT16_MIN;
@@ -3032,18 +3023,8 @@ _supla_int16_t HvacBase::getTemperature(int channelNo) {
       return INT16_MIN;
     }
 
-    double temp = el->getChannel()->getLastTemperature();
-    if (temp <= TEMPERATURE_NOT_AVAILABLE) {
-      return INT16_MIN;
-    }
-    temp *= 100;
-    if (temp > INT16_MAX) {
-      return INT16_MAX;
-    }
-    if (temp <= INT16_MIN) {
-      return INT16_MIN + 1;
-    }
-    return temp;
+    return Supla::Sensor::toHundredths(el->getChannel()->getLastTemperature(),
+                                       TEMPERATURE_NOT_AVAILABLE);
   }
   return INT16_MIN;
 }

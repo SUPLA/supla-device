@@ -11,6 +11,7 @@
 #include <supla/tools.h>
 #include <supla/events.h>
 #include <supla/correction.h>
+#include <inttypes.h>
 #include <math.h>
 #include <supla/device/register_device.h>
 #ifndef ARDUINO_ARCH_AVR
@@ -30,6 +31,13 @@ Channel *Channel::firstPtr = nullptr;
 int Channel::startingChannelNumber = 0;
 
 namespace {
+
+int32_t toThousandths(double value, int32_t unavailable) {
+  if (!isfinite(value)) return unavailable;
+  const double scaled = (round)(value * 1000.0);
+  if (scaled >= 2147483648.0 || scaled < INT32_MIN) return unavailable;
+  return static_cast<int32_t>(scaled);
+}
 
 void logRelayChannelValue(int channelNumber, const char *reason,
                           const TRelayChannel_Value *relay) {
@@ -251,16 +259,18 @@ void Channel::setNewValue(double dbl) {
   if (setNewValue(newValue)) {
     runAction(ON_CHANGE);
     runAction(ON_SECONDARY_CHANNEL_CHANGE);
-    if (isnan(dbl)) {
-      SUPLA_LOG_DEBUG("Channel[%d] value changed to NaN", channelNumber);
+    const double scaled = (round)(dbl * 100.0);
+    if (!isfinite(scaled) || fabs(scaled) >= 2147483648.0) {
+      SUPLA_LOG_DEBUG("Channel[%d] value outside log range", channelNumber);
     } else {
-      int integerPart = static_cast<int>(dbl);
-      int fractionalPart = abs(static_cast<int>(dbl * 100) % 100);
-      const char *sign = dbl < 0 && integerPart == 0 ? "-" : "";
+      const int32_t hundredths = static_cast<int32_t>(scaled);
+      const int32_t integerPart = hundredths / 100;
+      int fractionalPart = abs(static_cast<int>(hundredths % 100));
+      const char *sign = hundredths < 0 && integerPart == 0 ? "-" : "";
       (void)(fractionalPart);
       (void)(sign);
-      SUPLA_LOG_DEBUG("Channel[%d] value changed to %s%d.%02d", channelNumber,
-          sign, integerPart, fractionalPart);
+      SUPLA_LOG_DEBUG("Channel[%d] value changed to %s%" PRId32 ".%02d",
+                      channelNumber, sign, integerPart, fractionalPart);
     }
   }
 }
@@ -291,8 +301,8 @@ void Channel::setNewValue(double temp, double humi) {
   }
 
   char newValue[SUPLA_CHANNELVALUE_SIZE] = {};
-  int32_t t = temp * 1000.00;
-  int32_t h = humi * 1000.00;
+  int32_t t = toThousandths(temp, -275000);
+  int32_t h = toThousandths(humi, -1000);
 
   memcpy(newValue, &t, 4);
   memcpy(&(newValue[4]), &h, 4);

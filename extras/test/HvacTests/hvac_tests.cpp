@@ -7,6 +7,7 @@
 #include <protocol_layer_mock.h>
 #include <simple_time.h>
 #include <clock_stub.h>
+#include <math.h>
 #include <string.h>
 #include <supla/actions.h>
 #include <supla/condition.h>
@@ -17,6 +18,7 @@
 #include <supla/sensor/therm_hygro_meter.h>
 #include <supla/sensor/thermometer.h>
 #include <supla/sensor/virtual_binary.h>
+#include <supla/sensor/virtual_thermometer.h>
 #include <output_mock.h>
 
 using ::testing::_;
@@ -95,6 +97,45 @@ class HvacTestWithChannelSetupF : public HvacTestsF {
     delete t2;
   }
 };
+
+TEST_F(HvacTestsF, RoundSensorReadingsToHundredths) {
+  class Driver : public Supla::Sensor::ThermometerDriver {
+   public:
+    void initialize() override {}
+    double getValue() override { return reading; }
+    double reading = TEMPERATURE_NOT_AVAILABLE;
+  } driver;
+  EXPECT_EQ(driver.getTempInt16(), INT16_MIN);
+  Supla::Sensor::VirtualThermometer main;
+  Supla::Sensor::ThermHygroMeter aux;
+  OutputSimulator output;
+  Supla::Control::HvacBase hvac(&output);
+  ASSERT_TRUE(hvac.setMainThermometerChannelNo(main.getChannelNumber()));
+  ASSERT_TRUE(hvac.setAuxThermometerChannelNo(aux.getChannelNumber()));
+  hvac.setAuxThermometerType(SUPLA_HVAC_AUX_THERMOMETER_TYPE_WATER);
+  for (int tenths = -400; tenths <= 700; ++tenths) {
+    const double value = tenths / 10.0;
+    driver.reading = value;
+    EXPECT_EQ(driver.getTempInt16(), tenths * 10);
+    main.getChannel()->setNewValue(value);
+    aux.getChannel()->setNewValue(value, 18.9);
+    EXPECT_EQ(main.getTempInt16(), tenths * 10);
+    EXPECT_EQ(aux.getTempInt16(), tenths * 10);
+    EXPECT_EQ(hvac.getPrimaryTemp(), tenths * 10);
+    EXPECT_EQ(hvac.getSecondaryTemp(), tenths * 10);
+  }
+  EXPECT_EQ(aux.getHumiInt16(), 1890);
+  aux.getChannel()->setNewValue(16.002, 16.002);
+  EXPECT_DOUBLE_EQ(aux.getChannel()->getLastTemperature(), 16.002);
+  EXPECT_DOUBLE_EQ(aux.getChannel()->getValueDoubleSecond(), 16.002);
+  aux.getChannel()->setNewValue(NAN, NAN);
+  EXPECT_EQ(aux.getHumiInt16(), INT16_MIN);
+  EXPECT_EQ(hvac.getSecondaryTemp(), INT16_MIN);
+  main.getChannel()->setNewValue(-23.125);
+  EXPECT_EQ(main.getTempInt16(), -2313);
+  main.getChannel()->setNewValue(400.0);
+  EXPECT_EQ(main.getTempInt16(), INT16_MAX);
+}
 
 // Run these lifecycle cases under Memcheck as well: a leaked initial template
 // can leave all functional assertions passing while consuming heap on unlink.

@@ -49,10 +49,12 @@ class RelayRollerShutterPairFixture : public testing::Test {
   }
 
   void expectRelayInitOff() {
-    EXPECT_CALL(ioMock, digitalWrite(gpio0, 0)).Times(2);
+    EXPECT_CALL(ioMock, digitalWrite(gpio0, 0));
     EXPECT_CALL(ioMock, pinMode(gpio0, OUTPUT));
-    EXPECT_CALL(ioMock, digitalWrite(gpio1, 0)).Times(2);
+    EXPECT_CALL(ioMock, digitalWrite(gpio0, 0));
+    EXPECT_CALL(ioMock, digitalWrite(gpio1, 0));
     EXPECT_CALL(ioMock, pinMode(gpio1, OUTPUT));
+    EXPECT_CALL(ioMock, digitalWrite(gpio1, 0));
   }
 
   void expectButtonInit() {

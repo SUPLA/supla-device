@@ -25,6 +25,7 @@ class ActionTriggerParsed : public ActionTrigger {
   // Applied as a local override after loading saved settings in onLoadConfig.
   bool setTemporaryUnlockDurationSec(uint32_t seconds);
   bool setTemporaryUnlockSensor(uint8_t channelNumber, uint8_t edge);
+  void useFactoryTemporaryUnlockDefaults() { factoryTemporaryUnlock = true; }
   void onLoadConfig(SuplaDeviceClass *sdc) override;
 
  private:
@@ -32,6 +33,7 @@ class ActionTriggerParsed : public ActionTrigger {
     uint8_t channelNumber;
     uint8_t edge;
   };
+  bool factoryTemporaryUnlock = false;
   std::optional<uint32_t> temporaryUnlockDurationSec;
   std::optional<UnlockSensor> temporaryUnlockSensor;
 };

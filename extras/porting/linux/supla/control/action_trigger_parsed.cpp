@@ -68,6 +68,37 @@ void ActionTriggerParsed::onLoadConfig(SuplaDeviceClass *sdc) {
     return;
   }
 
+  if (factoryTemporaryUnlock) {
+    // A valid stored configuration, including explicit zeros, takes priority.
+    if (temporaryUnlock) {
+      return;
+    }
+    if (!ensureTemporaryUnlockState()) {
+      SUPLA_LOG_ERROR("AT[%d]: could not initialize factory temporary unlock",
+                      getChannelNumber());
+      return;
+    }
+    auto &config = temporaryUnlock->config;
+    config.duration = temporaryUnlockDurationSec.value_or(0);
+    if (temporaryUnlockSensor.has_value()) {
+      config.edge = temporaryUnlockSensor->edge;
+      if (config.edge != SUPLA_AT_SENSOR_EDGE_NONE) {
+        config.sensor.assign(
+            ChannelReference::local(temporaryUnlockSensor->channelNumber));
+      }
+    }
+    reconcileChannelDependencies();
+    const auto sensor = config.sensor.reference();
+    SUPLA_LOG_INFO(
+        "AT[%d] factory config loaded: temporary_unlock=%u s, "
+        "sensor=%s:%u, edge=%u",
+        getChannelNumber(), static_cast<unsigned>(config.duration),
+        sensor.kind == ChannelReferenceKind::LOCAL_CHANNEL_NUMBER
+            ? "local" : "none",
+        static_cast<unsigned>(sensor.id), static_cast<unsigned>(config.edge));
+    return;
+  }
+
   TSD_ChannelConfig config = {};
   config.ChannelNumber = getChannelNumber();
   config.Func = SUPLA_CHANNELFNC_ACTIONTRIGGER;

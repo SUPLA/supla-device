@@ -3874,7 +3874,20 @@ bool Supla::LinuxYamlConfig::addActionTriggerParsed(const YAML::Node& ch,
   }
   if (auto nameParameter = getAndMarkChannelParameter(ch, "name")) {
     auto name = nameParameter.as<std::string>();
+    const auto factoryDefaults =
+        getAndMarkChannelParameter(ch, "temporary_unlock_factory_defaults");
+    const bool useFactoryDefaults =
+        factoryDefaults && factoryDefaults.as<bool>();
+    if (useFactoryDefaults && !temporaryUnlockDuration.has_value() && !edge) {
+      SUPLA_LOG_ERROR(
+          "Channel[%d] factory defaults require a temporary unlock setting",
+          channelNumber);
+      return false;
+    }
     auto at = new Supla::Control::ActionTriggerParsed(name);
+    if (useFactoryDefaults) {
+      at->useFactoryTemporaryUnlockDefaults();
+    }
     if (temporaryUnlockDuration.has_value()) {
       at->setTemporaryUnlockDurationSec(*temporaryUnlockDuration);
     }

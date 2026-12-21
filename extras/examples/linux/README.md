@@ -1896,7 +1896,10 @@ rejected. To clear a saved sensor binding, use
 
 Like the duration override, sensor settings are applied at startup as a local
 channel config change and synchronized with the server. Omitted fields retain
-their saved/server values. A YAML override is applied again after each restart.
+their saved/server values. A YAML override is applied again after each restart. Set
+`temporary_unlock_factory_defaults: true` to use these settings only when
+there is no saved temporary unlock configuration. In this mode the values
+initialize the channel without queuing a local configuration upload.
 The first sensor reading establishes a baseline and does not trigger an unlock.
 An edge unlocks only in mode 6 (locked with temporary unlock allowed); it does
 not restart or extend an already active timer. Set that mode in SUPLA Cloud.

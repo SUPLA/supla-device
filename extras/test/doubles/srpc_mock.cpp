@@ -111,6 +111,12 @@ char srpc_getdata(void *_srpc,
   return SrpcInterface::instance->srpc_getdata(_srpc, rd, rr_id);
 }
 
+unsigned char srpc_call_min_version_required(void *,
+                                             unsigned _supla_int_t call_id) {
+  // The actual parser's version matrix is tested in ServerStreamWireTests.
+  return call_id == SUPLA_SD_CALL_DEVICE_SYNC_DONE ? 29 : 1;
+}
+
 char srpc_iterate_device(void *_srpc) {
   assert(SrpcInterface::instance);
   return SrpcInterface::instance->srpc_iterate(_srpc);
@@ -254,3 +260,32 @@ _supla_int_t srpc_dcs_async_set_channel_caption(void *,
 
 SrpcMock::SrpcMock() {}
 SrpcMock::~SrpcMock() {}
+
+_supla_int_t srpc_ds_async_set_suplan_resource_bindings_result(
+    void *srpc, TDS_SuplaSetSuplanResourceBindingsResult *request) {
+  assert(SrpcInterface::instance);
+  return SrpcInterface::instance->resourceBindingsResult(srpc, request);
+}
+
+_supla_int_t srpc_ds_async_ensure_suplan_resource_access(
+    void *srpc, TDS_SuplaEnsureResourceAccess *request) {
+  assert(SrpcInterface::instance);
+  return SrpcInterface::instance->ensureResourceAccess(srpc, request);
+}
+
+_supla_int_t srpc_ds_async_suplan_device_identities_result(
+    void *srpc, TDS_SuplaDeviceIdentitiesResult *result) {
+  assert(SrpcInterface::instance);
+  return SrpcInterface::instance->deviceIdentitiesResult(srpc, result);
+}
+
+_supla_int_t srpc_ds_async_set_suplan_source_association_result(
+    void *srpc, TDS_SuplaSetSuplanSourceAssociationResult *result) {
+  assert(SrpcInterface::instance);
+  return SrpcInterface::instance->sourceAssociationResult(srpc, result);
+}
+_supla_int_t srpc_ds_async_set_suplan_destination_association_result(
+    void *srpc, TDS_SuplaSetSuplanDestinationAssociationResult *result) {
+  assert(SrpcInterface::instance);
+  return SrpcInterface::instance->destinationAssociationResult(srpc, result);
+}

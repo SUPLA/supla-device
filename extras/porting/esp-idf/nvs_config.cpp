@@ -251,20 +251,41 @@ void NvsConfig::printStats(const char* partitionName) const {
 }
 
 void NvsConfig::removeAll() {
-  nvs_flash_erase_partition(nvsPartitionName);
-  init();
-
-  // esp_err_t err = nvs_erase_all(nvsHandle);
-  // if (err != ESP_OK) {
-  //   SUPLA_LOG_ERROR("Failed to erase NVS storage (%d)", err);
-  // }
-  // nvs_commit(nvsHandle);
+  (void)removeAllChecked();
+}
+bool NvsConfig::removeAllChecked() {
+  // Preserve factory reset's whole-partition erase semantics.
+  // The separate device-data and NVS key partitions remain untouched.
+  if (!nvsPartitionName) {
+    return false;
+  }
+  const char *resetPartition = nvsPartitionName;
+  nvs_close(nvsHandle);
+  nvsHandle = 0;
+  initResult = false;
+  const esp_err_t error = nvs_flash_erase_partition(resetPartition);
+  if (error != ESP_OK) {
+    SUPLA_LOG_ERROR("Failed to erase NVS partition (%d)", error);
+    return false;
+  }
+  const bool initialized = init();
+  if (!initialized || strcmp(nvsPartitionName, resetPartition) != 0) {
+    // init may select a fallback partition, including on failure. A reset
+    // retry must erase the original target, never that unrelated partition.
+    if (nvsHandle) nvs_close(nvsHandle);
+    nvsHandle = 0;
+    nvsPartitionName = resetPartition;
+    initResult = false;
+    return false;
+  }
+  return true;
 }
 
 bool NvsConfig::eraseKey(const char* key) {
+  if (!key || !key[0]) return false;
   SUPLA_LOG_DEBUG("NvsConfig: erase key %s", key);
   esp_err_t err = nvs_erase_key(nvsHandle, key);
-  return err == ESP_OK;
+  return err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND;
 }
 
 // Generic getters and setters
@@ -352,9 +373,9 @@ bool NvsConfig::setUInt32(const char* key, const uint32_t value) {
   return err == ESP_OK;
 }
 
-void NvsConfig::commit() {
+bool NvsConfig::commit() {
   SUPLA_LOG_DEBUG("NvsConfig: commit");
-  nvs_commit(nvsHandle);
+  return nvs_commit(nvsHandle) == ESP_OK;
 }
 
 bool NvsConfig::generateGuidAndAuthkey() {
@@ -789,3 +810,39 @@ bool NvsConfig::isEncryptionEnabled() {
 }
 
 }  // namespace Supla
+
+Supla::ConfigIterationResult Supla::NvsConfig::forEachKey(const char *filter,
+    ConfigKeyCallback callback, void *context) {
+  if (!filter || !callback || !nvsHandle || !nvsPartitionName)
+    return ConfigIterationResult::ERROR;
+  nvs_iterator_t iterator = nullptr;
+  esp_err_t error = nvs_entry_find(nvsPartitionName, "supla", NVS_TYPE_ANY,
+                                  &iterator);
+  auto result = ConfigIterationResult::COMPLETED;
+  while (error == ESP_OK) {
+    nvs_entry_info_t info = {};
+    if (nvs_entry_info(iterator, &info) != ESP_OK) {
+      result = ConfigIterationResult::ERROR;
+      break;
+    }
+    ConfigValueType type = ConfigValueType::UNKNOWN;
+    switch (info.type) {
+      case NVS_TYPE_I8: type = ConfigValueType::INT8; break;
+      case NVS_TYPE_U8: type = ConfigValueType::UINT8; break;
+      case NVS_TYPE_I32: type = ConfigValueType::INT32; break;
+      case NVS_TYPE_U32: type = ConfigValueType::UINT32; break;
+      case NVS_TYPE_STR: type = ConfigValueType::STRING; break;
+      case NVS_TYPE_BLOB: type = ConfigValueType::BLOB; break;
+      default: break;
+    }
+    if (strstr(info.key, filter) && !callback(info.key, type, context)) {
+      result = ConfigIterationResult::STOPPED;
+      break;
+    }
+    error = nvs_entry_next(&iterator);
+  }
+  nvs_release_iterator(iterator);
+  if (result == ConfigIterationResult::COMPLETED &&
+      error != ESP_ERR_NVS_NOT_FOUND) return ConfigIterationResult::ERROR;
+  return result;
+}

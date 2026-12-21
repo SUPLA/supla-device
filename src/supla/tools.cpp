@@ -143,70 +143,95 @@ bool hexStringToArray(const char *input, char *output, int outputLength) {
   return true;
 }
 
+namespace {
+
+constexpr uint32_t kNegativeInt32Limit = static_cast<uint32_t>(INT32_MAX) + 1;
+
+bool appendDecimalDigit(uint32_t *value, uint8_t digit, uint32_t limit) {
+  if (*value > (limit - digit) / 10) {
+    return false;
+  }
+  *value = *value * 10 + digit;
+  return true;
+}
+
+bool parseDecimalDigits(const char *str,
+                        size_t length,
+                        uint32_t limit,
+                        uint32_t *value) {
+  if (length == 0) {
+    return false;
+  }
+  uint32_t result = 0;
+  for (size_t i = 0; i < length; ++i) {
+    if (str[i] < '0' || str[i] > '9' ||
+        !appendDecimalDigit(&result, str[i] - '0', limit)) {
+      return false;
+    }
+  }
+  *value = result;
+  return true;
+}
+
+int32_t signedDecimalValue(uint32_t value, bool negative) {
+  if (negative && value == kNegativeInt32Limit) {
+    return INT32_MIN;
+  }
+  return negative ? -static_cast<int32_t>(value) : static_cast<int32_t>(value);
+}
+
+bool padFraction(uint32_t *value, int digits, int precision, uint32_t limit) {
+  for (; *value != 0 && digits < precision; ++digits) {
+    if (!appendDecimalDigit(value, 0, limit)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+}  // namespace
+
+bool parseUInt32(const char *str, uint32_t *value, int len) {
+  if (str == nullptr || value == nullptr || len < -1) {
+    return false;
+  }
+  const size_t length = len == -1 ? strlen(str) : static_cast<size_t>(len);
+  return parseDecimalDigits(str, length, UINT32_MAX, value);
+}
+
+bool parseInt32(const char *str, int32_t *value, int len) {
+  if (str == nullptr || value == nullptr || len < -1) {
+    return false;
+  }
+  size_t length = len == -1 ? strlen(str) : static_cast<size_t>(len);
+  const bool negative = length > 0 && str[0] == '-';
+  if (negative) {
+    ++str;
+    --length;
+  }
+  uint32_t magnitude = 0;
+  const uint32_t limit = negative ? kNegativeInt32Limit : INT32_MAX;
+  if (!parseDecimalDigits(str, length, limit, &magnitude)) {
+    return false;
+  }
+  *value = signedDecimalValue(magnitude, negative);
+  return true;
+}
+
 uint32_t stringToUInt(const char *str, int len) {
-  if (len == -1) {
-    len = strlen(str);
+  uint32_t value = 0;
+  if (!parseUInt32(str, &value, len)) {
+    SUPLA_LOG_ERROR("stringToUInt: invalid value");
   }
-
-  uint64_t result = 0;
-  const uint64_t maxValue = UINT32_MAX;
-
-  for (int i = 0; i < len; i++) {
-    if (str[i] < '0' || str[i] > '9') {
-      SUPLA_LOG_ERROR("stringToUInt: invalid character");
-      return 0;
-    }
-    uint8_t digit = static_cast<uint8_t>(str[i] - '0');
-    if (result > (maxValue - digit) / 10) {
-      SUPLA_LOG_ERROR("stringToUInt: overflow");
-      return 0;
-    }
-    result = result * 10 + digit;
-  }
-
-  return static_cast<uint32_t>(result);
+  return value;
 }
 
 int32_t stringToInt(const char *str, int len) {
-  if (len == -1) {
-    len = strlen(str);
+  int32_t value = 0;
+  if (!parseInt32(str, &value, len)) {
+    SUPLA_LOG_ERROR("stringToInt: invalid value");
   }
-
-  bool minusFound = false;
-  uint64_t result = 0;
-  const uint64_t maxValue = static_cast<uint64_t>(INT32_MAX) + 1;
-
-  for (int i = 0; i < len; i++) {
-    if (str[i] == '-') {
-      if (i == 0) {
-        minusFound = true;
-        continue;
-      } else {
-        SUPLA_LOG_ERROR("stringToInt: invalid minus position");
-        return 0;
-      }
-    }
-    if (str[i] < '0' || str[i] > '9') {
-      SUPLA_LOG_ERROR("stringToInt: invalid character");
-      return 0;
-    }
-    uint8_t digit = static_cast<uint8_t>(str[i] - '0');
-    uint64_t signedLimit = minusFound ? maxValue : INT32_MAX;
-    if (result > (signedLimit - digit) / 10) {
-      SUPLA_LOG_ERROR("stringToInt: overflow");
-      return 0;
-    }
-    result = result * 10 + digit;
-  }
-
-  if (minusFound) {
-    if (result == maxValue) {
-      return INT32_MIN;
-    }
-    return -static_cast<int32_t>(result);
-  }
-
-  return static_cast<int32_t>(result);
+  return value;
 }
 
 bool urlDecodeInplace(char *buffer, int size) {
@@ -314,23 +339,64 @@ int strncmpInsensitive(const char *s1, const char *s2, int size) {
   return 0;
 }
 
-// Converts float with the precision specified by decLimit to int multiplied by
-// 10 raised to the power of decLimit, so if precision == 2 then "3.1415" -> 314
+bool parseFixedPoint(const char *str, int precision, int32_t *value) {
+  if (str == nullptr || value == nullptr || precision < 0) {
+    return false;
+  }
+  const bool negative = *str == '-';
+  if (*str == '-' || *str == '+') {
+    ++str;
+  }
+
+  const uint32_t limit = negative ? kNegativeInt32Limit : INT32_MAX;
+  uint32_t magnitude = 0;
+  bool hasDigit = false;
+  bool hasSeparator = false;
+  int decimalPlaces = 0;
+  for (; *str != '\0'; ++str) {
+    if ((*str == '.' || *str == ',') && !hasSeparator) {
+      hasSeparator = true;
+      continue;
+    }
+    if (*str < '0' || *str > '9') {
+      return false;
+    }
+    hasDigit = true;
+    if (hasSeparator) {
+      if (decimalPlaces == precision) {
+        continue;
+      }
+      ++decimalPlaces;
+    }
+    if (!appendDecimalDigit(&magnitude, *str - '0', limit)) {
+      return false;
+    }
+  }
+  if (!hasDigit || !padFraction(&magnitude, decimalPlaces, precision, limit)) {
+    return false;
+  }
+  *value = signedDecimalValue(magnitude, negative);
+  return true;
+}
+
 int32_t floatStringToInt(const char *str, int precision) {
-  int32_t result = 0;
-  bool minusFound = false;
+  uint32_t magnitude = 0;
+  bool negative = false;
+  uint32_t limit = INT32_MAX;
   int decimalPlaces = -1;
   for (int i = 0; str[i] != 0; i++) {
     if (str[i] == '-') {
-      if (i == 0) {
-        minusFound = true;
-        continue;
-      } else {
+      if (i != 0) {
         return 0;
       }
+      negative = true;
+      limit = kNegativeInt32Limit;
+      continue;
     }
     if (str[i] >= '0' && str[i] <= '9') {
-      result = result * 10 + str[i] - '0';
+      if (!appendDecimalDigit(&magnitude, str[i] - '0', limit)) {
+        return 0;
+      }
       if (decimalPlaces >= 0) {
         decimalPlaces++;
       }
@@ -345,13 +411,10 @@ int32_t floatStringToInt(const char *str, int precision) {
   if (decimalPlaces < 0) {
     decimalPlaces = 0;
   }
-
-  while (decimalPlaces < precision) {
-    result *= 10;
-    decimalPlaces++;
+  if (!padFraction(&magnitude, decimalPlaces, precision, limit)) {
+    return 0;
   }
-
-  return minusFound ? -result : result;
+  return signedDecimalValue(magnitude, negative);
 }
 
 const char *getManufacturer(int16_t id) {
@@ -420,36 +483,24 @@ bool stringToColor(const char *payload,
                    uint8_t *green,
                    uint8_t *blue) {
 #ifndef ARDUINO_ARCH_AVR
-  char *endPtr = nullptr;
-  int32_t redL = 0;
-  int32_t greenL = 0;
-  int32_t blueL = 0;
-
-  redL = std::strtol(payload, &endPtr, 10);
-  if (*endPtr != ',') {
-    return false;
+  uint8_t components[3];
+  for (int i = 0; i < 3; ++i) {
+    char *end = nullptr;
+    const auto value = std::strtol(payload, &end, 10);
+    if (end == payload || value < 0 || value > 255 ||
+        *end != (i == 2 ? '\0' : ',')) {
+      return false;
+    }
+    components[i] = static_cast<uint8_t>(value);
+    payload = end;
+    if (i < 2) {
+      ++payload;
+    }
   }
 
-  ++endPtr;
-  greenL = std::strtol(endPtr, &endPtr, 10);
-  if (*endPtr != ',') {
-    return false;
-  }
-
-  ++endPtr;
-  blueL = std::strtol(endPtr, &endPtr, 10);
-  if (*endPtr != '\0') {
-    return false;
-  }
-
-  if (redL < 0 || redL > 255 || greenL < 0 || greenL > 255 || blueL < 0 ||
-      blueL > 255) {
-    return false;
-  }
-
-  *red = static_cast<uint8_t>(redL);
-  *green = static_cast<uint8_t>(greenL);
-  *blue = static_cast<uint8_t>(blueL);
+  *red = components[0];
+  *green = components[1];
+  *blue = components[2];
 
   return true;
 #else

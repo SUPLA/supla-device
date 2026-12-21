@@ -9,6 +9,9 @@
 #include <simple_time.h>
 
 #include <supla/channel.h>
+#include <supla/correction.h>
+#include <supla/device/server_identity.h>
+#include <supla/storage/key_value.h>
 #include <supla/protocol/supla_srpc.h>
 #include <supla/sensor/multi_ds_handler_base.h>
 #include <supla/storage/config_tags.h>
@@ -134,6 +137,7 @@ class MultiDsHandlerTests : public ::testing::Test {
   }
 
   void TearDown() override {
+    Supla::Correction::clear();
     Supla::Storage::SetConfigInstance(nullptr);
     Supla::Channel::resetToDefaults();
   }
@@ -259,7 +263,7 @@ TEST_F(MultiDsHandlerTests, RestoreScansIdsAboveMaxDeviceCount) {
 
   TestMultiDsHandler handler;
   handler.setMaxDeviceCount(5);
-  handler.onLoadConfig(nullptr);
+  handler.onLoadTopology(nullptr);
 
   ASSERT_NE(handler.slot(0), nullptr);
   ASSERT_NE(handler.slot(1), nullptr);
@@ -441,4 +445,80 @@ TEST_F(MultiDsHandlerTests, ConflictObserverReportsRemovedSensor) {
   EXPECT_TRUE(observer.lastHandled);
 }
 
+TEST_F(MultiDsHandlerTests, RegistrationConflictReachesSensorOwner) {
+  NiceMock<ConfigMock> config;
+  Supla::Storage::SetConfigInstance(&config);
+
+  SuplaDeviceClass sdc;
+  TestMultiDsHandler populatedHandler(&sdc);
+  TestMultiDsHandler emptyHandler(&sdc);
+  ASSERT_NE(populatedHandler.add(1, 43, 1), nullptr);
+  ASSERT_NE(populatedHandler.add(2, 44, 2), nullptr);
+  populatedHandler.onInit();
+  emptyHandler.onInit();
+
+  TSD_SuplaRegisterDeviceResult_B result = {};
+  result.result_code = SUPLA_RESULTCODE_CHANNEL_CONFLICT;
+  result.channel_report_size = 45;
+  result.channel_report[43] = CHANNEL_REPORT_CHANNEL_REGISTERED;
+  EXPECT_CALL(config, eraseKey(_)).WillRepeatedly(Return(true));
+  EXPECT_CALL(config, eraseKey(::testing::StrEq(configKey(2))))
+      .WillOnce(Return(true));
+
+  sdc.getSrpcLayer()->onRegisterResultB(&result);
+
+  EXPECT_NE(Supla::Channel::GetByChannelNumber(43), nullptr);
+  EXPECT_EQ(Supla::Channel::GetByChannelNumber(44), nullptr);
+}
+
 }  // namespace
+
+namespace {
+class RemovalConfig : public Supla::KeyValue {
+ public:
+  using Supla::KeyValue::getBlobSize;
+  bool init() override { return true; }
+  bool commit() override { return !failCommit; }
+  bool failCommit = false;
+};
+}  // namespace
+
+TEST_F(MultiDsHandlerTests, RemovalFailureDoesNotPurgeOrDeleteSensor) {
+  RemovalConfig config;
+  Supla::Storage::SetConfigInstance(&config);
+  SimpleTime time;
+  SuplaDeviceClass device;
+  TestMultiDsHandler handler(&device);
+  auto sensor = handler.add(1);
+  ASSERT_NE(sensor, nullptr);
+  const auto number = sensor->getChannelNumber();
+  const auto key = configKey(sensor->getSubDeviceId());
+  sensor->saveSensorConfig();
+  ASSERT_GT(config.getBlobSize(key.c_str()), 0);
+  Supla::Device::ServerIdentity identity;
+  identity.load(&config);
+  ASSERT_TRUE(identity.registrationStarted());
+  identity.registrationSucceeded();
+  TSD_SuplaDeviceIdentities ids = {};
+  ids.DeviceId = 101;
+  ids.ChannelCount = 1;
+  ids.ChannelId[0] = 501;
+  ASSERT_EQ(identity.accept(ids).Result, SUPLA_SUPLAN_RESULT_OK);
+  identity.syncDone();
+  config.failCommit = true;
+  uint8_t report[SUPLA_CHANNELMAXCOUNT] = {};
+  EXPECT_FALSE(handler.onChannelConflictReport(report, sizeof(report),
+                                               false, true, false));
+  EXPECT_EQ(handler.slot(0), sensor);
+  EXPECT_EQ(sensor->getChannelNumber(), number);
+  EXPECT_EQ(sensor->getChannel()->getServerChannelId(), 501U);
+  EXPECT_GT(config.getBlobSize(key.c_str()), 0);
+  config.failCommit = false;
+  EXPECT_TRUE(handler.onChannelConflictReport(report, sizeof(report),
+                                              false, true, false));
+  EXPECT_EQ(handler.slot(0), nullptr);
+  EXPECT_LT(config.getBlobSize(key.c_str()), 0);
+  auto replacement = handler.add(2);
+  ASSERT_NE(replacement, nullptr);
+  EXPECT_EQ(replacement->getChannel()->getServerChannelId(), 0U);
+}

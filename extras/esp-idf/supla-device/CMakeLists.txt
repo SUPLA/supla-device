@@ -15,6 +15,7 @@ set(SUPLA_DEVICE_PORTING_SRCS
   ../../porting/esp-idf/esp_idf_sector_wl_storage.cpp
   ../../porting/esp-idf/esp_idf_watchdog.cpp
   ../../porting/esp-idf/esp_idf_security_logger.cpp
+  ../../porting/esp-idf/suplan_udp_espidf.cpp
 )
 
 
@@ -53,6 +54,14 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE
 )
 
 target_compile_definitions(${COMPONENT_LIB} PUBLIC SUPLA_DEVICE_ESP32)
+if(CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG)
+  if(NOT CONFIG_SUPLA_DEBUG_BUILD OR
+     (DEFINED SUPLA_BUILD_PROFILE AND NOT SUPLA_BUILD_PROFILE STREQUAL "debug"))
+    message(FATAL_ERROR "Insecure raw SRPC logging requires a debug build")
+  endif()
+  message(WARNING "INSECURE: raw SRPC logs may expose credentials and keys")
+endif()
+
 if (CONFIG_SUPLA_DEBUG_BUILD)
   target_compile_definitions(${COMPONENT_LIB} PUBLIC SUPLA_DEBUG)
   if (CONFIG_SUPLA_INSECURE_DEBUG_INTERFACE)

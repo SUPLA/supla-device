@@ -10,12 +10,6 @@
 
 #include "web_sender.h"
 
-#ifndef SUPLA_CSRF_LOGIN_SETUP_PROTECTION
-// Temporary workaround for missing CSRF protection handling in mobile
-// client for login and setup pages.
-#define SUPLA_CSRF_LOGIN_SETUP_PROTECTION 0
-#endif
-
 const char headerBegin[] SUPLA_WEB_PROGMEM =
     "<!doctype html>"
     "<html lang=en>"
@@ -349,9 +343,7 @@ void Supla::HtmlGenerator::sendLoginPageWithError(Supla::WebSender *sender,
   }
   sender->send("<form method=\"post\">");
   sender->send("<div class=\"box\">");
-#if SUPLA_CSRF_LOGIN_SETUP_PROTECTION
   sender->sendCsrfField();
-#endif
   sender->send("<div class=\"form-field\">");
   sender->send("<label for=\"cfg_pwd\">Password:</label>");
   sender->send(
@@ -418,9 +410,7 @@ void Supla::HtmlGenerator::sendSetupPage(
   }
   sender->send("<form action=\"/setup\" method=\"POST\">");
   sender->send("<div class=\"box\">");
-#if SUPLA_CSRF_LOGIN_SETUP_PROTECTION
   sender->sendCsrfField();
-#endif
   if (changePassword) {
     sender->send("<h3>Change password</h3>");
     sender->send("<div class=\"form-field\">");

@@ -40,6 +40,7 @@ class Button : public SimpleButton, public ActionHandler {
                   bool pullUp = false,
                   bool invertLogic = false);
   explicit Button(int pin, bool pullUp = false, bool invertLogic = false);
+  ~Button() override;
 
   void onTimer() override;
   void onLoadConfig(SuplaDeviceClass *) override;
@@ -105,8 +106,9 @@ class Button : public SimpleButton, public ActionHandler {
     uint16_t allowHoldOnPowerOn : 1;
     uint16_t waitingForRelease : 1;
     uint16_t conditionalActionsOnClick1 : 1;
+    uint16_t actionTriggerRawEdges : 1;
     uint16_t temporaryUnlockDeadlineActive : 1;
-    uint16_t reserved : 3;
+    uint16_t reserved : 2;
   };
 
   static_assert(sizeof(RuntimeFlags) == sizeof(uint16_t),

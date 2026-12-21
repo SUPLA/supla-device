@@ -298,6 +298,63 @@ TEST_F(BistableRollerShutterFixture,
   rig.expectStopped();
 }
 
+TEST_F(BistableRollerShutterFixture, reverseRestartsCalibrationAfterInterlock) {
+  for (bool startDown : {true, false}) {
+    SCOPED_TRACE(startDown);
+    BistableRollerShutterRig rig;
+    auto &rs = rig.rollerShutter;
+    rs.setOpenCloseTime(5000, 5000);
+    rs.setNotCalibrated();
+    rs.handleAction(0, startDown ? Supla::MOVE_DOWN : Supla::MOVE_UP);
+    rs.onTimer();
+    ASSERT_TRUE(rs.isCalibrationInProgress());
+    rig.advanceRollerShutter(1000);
+
+    rs.handleAction(0, startDown ? Supla::MOVE_UP : Supla::MOVE_DOWN);
+    rs.onTimer();
+    rig.expectStopped();
+    EXPECT_FALSE(rs.isCalibrationInProgress());
+    EXPECT_EQ(rs.getCurrentPosition(), UNKNOWN_POSITION);
+    rig.advanceRollerShutter(499);
+    rig.expectStopped();
+    rig.advanceRollerShutter(1);
+    ASSERT_TRUE(rs.isCalibrationInProgress());
+    if (startDown) {
+      rig.expectMovingUp();
+    } else {
+      rig.expectMovingDown();
+    }
+
+    rig.advanceRollerShutter(5499);
+    EXPECT_TRUE(rs.isCalibrationInProgress());
+    rig.advanceRollerShutter(2);
+    rig.expectStopped();
+    EXPECT_TRUE(rs.isCalibrated());
+    EXPECT_EQ(rs.getCurrentPosition(), startDown ? 0 : 100);
+  }
+}
+
+TEST_F(BistableRollerShutterFixture, stopCancelsPendingCalibrationReversal) {
+  BistableRollerShutterRig rig;
+  auto &rs = rig.rollerShutter;
+  rs.setOpenCloseTime(5000, 5000);
+  rs.moveUp();
+  rs.onTimer();
+  rig.advanceRollerShutter(1000);
+  rs.moveDown();
+  rs.onTimer();
+  rig.expectStopped();
+  rig.advanceRollerShutter(250);
+  rs.stop();
+  rs.onTimer();
+  rig.advanceRollerShutter(250);
+  rig.expectStopped();
+  rig.advanceRollerShutter(501);
+  rig.expectStopped();
+  EXPECT_FALSE(rs.isCalibrationInProgress());
+  EXPECT_EQ(rs.getCurrentPosition(), UNKNOWN_POSITION);
+}
+
 TEST_F(RollerShutterFixture, basicTests) {
   Supla::Control::RollerShutter rs(gpioUp, gpioDown);
 
@@ -550,13 +607,17 @@ TEST_F(RollerShutterFixture,
   EXPECT_FALSE(rs.isCalibrated());
 }
 
-TEST_F(RollerShutterFixture,
-       unknownStandardStateRestoresWithoutCalibrationRequestAndOpenCloseWork) {
+class RestoredRollerShutter : public RollerShutterFixture,
+                              public testing::WithParamInterface<int> {};
+
+TEST_P(RestoredRollerShutter, unknownPositionCalibratesOnlyOnMovement) {
+  const int target = GetParam();
+  const bool opening = target <= 50;
   StorageMock storage;
   Supla::Control::RollerShutter rs(gpioUp, gpioDown);
 
-  RollerShutterStateDataTests state = {.closingTimeMs = 10000,
-                                      .openingTimeMs = 10000,
+  RollerShutterStateDataTests state = {.closingTimeMs = 5000,
+                                      .openingTimeMs = 5000,
                                       .currentPosition = UNKNOWN_POSITION};
   storage.defaultInitialization(sizeof(state));
   EXPECT_CALL(storage, readStorage(_, _, sizeof(state), _))
@@ -582,45 +643,74 @@ TEST_F(RollerShutterFixture,
   EXPECT_EQ(rs.getCurrentDirection(),
             static_cast<int>(Supla::Control::Directions::STOP_DIR));
 
+  time.advance(90000);
   rs.onTimer();
   EXPECT_FALSE(rs.isCalibrationRequested());
   EXPECT_FALSE(rs.isCalibrationInProgress());
-  EXPECT_EQ(rs.getCurrentDirection(),
-            static_cast<int>(Supla::Control::Directions::STOP_DIR));
-
-  TSD_SuplaChannelNewValue newValue = {};
-  newValue.DurationMS = (100 << 16) | 100;
-  newValue.value[0] = 10;  // absolute OPEN target
-
-  EXPECT_CALL(ioMock, digitalWrite(gpioDown, 0));
-  EXPECT_CALL(ioMock, digitalWrite(gpioUp, 1));
-
-  rs.handleNewValueFromServer(&newValue);
-  rs.onTimer();
-
-  EXPECT_EQ(rs.getCurrentDirection(),
-            static_cast<int>(Supla::Control::Directions::UP_DIR));
-  EXPECT_FALSE(rs.isCalibrationRequested());
-  EXPECT_FALSE(rs.isCalibrationInProgress());
+  EXPECT_FALSE(rs.inMove());
 
   EXPECT_CALL(ioMock, digitalWrite(gpioUp, 0));
   EXPECT_CALL(ioMock, digitalWrite(gpioDown, 0));
   EXPECT_CALL(storage, scheduleSave(5000, 1000));
   rs.stop();
   rs.onTimer();
+  EXPECT_FALSE(rs.isCalibrationRequested());
+  EXPECT_FALSE(rs.inMove());
   time.advance(501);
 
-  newValue.value[0] = 110;  // absolute CLOSE target
-  EXPECT_CALL(ioMock, digitalWrite(gpioUp, 0));
-  EXPECT_CALL(ioMock, digitalWrite(gpioDown, 1));
+  TSD_SuplaChannelNewValue newValue = {};
+  newValue.DurationMS = (50 << 16) | 50;
+  newValue.value[0] = 10 + target;
+  EXPECT_CALL(ioMock, digitalWrite(opening ? gpioDown : gpioUp, 0));
+  EXPECT_CALL(ioMock, digitalWrite(opening ? gpioUp : gpioDown, 1));
   rs.handleNewValueFromServer(&newValue);
   rs.onTimer();
+  ASSERT_TRUE(rs.isCalibrationInProgress());
+  EXPECT_EQ(rs.getTargetPosition(), target);
 
+  EXPECT_CALL(ioMock, digitalWrite(gpioUp, 0));
+  EXPECT_CALL(ioMock, digitalWrite(gpioDown, 0));
+  EXPECT_CALL(storage, scheduleSave(5000, 1000));
+  time.advance(5501);
+  rs.onTimer();
+  EXPECT_TRUE(rs.isCalibrated());
+  EXPECT_FALSE(rs.inMove());
+  EXPECT_EQ(rs.getCurrentPosition(), opening ? 0 : 100);
+
+  if (target != 0 && target != 100) {
+    EXPECT_CALL(ioMock, digitalWrite(opening ? gpioUp : gpioDown, 0));
+    EXPECT_CALL(ioMock, digitalWrite(opening ? gpioDown : gpioUp, 1));
+    time.advance(501);
+    rs.onTimer();
+    EXPECT_TRUE(rs.inMove());
+
+    EXPECT_CALL(ioMock, digitalWrite(gpioUp, 0));
+    EXPECT_CALL(ioMock, digitalWrite(gpioDown, 0));
+    EXPECT_CALL(storage, scheduleSave(5000, 1000));
+    time.advance((opening ? target : 100 - target) * 50);
+    rs.onTimer();
+  }
+  EXPECT_FALSE(rs.inMove());
+  EXPECT_EQ(rs.getCurrentPosition(), target);
+
+  // At an endpoint the last movement was calibration. For intermediate
+  // targets it was the return trip from that endpoint.
+  const bool lastMoveUp = target == 0 || (target > 50 && target < 100);
+  time.advance(501);
+  rs.onTimer();
+  EXPECT_FALSE(rs.inMove());
+  EXPECT_CALL(ioMock, digitalWrite(lastMoveUp ? gpioUp : gpioDown, 0));
+  EXPECT_CALL(ioMock, digitalWrite(lastMoveUp ? gpioDown : gpioUp, 1));
+  rs.handleAction(0, Supla::STEP_BY_STEP);
+  rs.onTimer();
   EXPECT_EQ(rs.getCurrentDirection(),
-            static_cast<int>(Supla::Control::Directions::DOWN_DIR));
-  EXPECT_FALSE(rs.isCalibrationRequested());
-  EXPECT_FALSE(rs.isCalibrationInProgress());
+            static_cast<int>(lastMoveUp ? Supla::Control::Directions::DOWN_DIR
+                                        : Supla::Control::Directions::UP_DIR));
 }
+
+INSTANTIATE_TEST_SUITE_P(AbsoluteTargets,
+                         RestoredRollerShutter,
+                         testing::Values(0, 40, 70, 100));
 
 TEST_F(RollerShutterFixture,
        knownStandardStateRemainsCalibratedAndAbsoluteOpenStartsOpening) {
@@ -704,8 +794,8 @@ TEST_F(RollerShutterFixture,
                         false);
 
   RollerShutterWithTiltStateDataTests state = {
-      .closingTimeMs = 10000,
-      .openingTimeMs = 10000,
+      .closingTimeMs = 5000,
+      .openingTimeMs = 5000,
       .currentPosition = UNKNOWN_POSITION,
       .tiltPosition = 40};
   storage.defaultInitialization(sizeof(state));
@@ -729,6 +819,57 @@ TEST_F(RollerShutterFixture,
   EXPECT_EQ(rs.getCurrentTilt(), UNKNOWN_POSITION);
   EXPECT_FALSE(rs.isCalibrated());
   EXPECT_FALSE(rs.isCalibrationRequested());
+
+  EXPECT_CALL(ioMock, digitalWrite(gpioDown, 0));
+  EXPECT_CALL(ioMock, digitalWrite(gpioUp, 1));
+  rs.open();
+  rs.onTimer();
+  ASSERT_TRUE(rs.isCalibrationInProgress());
+
+  EXPECT_CALL(ioMock, digitalWrite(gpioUp, 0));
+  EXPECT_CALL(ioMock, digitalWrite(gpioDown, 0));
+  EXPECT_CALL(storage, scheduleSave(5000, 1000));
+  time.advance(5501);
+  rs.onTimer();
+  EXPECT_TRUE(rs.isCalibrated());
+  EXPECT_FALSE(rs.inMove());
+  EXPECT_EQ(rs.getCurrentPosition(), 0);
+  EXPECT_EQ(rs.getCurrentTilt(), 0);
+}
+
+TEST_F(RollerShutterFixture,
+    combinedPositionAndTiltReachTargetAfterCalibration) {
+  StatefulDigitalInterface gpio;
+  for (int position : {40, 60}) {
+    SCOPED_TRACE(position);
+    Supla::Control::RollerShutter rs(gpioUp, gpioDown, true, true);
+    rs.setDefaultFunction(SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND);
+    rs.setOpenCloseTime(5000, 5000);
+    rs.setTiltingTime(1000, false);
+    rs.setTiltControlType(
+        SUPLA_TILT_CONTROL_TYPE_CHANGES_POSITION_WHILE_TILTING, false);
+    rs.setNotCalibrated();
+    rs.onInit();
+
+    rs.setTargetPosition(position, 50);
+    rs.onTimer();
+    ASSERT_TRUE(rs.isCalibrationInProgress());
+    time.advance(5501);
+    rs.onTimer();
+    ASSERT_TRUE(rs.isCalibrated());
+    EXPECT_EQ(rs.getCurrentPosition(), position < 50 ? 0 : 100);
+
+    // Include both direction changes and the final tilt adjustment.
+    for (int elapsed = 0; elapsed < 5000; elapsed += 10) {
+      time.advance(10);
+      rs.onTimer();
+    }
+    EXPECT_EQ(rs.getCurrentPosition(), position);
+    EXPECT_EQ(rs.getCurrentTilt(), 50);
+    EXPECT_FALSE(rs.inMove());
+    EXPECT_EQ(gpio.level(gpioUp), LOW);
+    EXPECT_EQ(gpio.level(gpioDown), LOW);
+  }
 }
 
 TEST_F(RollerShutterFixture, notCalibratedStartup) {
@@ -850,15 +991,19 @@ TEST_F(RollerShutterFixture,
             static_cast<int>(Supla::Control::Directions::UP_DIR));
   EXPECT_EQ(rs.getTargetPosition(), 0);
 
+  EXPECT_FALSE(rs.isCalibrationInProgress());
+  time.advance(59999);
+  rs.onTimer();
+  EXPECT_TRUE(rs.inMove());
+
   EXPECT_CALL(ioMock, digitalWrite(gpioUp, 0));
   EXPECT_CALL(ioMock, digitalWrite(gpioDown, 0));
 
-  for (int i = 0; i < 700; i++) {
-    rs.onTimer();
-    rs.iterateAlways();
-    time.advance(100);
-  }
+  time.advance(2);
+  rs.onTimer();
+  rs.onTimer();  // Process the stop requested by the timeout.
 
+  EXPECT_EQ(rs.getCurrentPosition(), UNKNOWN_POSITION);
   EXPECT_EQ(rs.getCurrentDirection(),
             static_cast<int>(Supla::Control::Directions::STOP_DIR));
 }

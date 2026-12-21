@@ -15,6 +15,10 @@
 #include <supla/storage/storage.h>
 #include <supla/time.h>
 
+#ifdef ESP_PLATFORM
+#include <sdkconfig.h>
+#endif
+
 #ifdef ESP8266
 #define FLASH_STRLEN(p) strlen_P(p)
 #else
@@ -63,6 +67,13 @@ void FactoryTest::onInit() {
   }
 
   testStage = Supla::TestStage_Init;
+
+#if defined(CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG) && \
+    CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG && !defined(SUPLA_DISABLE_LOGS)
+  SUPLA_LOG_ERROR(
+      "INSECURE: raw SRPC logging enabled. Dumps may expose passwords and "
+      "keys.");
+#endif
 
   if (!selfTestMode) {
     if (Supla::RegisterDevice::getManufacturerId() != getManufacturerId()) {
@@ -301,11 +312,13 @@ void FactoryTest::iterateAlways() {
       testingMachineEnabled = false;
     }
   } else if (!testFailed) {
-    // test finished successfully
-    SUPLA_LOG_INFO(
-        "TEST[%d,%d] testing done - SUCCESS!!!", testStage, testStep);
-    sdc->handleAction(0, Supla::RESET_TO_FACTORY_SETTINGS);
-    sdc->resetToFactorySettings();
+    if (sdc->resetToFactorySettingsChecked()) {
+      SUPLA_LOG_INFO(
+          "TEST[%d,%d]: testing done - SUCCESS!!!", testStage, testStep);
+    } else {
+      setTestFailed(22);
+      SUPLA_LOG_ERROR("TEST[%d,%d]: factory reset failed", testStage, testStep);
+    }
     sdc->scheduleSoftRestart(1000);
     testingMachineEnabled = false;
   }

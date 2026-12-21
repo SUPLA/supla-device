@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: AC SOFTWARE SP. Z O.O.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#ifndef ARDUINO_ARCH_AVR
+
 #include <supla/protocol/mqtt_handler_registry.h>
 
 namespace Supla {
@@ -16,9 +18,12 @@ bool MqttHandlerRegistry::registerHandler(MqttChannelHandler *handler) {
     return false;
   }
 
+  const int channelType = handler->mqttHandledChannelType();
   for (size_t i = 0; i < handlerCount; i++) {
-    if (handlers[i] == handler || handlers[i]->mqttHandledChannelType() ==
-                                      handler->mqttHandledChannelType()) {
+    const auto registered = handlers[i];
+    if (registered == handler ||
+        registered->mqttHandlesChannelType(channelType) ||
+        handler->mqttHandlesChannelType(registered->mqttHandledChannelType())) {
       return true;
     }
   }
@@ -33,7 +38,7 @@ bool MqttHandlerRegistry::registerHandler(MqttChannelHandler *handler) {
 
 MqttChannelHandler *MqttHandlerRegistry::findHandler(int channelType) const {
   for (size_t i = 0; i < handlerCount; i++) {
-    if (handlers[i]->mqttHandledChannelType() == channelType) {
+    if (handlers[i]->mqttHandlesChannelType(channelType)) {
       return handlers[i];
     }
   }
@@ -52,3 +57,5 @@ size_t MqttHandlerRegistry::sizeForTests() const {
 
 }  // namespace Protocol
 }  // namespace Supla
+
+#endif  // ARDUINO_ARCH_AVR

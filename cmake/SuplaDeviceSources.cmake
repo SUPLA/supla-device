@@ -3,13 +3,21 @@ include_guard()
 get_filename_component(SUPLA_DEVICE_ROOT_DIR "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(SUPLA_DEVICE_SRC_DIR "${SUPLA_DEVICE_ROOT_DIR}/src")
 
+include(${CMAKE_CURRENT_LIST_DIR}/SupLanSources.cmake)
+
 set(SUPLA_DEVICE_SRCS
+  ${SUPLA_DEVICE_SRC_DIR}/supla/suplan/bootstrap.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/suplan/platform_bootstrap.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/suplan/network_transport.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/suplan/arduino_udp.cpp
   ${SUPLA_DEVICE_SRC_DIR}/SuplaDevice.cpp
+  ${SUPLAN_CORE_SRCS}
 
   ${SUPLA_DEVICE_SRC_DIR}/supla/uptime.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/channels/channel.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/channels/channel_types.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/channels/binary_sensor_channel.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/channels/impulse_counter_channel.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/channels/channel_extended.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/io.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/io/io_pin.cpp
@@ -23,6 +31,7 @@ set(SUPLA_DEVICE_SRCS
   ${SUPLA_DEVICE_SRC_DIR}/supla/at_channel.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/action_handler.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/time.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/loop_profiler.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/timer.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/input_noise_guard.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/mutex.cpp
@@ -56,6 +65,10 @@ set(SUPLA_DEVICE_SRCS
   ${SUPLA_DEVICE_SRC_DIR}/supla/device/notifications.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/device/enter_cfg_mode_after_power_cycle.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/device/register_device.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/suplan/suplan_server_identity.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/suplan/suplan_server_migration.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/suplan/suplan_peer_store.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/suplan/suplan_server_associations.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/device/factory_test.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/device/security_logger.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/device/supla_ca_cert.cpp
@@ -122,6 +135,7 @@ set(SUPLA_DEVICE_SRCS
   ${SUPLA_DEVICE_SRC_DIR}/supla/network/html/button_action_trigger_config.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/network/html/channel_function_parameters.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/network/html/rgbw_button_parameters.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/network/html/impulse_counter_parameters.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/network/html/relay_parameters.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/network/html/time_parameters.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/network/html/volume_parameters.cpp
@@ -153,16 +167,30 @@ set(SUPLA_DEVICE_SRCS
 
   ${SUPLA_DEVICE_SRC_DIR}/supla/network/client.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/network/esp32_tcp_abort.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/network/async_client.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/network/async_dns.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/network/esp_async_client.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/network/esp8266_async_client.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/network/ip_address.cpp
 
   ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/protocol_layer.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/suplan_protocol.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/supla_srpc.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt_handler_registry.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/action_trigger_mqtt.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/binary_sensor_mqtt.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/discovery_json.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/electricity_meter_mqtt.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/hvac_mqtt.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/impulse_counter_mqtt.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/lighting_mqtt.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/relay_mqtt.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt/thermo_hygro_mqtt.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/protocol/mqtt_topic.cpp
 
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/action_trigger.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/control/action_trigger_constructor.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/bistable_relay.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/bistable_roller_shutter.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/button.cpp
@@ -196,6 +224,15 @@ set(SUPLA_DEVICE_SRCS
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/simple_button.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/virtual_relay.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/hvac_base.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/control/hvac_base_constructor.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/control/hvac_config.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/suplan/remote_resource_manager.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/suplan/resource_binding_manager.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/channels/channel_reference.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/channels/channel_state.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/channels/server_stream_backend.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/channels/remote_channel_manager.cpp
+  ${SUPLA_DEVICE_SRC_DIR}/supla/channels/channel_handle.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/group_button_control_rgbw.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/blinking_led.cpp
   ${SUPLA_DEVICE_SRC_DIR}/supla/control/valve_base.cpp

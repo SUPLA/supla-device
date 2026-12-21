@@ -104,6 +104,8 @@ Element *Element::next() {
 
 void Element::onInit() {}
 
+void Element::onLoadTopology(SuplaDeviceClass *) {}
+
 void Element::onLoadConfig(SuplaDeviceClass *) {}
 
 void Element::purgeConfig() {}
@@ -159,6 +161,13 @@ bool Element::iterateConnected() {
 void Element::onTimer() {}
 
 void Element::onFastTimer() {}
+
+int32_t Element::handleRemoteNewValue(TSD_SuplaChannelNewValue *newValue) {
+  return handleNewValueFromServer(newValue);
+}
+uint8_t Element::handleRemoteAction(uint32_t, const uint8_t *, size_t) {
+  return SUPLA_RESULTCODE_ACTION_UNSUPPORTED;
+}
 
 int32_t Element::handleNewValueFromServer(TSD_SuplaChannelNewValue *newValue) {
   (void)(newValue);

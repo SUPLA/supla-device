@@ -7,6 +7,7 @@
 #include <protocol_layer_mock.h>
 #include <simple_time.h>
 #include <clock_stub.h>
+#include <math.h>
 #include <string.h>
 #include <supla/actions.h>
 #include <supla/condition.h>
@@ -17,6 +18,7 @@
 #include <supla/sensor/therm_hygro_meter.h>
 #include <supla/sensor/thermometer.h>
 #include <supla/sensor/virtual_binary.h>
+#include <supla/sensor/virtual_thermometer.h>
 #include <output_mock.h>
 
 using ::testing::_;
@@ -64,6 +66,7 @@ class HvacTestWithChannelSetupF : public HvacTestsF {
   Supla::Sensor::ThermHygroMeter *t2 = {};
 
   void SetUp() override {
+    cfg.expectLegacyHvacBlobSizes(0);
     HvacTestsF::SetUp();
 
     hvac = new Supla::Control::HvacBase(&output);
@@ -94,6 +97,96 @@ class HvacTestWithChannelSetupF : public HvacTestsF {
     delete t2;
   }
 };
+
+TEST_F(HvacTestsF, RoundSensorReadingsToHundredths) {
+  class Driver : public Supla::Sensor::ThermometerDriver {
+   public:
+    void initialize() override {}
+    double getValue() override { return reading; }
+    double reading = TEMPERATURE_NOT_AVAILABLE;
+  } driver;
+  EXPECT_EQ(driver.getTempInt16(), INT16_MIN);
+  Supla::Sensor::VirtualThermometer main;
+  Supla::Sensor::ThermHygroMeter aux;
+  OutputSimulator output;
+  Supla::Control::HvacBase hvac(&output);
+  ASSERT_TRUE(hvac.setMainThermometerChannelNo(main.getChannelNumber()));
+  ASSERT_TRUE(hvac.setAuxThermometerChannelNo(aux.getChannelNumber()));
+  hvac.setAuxThermometerType(SUPLA_HVAC_AUX_THERMOMETER_TYPE_WATER);
+  for (int tenths = -400; tenths <= 700; ++tenths) {
+    const double value = tenths / 10.0;
+    driver.reading = value;
+    EXPECT_EQ(driver.getTempInt16(), tenths * 10);
+    main.getChannel()->setNewValue(value);
+    aux.getChannel()->setNewValue(value, 18.9);
+    EXPECT_EQ(main.getTempInt16(), tenths * 10);
+    EXPECT_EQ(aux.getTempInt16(), tenths * 10);
+    EXPECT_EQ(hvac.getPrimaryTemp(), tenths * 10);
+    EXPECT_EQ(hvac.getSecondaryTemp(), tenths * 10);
+  }
+  EXPECT_EQ(aux.getHumiInt16(), 1890);
+  aux.getChannel()->setNewValue(16.002, 16.002);
+  EXPECT_DOUBLE_EQ(aux.getChannel()->getLastTemperature(), 16.002);
+  EXPECT_DOUBLE_EQ(aux.getChannel()->getValueDoubleSecond(), 16.002);
+  aux.getChannel()->setNewValue(NAN, NAN);
+  EXPECT_EQ(aux.getHumiInt16(), INT16_MIN);
+  EXPECT_EQ(hvac.getSecondaryTemp(), INT16_MIN);
+  main.getChannel()->setNewValue(-23.125);
+  EXPECT_EQ(main.getTempInt16(), -2313);
+  main.getChannel()->setNewValue(400.0);
+  EXPECT_EQ(main.getTempInt16(), INT16_MAX);
+}
+
+// Run these lifecycle cases under Memcheck as well: a leaked initial template
+// can leave all functional assertions passing while consuming heap on unlink.
+TEST_F(HvacTestsF, InitialConfigDeleteBeforeInit) {
+  OutputSimulator output;
+  for (int i = 0; i < 3; ++i) {
+    auto hvac = new Supla::Control::HvacBase(&output);
+    const int number = hvac->getChannelNumber();
+    hvac->enableInitialConfig();
+    Supla::Element *element = hvac;
+    delete element;
+    EXPECT_EQ(Supla::Channel::GetByChannelNumber(number), nullptr);
+    EXPECT_EQ(Supla::Element::getElementByChannelNumber(number), nullptr);
+  }
+}
+
+TEST_F(HvacTestsF, InitialConfigDeleteAfterInitAndFunctionChange) {
+  OutputSimulator output;
+  for (int i = 0; i < 3; ++i) {
+    auto hvac = new Supla::Control::HvacBase(&output);
+    hvac->enableInitialConfig();
+    hvac->addAvailableAlgorithm(SUPLA_HVAC_ALGORITHM_ON_OFF_SETPOINT_MIDDLE);
+    hvac->enableDomesticHotWaterFunctionSupport();
+    hvac->setTemperatureHisteresis(70);
+    hvac->onInit();
+    EXPECT_EQ(hvac->getTemperatureHisteresis(), 70);
+    hvac->setTemperatureHisteresis(90);
+    // The template must stay alive after onInit for subsequent defaults resets.
+    hvac->changeFunction(SUPLA_CHANNELFNC_HVAC_DOMESTIC_HOT_WATER, false);
+    EXPECT_EQ(hvac->getTemperatureHisteresis(), 70);
+    const int number = hvac->getChannelNumber();
+    Supla::Element *element = hvac;
+    delete element;
+    EXPECT_EQ(Supla::Channel::GetByChannelNumber(number), nullptr);
+    EXPECT_EQ(Supla::Element::getElementByChannelNumber(number), nullptr);
+  }
+}
+
+TEST_F(HvacTestsF, InitialConfigRepeatedEnableAndDelete) {
+  OutputSimulator output;
+  for (int i = 0; i < 3; ++i) {
+    auto hvac = new Supla::Control::HvacBase(&output);
+    hvac->enableInitialConfig();
+    hvac->enableInitialConfig();
+    const int number = hvac->getChannelNumber();
+    Supla::Element *element = hvac;
+    delete element;
+    EXPECT_EQ(Supla::Channel::GetByChannelNumber(number), nullptr);
+    EXPECT_EQ(Supla::Element::getElementByChannelNumber(number), nullptr);
+  }
+}
 
 TEST_F(HvacTestsF, BasicChannelSetup) {
   OutputSimulatorWithCheck output;
@@ -460,9 +553,9 @@ TEST_F(HvacTestsF, handleChannelConfigTestsOnEmptyElement) {
   TSD_ChannelConfig configFromServer = {};
   configFromServer.ConfigType = SUPLA_CONFIG_TYPE_WEEKLY_SCHEDULE;
 
-  // change to function 0 (none/disabled) is allowed
+  // NONE is only a valid DEFAULT configuration.
   EXPECT_EQ(hvac.handleChannelConfig(&configFromServer, false),
-            SUPLA_CONFIG_RESULT_TRUE);
+            SUPLA_CONFIG_RESULT_DATA_ERROR);
 
   configFromServer.ConfigType = SUPLA_CONFIG_TYPE_DEFAULT;
   EXPECT_EQ(hvac.handleChannelConfig(&configFromServer, false),
@@ -1203,6 +1296,10 @@ TEST_F(HvacTestsF, invalidRelayAssignmentsAreClearedOnInit) {
 }
 
 TEST_F(HvacTestWithChannelSetupF, handleChannelConfigWithConfigStorage) {
+  // This legacy validation/serialization fixture has no durable backend.
+  // Ordinary ChannelConfig must neither commit nor roll back.
+  EXPECT_CALL(cfg, commit()).Times(0);
+  EXPECT_CALL(cfg, eraseKey(StrEq("0_hvac_cfg2"))).Times(0);
   EXPECT_CALL(cfg, init());
   TSD_ChannelConfig configFromServer = {};
   configFromServer.ConfigType = SUPLA_CONFIG_TYPE_DEFAULT;
@@ -1265,15 +1362,16 @@ TEST_F(HvacTestWithChannelSetupF, handleChannelConfigWithConfigStorage) {
   EXPECT_CALL(cfg, saveWithDelay(_)).Times(AtLeast(1));
   EXPECT_CALL(cfg,
               setInt32(StrEq("0_fnc"), SUPLA_CHANNELFNC_HVAC_THERMOSTAT))
-      .Times(1).WillOnce(Return(true));
+      .Times(testing::AtLeast(1)).WillRepeatedly(Return(true));
 
   EXPECT_CALL(cfg,
               setUInt32(StrEq("0_cfg_chng_t"), 0))
       .Times(1).WillOnce(Return(true));
 
-  EXPECT_CALL(cfg, setBlob(StrEq("0_hvac_cfg"), _, sizeof(TChannelConfig_HVAC)))
+  EXPECT_CALL(cfg, setBlob(StrEq("0_hvac_cfg2"), _,
+                      sizeof(Supla::Control::HvacStoredConfigV2)))
       .WillOnce(
-          [](const char *, const char *buf, int size) {
+          [this](const char *, const char *buf, int size) {
             TChannelConfig_HVAC expectedData = {};
             expectedData.MainThermometerChannelNo = 1;
             expectedData.AuxThermometerChannelNo = 2;
@@ -1341,7 +1439,12 @@ TEST_F(HvacTestWithChannelSetupF, handleChannelConfigWithConfigStorage) {
                 TEMPERATURE_AUX_MAX,
                 7500);
 
-            EXPECT_EQ(0, memcmp(buf, &expectedData, size));
+            const auto expectedRecord = Supla::Control::storeHvacConfig(
+                Supla::Control::HvacConfiguration::fromLegacy(
+                    expectedData, hvac->getChannelNumber()),
+                hvac->getChannel()->getDefaultFunction());
+            EXPECT_EQ(size, sizeof(expectedRecord));
+            EXPECT_EQ(0, memcmp(buf, &expectedRecord, size));
             return 1;
           });
   EXPECT_CALL(cfg,
@@ -1368,6 +1471,10 @@ TEST_F(HvacTestWithChannelSetupF, handleChannelConfigWithConfigStorage) {
 }
 
 TEST_F(HvacTestWithChannelSetupF, startupProcedureWithEmptyConfig) {
+  // This legacy validation/serialization fixture has no durable backend.
+  // Ordinary ChannelConfig must neither commit nor roll back.
+  EXPECT_CALL(cfg, commit()).Times(0);
+  EXPECT_CALL(cfg, eraseKey(StrEq("0_hvac_cfg2"))).Times(0);
   EXPECT_CALL(cfg, init());
   // Config storage doesn't contain any data about HVAC channel, so it returns
   // false on each getxxx call. Then function is initialized and saved to
@@ -1396,8 +1503,8 @@ TEST_F(HvacTestWithChannelSetupF, startupProcedureWithEmptyConfig) {
       .Times(0);
   EXPECT_CALL(cfg,
               setInt32(StrEq("0_fnc"), SUPLA_CHANNELFNC_HVAC_THERMOSTAT))
-      .Times(1)
-      .WillOnce(Return(true));
+      .Times(testing::AtLeast(1))
+      .WillRepeatedly(Return(true));
   EXPECT_CALL(cfg, setUInt32(StrEq("0_cfg_chng_t"), 0))
       .Times(1)
       .WillOnce(Return(true));
@@ -1412,9 +1519,10 @@ TEST_F(HvacTestWithChannelSetupF, startupProcedureWithEmptyConfig) {
               setUInt8(StrEq("0_weekly_chng"), _))
       .WillRepeatedly(Return(true));
 
-  EXPECT_CALL(cfg, setBlob(StrEq("0_hvac_cfg"), _, sizeof(TChannelConfig_HVAC)))
+  EXPECT_CALL(cfg, setBlob(StrEq("0_hvac_cfg2"), _,
+                      sizeof(Supla::Control::HvacStoredConfigV2)))
       .WillOnce(
-          [](const char *, const char *buf, int size) {
+          [this](const char *, const char *buf, int size) {
             TChannelConfig_HVAC expectedData = {};
             expectedData.MainThermometerChannelNo = 1;
             expectedData.AuxThermometerChannelNo = 2;
@@ -1481,7 +1589,12 @@ TEST_F(HvacTestWithChannelSetupF, startupProcedureWithEmptyConfig) {
                 TEMPERATURE_AUX_MAX,
                 7500);
 
-            EXPECT_EQ(0, memcmp(buf, &expectedData, size));
+            const auto expectedRecord = Supla::Control::storeHvacConfig(
+                Supla::Control::HvacConfiguration::fromLegacy(
+                    expectedData, hvac->getChannelNumber()),
+                hvac->getChannel()->getDefaultFunction());
+            EXPECT_EQ(size, sizeof(expectedRecord));
+            EXPECT_EQ(0, memcmp(buf, &expectedRecord, size));
             return 1;
           });
 
@@ -1540,6 +1653,10 @@ TEST_F(HvacTestWithChannelSetupF, startupProcedureWithEmptyConfig) {
 
 TEST_F(HvacTestWithChannelSetupF,
        startupProcedureWithConfigChangedBeforeConnection) {
+  // This legacy validation/serialization fixture has no durable backend.
+  // Ordinary ChannelConfig must neither commit nor roll back.
+  EXPECT_CALL(cfg, commit()).Times(0);
+  EXPECT_CALL(cfg, eraseKey(StrEq("0_hvac_cfg2"))).Times(0);
   EXPECT_CALL(cfg, init());
   ProtocolLayerMock proto;
   ::testing::Sequence s1, s2;
@@ -1571,11 +1688,12 @@ TEST_F(HvacTestWithChannelSetupF,
       .Times(0);
   EXPECT_CALL(cfg,
               setInt32(StrEq("0_fnc"), SUPLA_CHANNELFNC_HVAC_THERMOSTAT))
-      .Times(1)
-      .WillOnce(Return(true));
+      .Times(testing::AtLeast(1))
+      .WillRepeatedly(Return(true));
 
   EXPECT_CALL(cfg,
-              setBlob(StrEq("0_hvac_cfg"), _, sizeof(TChannelConfig_HVAC)))
+              setBlob(StrEq("0_hvac_cfg2"), _,
+                      sizeof(Supla::Control::HvacStoredConfigV2)))
       .Times(1)
       .InSequence(s1)
       .WillOnce(Return(true));
@@ -1600,10 +1718,11 @@ TEST_F(HvacTestWithChannelSetupF,
               setUInt8(StrEq("0_weekly_chng"), _))
       .WillRepeatedly(Return(true));
 
-  EXPECT_CALL(cfg, setBlob(StrEq("0_hvac_cfg"), _, sizeof(TChannelConfig_HVAC)))
+  EXPECT_CALL(cfg, setBlob(StrEq("0_hvac_cfg2"), _,
+                      sizeof(Supla::Control::HvacStoredConfigV2)))
       .InSequence(s1)
       .WillOnce(
-          [](const char *, const char *buf, int size) {
+          [this](const char *, const char *buf, int size) {
             TChannelConfig_HVAC expectedData = {};
             expectedData.MainThermometerChannelNo = 1;
             expectedData.AuxThermometerChannelNo = 2;
@@ -1670,7 +1789,12 @@ TEST_F(HvacTestWithChannelSetupF,
                 TEMPERATURE_AUX_MAX,
                 7500);
 
-            EXPECT_EQ(0, memcmp(buf, &expectedData, size));
+            const auto expectedRecord = Supla::Control::storeHvacConfig(
+                Supla::Control::HvacConfiguration::fromLegacy(
+                    expectedData, hvac->getChannelNumber()),
+                hvac->getChannel()->getDefaultFunction());
+            EXPECT_EQ(size, sizeof(expectedRecord));
+            EXPECT_EQ(0, memcmp(buf, &expectedRecord, size));
             return 1;
           });
 
@@ -1858,6 +1982,10 @@ TEST_F(HvacTestsF, checkTemperatureConfigCopy) {
 
 TEST_F(HvacTestWithChannelSetupF,
        startupProcedureWithInvalidConfigFromServerAfterRegister) {
+  // This legacy validation/serialization fixture has no durable backend.
+  // Ordinary ChannelConfig must neither commit nor roll back.
+  EXPECT_CALL(cfg, commit()).Times(0);
+  EXPECT_CALL(cfg, eraseKey(StrEq("0_hvac_cfg2"))).Times(0);
   EXPECT_CALL(cfg, init());
   ProtocolLayerMock proto;
   // Config storage doesn't contain any data about HVAC channel, so it returns
@@ -1888,11 +2016,12 @@ TEST_F(HvacTestWithChannelSetupF,
       .Times(0);
   EXPECT_CALL(cfg,
               setInt32(StrEq("0_fnc"), SUPLA_CHANNELFNC_HVAC_THERMOSTAT))
-      .Times(1)
-      .WillOnce(Return(true));
+      .Times(testing::AtLeast(1))
+      .WillRepeatedly(Return(true));
 
   EXPECT_CALL(cfg,
-              setBlob(StrEq("0_hvac_cfg"), _, sizeof(TChannelConfig_HVAC)))
+              setBlob(StrEq("0_hvac_cfg2"), _,
+                      sizeof(Supla::Control::HvacStoredConfigV2)))
       .Times(1)
       .WillOnce(Return(true));
 

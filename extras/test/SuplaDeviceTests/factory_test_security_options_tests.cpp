@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <SuplaDevice.h>
+#include <supla-common/log.h>
 #include <supla/clock/clock.h>
 #include <supla/device/factory_test.h>
 #include <supla/device/register_device.h>
@@ -16,6 +17,9 @@
 #include <simple_time.h>
 
 #include <array>
+
+extern "C" const char *supla_test_get_last_log();
+extern "C" void supla_test_clear_last_log();
 
 class SecureConfigMock : public ConfigMock {
  public:
@@ -117,6 +121,26 @@ TEST_F(FactoryTestSecurityOptionsTests, DefaultProfileRejectsStartInCfgMode) {
   EXPECT_TRUE(tester.failed());
   EXPECT_EQ(tester.reason(), 21);
   EXPECT_EQ(Supla::Device::FactoryTest::getInsecureOptions(), 0u);
+}
+
+TEST_F(FactoryTestSecurityOptionsTests, RawSrpcDumpDiagnosticDoesNotFailTest) {
+  TestingFactoryTest tester(&sd, 0);
+  const int oldLogLevel = supla_log_get_level();
+  supla_log_set_level(LOG_ERR);
+  supla_test_clear_last_log();
+  tester.onInit();
+  supla_log_set_level(oldLogLevel);
+
+  EXPECT_FALSE(tester.failed());
+  EXPECT_EQ(tester.reason(), 0);
+#if defined(CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG) && \
+    CONFIG_SUPLA_INSECURE_SRPC_RAW_LOG && !defined(SUPLA_DISABLE_LOGS)
+  EXPECT_STREQ(supla_test_get_last_log(),
+               "INSECURE: raw SRPC logging enabled. Dumps may expose passwords "
+               "and keys.");
+#else
+  EXPECT_STREQ(supla_test_get_last_log(), "");
+#endif
 }
 
 TEST_F(FactoryTestSecurityOptionsTests, InsecureFlagAllowsStartInCfgMode) {

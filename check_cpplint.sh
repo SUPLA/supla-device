@@ -7,7 +7,6 @@ EXIT_STATUS=0
 echo "🔍 Checking for CRLF line endings..."
 CRLF_FILES=$(git grep -Il $'\r' -- \
   . \
-  ':!extras/esp-idf/esp-modbus/**' \
   ':!extras/examples/freertos_linux/FreeRTOSConfig.h' || true)
 
 if [ -n "$CRLF_FILES" ]; then
@@ -20,7 +19,7 @@ echo "✅ No CRLF line endings found."
 
 mapfile -d '' -t CPP_FILES < <(
   find ./src -maxdepth 1 -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) -print0
-  find ./src/supla ./extras/porting -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) -print0
+  find ./src/supla ./src/suplan ./extras/porting -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) -print0
   find ./extras/examples/esp_idf/main \
     -maxdepth 1 -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) -print0
   find ./extras/examples/freertos_linux -maxdepth 1 -type f -name 'main.cpp' -print0

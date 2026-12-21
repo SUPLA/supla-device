@@ -7,6 +7,8 @@
 #include <gmock/gmock.h>
 #include <config_mock.h>
 #include <srpc_mock.h>
+#include <supla/condition.h>
+#include <supla/events.h>
 #include <supla/sensor/electricity_meter.h>
 #include <simple_time.h>
 #include <supla/device/register_device.h>
@@ -649,4 +651,270 @@ TEST(ElectricityMeterTests, ParametersOverBasicRange) {
   EXPECT_EQ(em.getEmValue()->m[0].power_apparent[0], 4000000);
   EXPECT_EQ(em.getEmValue()->m[0].power_apparent[1], 5000000);
   EXPECT_EQ(em.getEmValue()->m[0].power_apparent[2], 6000000);
+}
+
+TEST(ElectricityMeterTests, PowerThresholdUsesLastQueuedMeasurement) {
+  Supla::Channel::resetToDefaults();
+  SimpleTime time;
+  Supla::Sensor::ElectricityMeter meter;
+  ASSERT_TRUE(meter.setPowerUpdateThreshold(100, 1));
+
+  auto publishedPower = [&](int phase) {
+    TElectricityMeter_ExtendedValue_V3 value = {};
+    EXPECT_TRUE(meter.getChannel()->getExtValueAsElectricityMeter(&value));
+    return Supla::Sensor::ElectricityMeter::getPowerActive(value, phase);
+  };
+
+  time.advance(1);
+  meter.setPowerActive(0, 10000000);
+  meter.updateChannelValues();
+  EXPECT_EQ(publishedPower(0), 10000000);
+
+  time.advance(500);
+  meter.setPowerActive(0, 16000000);
+  meter.updateChannelValues();
+  EXPECT_EQ(publishedPower(0), 10000000);
+  meter.setPowerActive(0, 20000000);
+  time.advance(499);
+  meter.updateChannelValues();
+  EXPECT_EQ(publishedPower(0), 10000000);
+
+  time.advance(1);
+  meter.updateChannelValues();
+  EXPECT_EQ(publishedPower(0), 20000000);
+
+  meter.setPowerActive(0, 20100000);
+  time.advance(4999);
+  meter.updateChannelValues();
+  EXPECT_EQ(publishedPower(0), 20000000);
+
+  time.advance(1);
+  meter.updateChannelValues();
+  EXPECT_EQ(publishedPower(0), 20100000);
+
+  meter.getChannel()->clearSendValue();
+  meter.setPowerActive(0, 20200000);
+  meter.updateChannelValues();
+  meter.setPowerActive(0, 20100000);
+  time.advance(5000);
+  meter.updateChannelValues();
+  EXPECT_FALSE(meter.getChannel()->isUpdateReady());
+}
+
+TEST(ElectricityMeterTests, PowerThresholdHandlesPhasesAndSignedKilowatts) {
+  Supla::Channel::resetToDefaults();
+  SimpleTime time;
+  Supla::Sensor::ElectricityMeter meter;
+  ASSERT_TRUE(meter.setPowerUpdateThreshold(100, 1));
+
+  auto published = [&] {
+    TElectricityMeter_ExtendedValue_V3 value = {};
+    EXPECT_TRUE(meter.getChannel()->getExtValueAsElectricityMeter(&value));
+    return value;
+  };
+
+  time.advance(1);
+  meter.setPowerActive(0, -2500000000LL);
+  meter.setPowerActive(1, 10000000);
+  meter.updateChannelValues();
+  EXPECT_NE(published().measured_values & EM_VAR_POWER_ACTIVE_KW, 0);
+
+  time.advance(500);
+  meter.setPowerActive(0, -2480000000LL);
+  meter.setPowerActive(1, 19000000);
+  meter.setPowerActive(0, -2500000000LL);
+  time.advance(500);
+  meter.updateChannelValues();
+  EXPECT_EQ(published().m[0].power_active[1], 10000);
+
+  meter.setPowerActive(1, 20000000);
+  meter.updateChannelValues();
+  EXPECT_EQ(published().m[0].power_active[1], 20000);
+
+  time.advance(1000);
+  meter.setPowerActive(0, -2510000000LL);
+  meter.updateChannelValues();
+  EXPECT_EQ(published().m[0].power_active[0], -2510000);
+}
+
+TEST(ElectricityMeterTests, PowerThresholdKeepsLocalConditionsCurrent) {
+  class Client : public Supla::ActionHandler {
+   public:
+    MOCK_METHOD(void, handleAction, (int, int), (override));
+  };
+
+  Supla::Channel::resetToDefaults();
+  SimpleTime time;
+  Client client;
+  Supla::Sensor::ElectricityMeter meter;
+  ASSERT_TRUE(meter.setPowerUpdateThreshold(100, 1));
+  constexpr int action = 15;
+  meter.addAction(action, client, OnGreater(2.0, EmCurrent(0)));
+
+  time.advance(1);
+  meter.setCurrent(0, 1000);
+  meter.updateChannelValues();
+  meter.getChannel()->clearSendValue();
+
+  EXPECT_CALL(client, handleAction(Supla::ON_CHANGE, action)).Times(1);
+  time.advance(500);
+  meter.setCurrent(0, 3000);
+  meter.updateChannelValues();
+
+  TElectricityMeter_ExtendedValue_V3 published = {};
+  ASSERT_TRUE(meter.getChannel()->getExtValueAsElectricityMeter(&published));
+  EXPECT_EQ(published.m[0].current[0], 1000);
+  EXPECT_FALSE(meter.getChannel()->isUpdateReady());
+
+  time.advance(4500);
+  meter.updateChannelValues();
+  ASSERT_TRUE(meter.getChannel()->getExtValueAsElectricityMeter(&published));
+  EXPECT_EQ(published.m[0].current[0], 3000);
+  EXPECT_TRUE(meter.getChannel()->isUpdateReady());
+}
+
+TEST(ElectricityMeterTests, DelayedPublicationUsesDriversCompletedUpdate) {
+  class Meter : public Supla::Sensor::ElectricityMeter {
+   public:
+    void iterateAlways() override {}
+    void readValuesFromDevice() override {
+      setPowerActive(0, 10000000);
+    }
+  };
+
+  Supla::Channel::resetToDefaults();
+  SimpleTime time;
+  Meter meter;
+  meter.setRefreshRate(20);
+  ASSERT_TRUE(meter.setPowerUpdateThreshold(100, 10));
+
+  time.advance(1);
+  meter.readValuesFromDevice();
+  meter.updateChannelValues();
+  meter.getChannel()->clearSendValue();
+  meter.sendDataWithDelay(6500);
+
+  time.advance(6499);
+  meter.readValuesFromDevice();
+  meter.updateChannelValues();
+  EXPECT_FALSE(meter.getChannel()->isUpdateReady());
+
+  time.advance(1);
+  meter.iterateAlways();
+  EXPECT_FALSE(meter.getChannel()->isUpdateReady());
+  meter.readValuesFromDevice();
+  meter.updateChannelValues();
+  EXPECT_TRUE(meter.getChannel()->isUpdateReady());
+
+  meter.getChannel()->clearSendValue();
+  meter.updateChannelValues();
+  EXPECT_FALSE(meter.getChannel()->isUpdateReady());
+}
+
+TEST(ElectricityMeterTests, PowerThresholdUsesValidZeroAfterPhaseReset) {
+  Supla::Channel::resetToDefaults();
+  SimpleTime time;
+  Supla::Sensor::ElectricityMeter meter;
+  ASSERT_TRUE(meter.setPowerUpdateThreshold(100, 1));
+  auto publishedPower = [&] {
+    TElectricityMeter_ExtendedValue_V3 published = {};
+    EXPECT_TRUE(meter.getChannel()->getExtValueAsElectricityMeter(&published));
+    return Supla::Sensor::ElectricityMeter::getPowerActive(published, 0);
+  };
+
+  time.advance(1);
+  meter.setPowerActive(0, 50000000);
+  meter.updateChannelValues();
+
+  meter.resetReadParametersForPhase(0);
+  time.advance(1000);
+  meter.updateChannelValues();
+  EXPECT_EQ(publishedPower(), 50000000);
+
+  meter.setPowerActive(0, 0);
+  meter.updateChannelValues();
+  EXPECT_EQ(publishedPower(), 0);
+}
+
+TEST(ElectricityMeterTests, FirstForcedReadPublishesZeroCurrent) {
+  class Meter : public Supla::Sensor::ElectricityMeter {
+   public:
+    void readValuesFromDevice() override {
+      setCurrent(0, 0);
+    }
+  };
+
+  Supla::Channel::resetToDefaults();
+  SimpleTime time;
+  Meter meter;
+  ASSERT_TRUE(meter.setPowerUpdateThreshold(100, 1));
+  meter.sendDataWithDelay();
+  meter.iterateAlways();
+
+  TElectricityMeter_ExtendedValue_V3 published = {};
+  ASSERT_TRUE(meter.getChannel()->getExtValueAsElectricityMeter(&published));
+  ASSERT_EQ(published.m_count, 1);
+  EXPECT_NE(published.measured_values & EM_VAR_CURRENT, 0);
+  EXPECT_EQ(published.m[0].current[0], 0);
+}
+
+TEST(ElectricityMeterTests, ForcedPublicationSurvivesFailedRead) {
+  class Meter : public Supla::Sensor::ElectricityMeter {
+   public:
+    void readValuesFromDevice() override {
+      if (readFails) {
+        resetReadParameters();
+        return;
+      }
+      setFwdActEnergy(0, 42);
+      setPowerActive(0, 10000000);
+    }
+
+    bool readFails = false;
+  };
+
+  Supla::Channel::resetToDefaults();
+  SimpleTime time;
+  Meter meter;
+  ASSERT_TRUE(meter.setPowerUpdateThreshold(100, 1));
+
+  time.advance(1);
+  meter.readValuesFromDevice();
+  meter.updateChannelValues();
+  meter.getChannel()->clearSendValue();
+
+  meter.sendDataWithDelay();
+  meter.readFails = true;
+  time.advance(1);
+  meter.iterateAlways();
+  EXPECT_FALSE(meter.getChannel()->isUpdateReady());
+
+  meter.readFails = false;
+  time.advance(5001);
+  meter.iterateAlways();
+  EXPECT_TRUE(meter.getChannel()->isUpdateReady());
+  TElectricityMeter_ExtendedValue_V3 published = {};
+  ASSERT_TRUE(meter.getChannel()->getExtValueAsElectricityMeter(&published));
+  EXPECT_EQ(published.m_count, 1);
+}
+
+TEST(ElectricityMeterTests, EnergyOnlyReadCompletesForcedPublication) {
+  Supla::Channel::resetToDefaults();
+  SimpleTime time;
+  Supla::Sensor::ElectricityMeter meter;
+  ASSERT_TRUE(meter.setPowerUpdateThreshold(100, 1));
+
+  time.advance(1);
+  meter.setFwdActEnergy(0, 42);
+  meter.updateChannelValues();
+  meter.getChannel()->clearSendValue();
+
+  meter.sendDataWithDelay();
+  meter.resetReadParameters();
+  meter.updateChannelValues();
+  EXPECT_FALSE(meter.getChannel()->isUpdateReady());
+
+  meter.setFwdActEnergy(0, 42);
+  meter.updateChannelValues();
+  EXPECT_TRUE(meter.getChannel()->isUpdateReady());
 }

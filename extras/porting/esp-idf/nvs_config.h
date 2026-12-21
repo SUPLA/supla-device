@@ -12,6 +12,8 @@ namespace Supla {
 
 class NvsConfig : public Config {
  public:
+  ConfigIterationResult forEachKey(const char *filter,
+      ConfigKeyCallback callback, void *context) override;
   typedef char DeviceDataBuf[16 * 8];
 
   NvsConfig();
@@ -23,6 +25,7 @@ class NvsConfig : public Config {
 
   bool init() override;
   void removeAll() override;
+  bool removeAllChecked() override;
 
   bool generateGuidAndAuthkey() override;
   bool getAESKey(uint8_t* result) override;
@@ -50,7 +53,7 @@ class NvsConfig : public Config {
   bool setUInt32(const char* key, const uint32_t value) override;
   bool eraseKey(const char* key) override;
 
-  void commit() override;
+  bool commit() override;
 
  protected:
   int getBlobSize(const char* key) override;

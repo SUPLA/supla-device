@@ -29,6 +29,23 @@ using ::testing::Return;
 using ::testing::SetArgPointee;
 using ::testing::StrEq;
 
+TEST(WeeklyScheduleInfrastructureTests, RejectsDisallowedIdInEitherQuarter) {
+  TChannelConfig_WeeklySchedule schedule = {};
+  constexpr uint16_t allowedPrograms = (1U << 0) | (1U << 4);
+  const int lastByte = SUPLA_WEEKLY_SCHEDULE_VALUES_SIZE / 2 - 1;
+  schedule.Quarters[lastByte] = 0x44;
+  EXPECT_TRUE(Supla::Control::validateWeeklyScheduleProgramIds(
+      schedule, allowedPrograms, 0));
+
+  schedule.Quarters[lastByte] = 0xF4;  // 4 is allowed, 15 is invalid.
+  EXPECT_FALSE(Supla::Control::validateWeeklyScheduleProgramIds(
+      schedule, allowedPrograms, 0));
+
+  schedule.Quarters[lastByte] = 0x41;  // 1 is also absent from the mask.
+  EXPECT_FALSE(Supla::Control::validateWeeklyScheduleProgramIds(
+      schedule, allowedPrograms, 0));
+}
+
 TEST(WeeklyScheduleInfrastructureTests, CacheCanBecomeInactiveAtMillisZero) {
   Supla::Control::WeeklyScheduleCacheRuntime cache;
 
@@ -349,6 +366,8 @@ TEST(WeeklyScheduleInfrastructureTests,
 
   components.loadConfig();
   EXPECT_FALSE(components.set(controller, nullptr, &source));
+  EXPECT_FALSE(components.set(nullptr));
+  EXPECT_EQ(components.getController(), controller);
   EXPECT_EQ(components.getProgramSource(), &replacementSource);
 }
 
@@ -522,6 +541,7 @@ class HvacWeeklyScheduleTestsF : public ::testing::Test {
   }
 
   void SetUp() override {
+    cfg.expectLegacyHvacBlobSizes(0);
     Supla::Channel::resetToDefaults();
 
     hvac = new HvacBaseForTests(&output);
@@ -732,6 +752,14 @@ TEST_F(HvacWeeklyScheduleTestsF, ZeroProgramIsResolvedAsHvacOff) {
 
   EXPECT_EQ(hvac->getCurrentProgramId(), 0);
   EXPECT_EQ(hvac->getCurrentProgram().Mode, SUPLA_HVAC_MODE_OFF);
+}
+
+TEST_F(HvacWeeklyScheduleTestsF,
+       DefaultWeeklyScheduleCanBeRemovedBeforeConfigLoad) {
+  ASSERT_TRUE(hvac->getChannel()->isWeeklyScheduleAvailable());
+  ASSERT_TRUE(hvac->setWeeklyScheduleController(nullptr));
+  EXPECT_FALSE(hvac->getChannel()->isWeeklyScheduleAvailable());
+  EXPECT_FALSE(hvac->setProgram(1, SUPLA_HVAC_MODE_HEAT, 2100, 0));
 }
 
 TEST_F(HvacWeeklyScheduleTestsF,
@@ -1152,6 +1180,10 @@ TEST_F(HvacWeeklyScheduleTestsF,
 
 TEST_F(HvacWeeklyScheduleTestsF,
        LocalDefaultConfigChangeDoesNotBlockServerWeeklySchedule) {
+  // A failed save does not trigger rollback. Weekly-schedule synchronization
+  // must still work afterwards.
+  EXPECT_CALL(cfg, commit()).Times(0);
+  EXPECT_CALL(cfg, eraseKey(StrEq("0_hvac_cfg2"))).Times(0);
   ProtocolLayerMock proto;
   EXPECT_CALL(cfg, init());
   EXPECT_CALL(cfg, getBlob(StrEq("0_hvac_weekly"), _,
@@ -1178,7 +1210,10 @@ TEST_F(HvacWeeklyScheduleTestsF,
   receiveCurrentConfigsFromDevice();
   hvac->handleChannelConfigFinished();
 
-  EXPECT_CALL(cfg, setBlob(StrEq("0_hvac_cfg"), _, sizeof(TChannelConfig_HVAC)))
+  EXPECT_CALL(cfg, setInt32(StrEq("0_fnc"), SUPLA_CHANNELFNC_HVAC_THERMOSTAT))
+      .WillOnce(Return(false));
+  EXPECT_CALL(cfg, setBlob(StrEq("0_hvac_cfg2"), _,
+                      sizeof(Supla::Control::HvacStoredConfigV2)))
       .Times(1)
       .WillOnce(Return(true));
   EXPECT_CALL(cfg, setUInt32(StrEq("0_cfg_chng_t"), 1))
@@ -1371,8 +1406,8 @@ TEST_F(HvacWeeklyScheduleTestsF, handleWeeklyScehduleFromServer) {
   EXPECT_CALL(output, setOutputValueCheck(0)).Times(1);
   EXPECT_CALL(cfg, saveWithDelay(_)).Times(AtLeast(1));
   EXPECT_CALL(cfg, setInt32(StrEq("0_fnc"), SUPLA_CHANNELFNC_HVAC_THERMOSTAT))
-      .Times(1)
-      .WillOnce(Return(true));
+      .Times(testing::AtLeast(1))
+      .WillRepeatedly(Return(true));
 
   EXPECT_CALL(
       cfg,
@@ -1500,8 +1535,8 @@ TEST_F(HvacWeeklyScheduleTestsF, startupProcedureWithEmptyConfigForWeekly) {
               sizeof(TChannelConfig_WeeklySchedule)))
       .Times(0);
   EXPECT_CALL(cfg, setInt32(StrEq("0_fnc"), SUPLA_CHANNELFNC_HVAC_THERMOSTAT))
-      .Times(1)
-      .WillOnce(Return(true));
+      .Times(testing::AtLeast(1))
+      .WillRepeatedly(Return(true));
   EXPECT_CALL(cfg, setUInt8(StrEq("0_cfg_chng"), 1))
       .Times(0);
   EXPECT_CALL(
@@ -1589,8 +1624,8 @@ TEST_F(HvacWeeklyScheduleTestsF,
       .Times(AnyNumber())
       .WillRepeatedly(Return(true));
   EXPECT_CALL(cfg, setInt32(StrEq("0_fnc"), SUPLA_CHANNELFNC_HVAC_THERMOSTAT))
-      .Times(1)
-      .WillOnce(Return(true));
+      .Times(testing::AtLeast(1))
+      .WillRepeatedly(Return(true));
   EXPECT_CALL(
       cfg,
       setBlob(StrEq("0_hvac_weekly"), _, sizeof(TChannelConfig_WeeklySchedule)))
@@ -1690,8 +1725,8 @@ TEST_F(HvacWeeklyScheduleTestsF,
       .Times(1)
       .WillOnce(Return(false));
   EXPECT_CALL(cfg, setInt32(StrEq("0_fnc"), SUPLA_CHANNELFNC_HVAC_THERMOSTAT))
-      .Times(1)
-      .WillOnce(Return(true));
+      .Times(testing::AtLeast(1))
+      .WillRepeatedly(Return(true));
 
   EXPECT_CALL(
       cfg,

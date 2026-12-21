@@ -60,6 +60,9 @@ get_filename_component(_SUPLA_ROOT_FROM_LINUX "${SUPLA_LINUX_PORT_DIR}/../../.."
 set(SUPLA_DEVICE_LINUX_SRCS
   ${SUPLA_LINUX_PORT_DIR}/linux_network.cpp
   ${SUPLA_LINUX_PORT_DIR}/linux_yaml_config.cpp
+  ${SUPLA_LINUX_PORT_DIR}/linux_remote_channel.cpp
+  ${SUPLA_LINUX_PORT_DIR}/suplan_crypto_openssl.cpp
+  ${SUPLA_LINUX_PORT_DIR}/suplan_udp_linux.cpp
   ${SUPLA_LINUX_PORT_DIR}/linux_secure_file.cpp
   ${SUPLA_LINUX_PORT_DIR}/linux_platform.cpp
   ${SUPLA_LINUX_PORT_DIR}/linux_file_state_logger.cpp
@@ -70,6 +73,7 @@ set(SUPLA_DEVICE_LINUX_SRCS
   ${SUPLA_LINUX_PORT_DIR}/linux_channel_factory.cpp
 
   ${SUPLA_LINUX_PORT_DIR}/linux_timers.cpp
+  ${SUPLA_LINUX_PORT_DIR}/linux_mutex.cpp
   ${SUPLA_LINUX_PORT_DIR}/linux_clock.cpp
 
   ${SUPLA_LINUX_PORT_DIR}/supla/custom_channel.cpp
@@ -111,9 +115,12 @@ set(SUPLA_DEVICE_LINUX_SRCS
   ${SUPLA_LINUX_PORT_DIR}/supla/control/cmd_relay.cpp
   ${SUPLA_LINUX_PORT_DIR}/supla/control/cmd_roller_shutter.cpp
   ${SUPLA_LINUX_PORT_DIR}/supla/control/rgbcct_parsed.cpp
+  ${SUPLA_LINUX_PORT_DIR}/supla/control/rgbcct_remote.cpp
   ${SUPLA_LINUX_PORT_DIR}/supla/control/cmd_valve.cpp
   ${SUPLA_LINUX_PORT_DIR}/supla/control/action_trigger_parsed.cpp
+  ${SUPLA_LINUX_PORT_DIR}/supla/control/button_parsed.cpp
   ${SUPLA_LINUX_PORT_DIR}/supla/control/hvac_parsed.cpp
+  ${SUPLA_LINUX_PORT_DIR}/supla/control/hvac_remote.cpp
   ${SUPLA_LINUX_PORT_DIR}/supla/control/custom_hvac.cpp
   ${SUPLA_LINUX_PORT_DIR}/supla/control/custom_relay.cpp
   ${SUPLA_LINUX_PORT_DIR}/supla/control/control_payload.cpp

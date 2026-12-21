@@ -3,6 +3,9 @@
 
 #include "SuplaDevice.h"
 
+#include <supla/crypto.h>
+#include <supla/channels/channel_handle.h>
+
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -18,6 +21,10 @@
 #include <supla/device/register_device.h>
 #include <supla/device/remote_device_config.h>
 #include <supla/device/security_logger.h>
+#ifndef ARDUINO_ARCH_AVR
+#include <supla/device/server_identity.h>
+#include <supla/suplan/bootstrap.h>
+#endif  // !ARDUINO_ARCH_AVR
 #include <supla/device/status_led.h>
 #include <supla/device/subdevice_pairing_handler.h>
 #include <supla/device/sw_update.h>
@@ -25,6 +32,7 @@
 #include <supla/events.h>
 #include <supla/io.h>
 #include <supla/log_wrapper.h>
+#include <supla/loop_profiler.h>
 #include <supla/mutex.h>
 #include <supla/network/network.h>
 #include <supla/network/web_server.h>
@@ -105,31 +113,27 @@ bool SuplaDeviceClass::prepareLastStateLog() {
   return false;
 }
 
-SuplaDeviceClass::SuplaDeviceClass() {
+SuplaDeviceClass::SuplaDeviceClass()
+    : triggerResetToFactorySettings(false), factoryResetAttempted(false) {
   timerAccessMutex = Supla::Mutex::Create();
 }
 
 SuplaDeviceClass::~SuplaDeviceClass() {
-  if (srpcLayer) {
-    delete srpcLayer;
-    srpcLayer = nullptr;
-  }
-  if (customHostnamePrefix) {
-    delete[] customHostnamePrefix;
-    customHostnamePrefix = nullptr;
-  }
-  if (lastStateLogger) {
-    delete lastStateLogger;
-    lastStateLogger = nullptr;
-  }
-  if (channelConflictResolvers) {
-    delete channelConflictResolvers;
-    channelConflictResolvers = nullptr;
-  }
-  if (timerAccessMutex) {
-    delete timerAccessMutex;
-    timerAccessMutex = nullptr;
-  }
+#ifndef ARDUINO_ARCH_AVR
+  Supla::Device::releaseSupLan(this);
+#endif
+  delete swUpdate;
+  swUpdate = nullptr;
+  delete srpcLayer;
+  srpcLayer = nullptr;
+  delete[] customHostnamePrefix;
+  customHostnamePrefix = nullptr;
+  delete lastStateLogger;
+  lastStateLogger = nullptr;
+  delete channelConflictResolvers;
+  channelConflictResolvers = nullptr;
+  delete timerAccessMutex;
+  timerAccessMutex = nullptr;
 }
 
 void SuplaDeviceClass::setStatusFuncImpl(
@@ -157,68 +161,89 @@ bool SuplaDeviceClass::begin(unsigned char protoVersion) {
   }
   initializationDone = true;
 
-  SUPLA_LOG_INFO("Init: platform=%d",
+  SUPLA_LOG_INFO("Startup: platform=%d",
                  Supla::getPlatformId());
 
-  if (getClock() == nullptr) {
-    SUPLA_LOG_DEBUG("Clock not configured, using default clock");
-    new Supla::Clock();
+  {
+    Supla::LogIndent platformIndent;
+    if (getClock() == nullptr) {
+      SUPLA_LOG_DEBUG("Clock not configured, using default clock");
+      new Supla::Clock();
+    }
+
+    if (protoVersion < 23) {
+      SUPLA_LOG_ERROR(
+          "Minimum supported protocol version is 23! Setting to 23 anyway");
+      protoVersion = 23;
+    }
+    if (protoVersion >= 21) {
+      SUPLA_LOG_DEBUG("SD: add flag DEVICE_CONFIG_SUPPORTED");
+      addFlags(SUPLA_DEVICE_FLAG_DEVICE_CONFIG_SUPPORTED);
+    }
+    if (isDeviceSoftwareResetSupported()) {
+      SUPLA_LOG_DEBUG("SD: add flag CALCFG_RESTART_DEVICE");
+      addFlags(SUPLA_DEVICE_FLAG_CALCFG_RESTART_DEVICE);
+    }
+
+    // Initialize protocol layers
+    createSrpcLayerIfNeeded();
+    srpcLayer->setVersion(protoVersion);
   }
 
-  if (protoVersion < 23) {
-    SUPLA_LOG_ERROR(
-        "Minimum supported protocol version is 23! Setting to 23 anyway");
-    protoVersion = 23;
+#ifndef ARDUINO_ARCH_AVR
+  if (!Supla::Device::startSupLan(this, protoVersion)) {
+    status(STATUS_UNKNOWN_ERROR, F("SupLAN initialization failed"));
+    return false;
   }
-  if (protoVersion >= 21) {
-    SUPLA_LOG_DEBUG("SD: add flag DEVICE_CONFIG_SUPPORTED");
-    addFlags(SUPLA_DEVICE_FLAG_DEVICE_CONFIG_SUPPORTED);
-  }
-  if (isDeviceSoftwareResetSupported()) {
-    SUPLA_LOG_DEBUG("SD: add flag CALCFG_RESTART_DEVICE");
-    addFlags(SUPLA_DEVICE_FLAG_CALCFG_RESTART_DEVICE);
-  }
+#endif
 
-  // Initialize protocol layers
-  createSrpcLayerIfNeeded();
-  srpcLayer->setVersion(protoVersion);
-
-  storageInitResult = Supla::Storage::Init();
+  SUPLA_LOG_INFO("Startup: storage");
+  {
+    Supla::LogIndent storageInitIndent;
+    storageInitResult = Supla::Storage::Init();
+  }
 
   if (Supla::Storage::IsConfigStorageAvailable()) {
-    SUPLA_LOG_INFO("Init: config");
+    SUPLA_LOG_INFO("Startup: device config");
 
-    if (!lastStateLogger) {
-      lastStateLogger = new Supla::Device::LastStateLogger();
+    {
+      Supla::LogIndent deviceConfigIndent;
+      if (!lastStateLogger) {
+        lastStateLogger = new Supla::Device::LastStateLogger();
+      }
+
+      if (Supla::Storage::ConfigInstance()->isConfigModeSupported()) {
+        SUPLA_LOG_DEBUG("SD: add flag CALCFG_ENTER_CFG_MODE");
+        addFlags(SUPLA_DEVICE_FLAG_CALCFG_ENTER_CFG_MODE);
+        SUPLA_LOG_DEBUG("SD: add flag CALCFG_FACTORY_RESET_SUPPORTED");
+        addFlags(SUPLA_DEVICE_FLAG_CALCFG_FACTORY_RESET_SUPPORTED);
+      }
+
+      // Load device and network related configuration
+      if (!loadDeviceConfig()) {
+        configurationState.configNotComplete = 1;
+      }
     }
 
-    if (Supla::Storage::ConfigInstance()->isConfigModeSupported()) {
-      SUPLA_LOG_DEBUG("SD: add flag CALCFG_ENTER_CFG_MODE");
-      addFlags(SUPLA_DEVICE_FLAG_CALCFG_ENTER_CFG_MODE);
-      SUPLA_LOG_DEBUG("SD: add flag CALCFG_FACTORY_RESET_SUPPORTED");
-      addFlags(SUPLA_DEVICE_FLAG_CALCFG_FACTORY_RESET_SUPPORTED);
-    }
-
-    // Load device and network related configuration
-    if (!loadDeviceConfig()) {
-      configurationState.configNotComplete = 1;
-    }
-
-    // Load protocol layer configuration
-    for (auto proto = Supla::Protocol::ProtocolLayer::first(); proto != nullptr;
-         proto = proto->next()) {
-      if (!proto->onLoadConfig()) {
-        if (deviceMode != Supla::DEVICE_MODE_TEST) {
-          configurationState.configNotComplete = 1;
+    SUPLA_LOG_INFO("Startup: protocol config");
+    {
+      Supla::LogIndent protocolConfigIndent;
+      // Load protocol layer configuration
+      for (auto proto = Supla::Protocol::ProtocolLayer::first();
+           proto != nullptr; proto = proto->next()) {
+        if (!proto->onLoadConfig()) {
+          if (deviceMode != Supla::DEVICE_MODE_TEST) {
+            configurationState.configNotComplete = 1;
+          }
         }
+        if (!proto->isConfigEmpty()) {
+          configurationState.protocolNotEmpty = 1;
+        }
+        if (proto->isEnabled()) {
+          configurationState.atLeastOneProtoIsEnabled = 1;
+        }
+        delay(0);
       }
-      if (!proto->isConfigEmpty()) {
-        configurationState.protocolNotEmpty = 1;
-      }
-      if (proto->isEnabled()) {
-        configurationState.atLeastOneProtoIsEnabled = 1;
-      }
-      delay(0);
     }
 
     if (!configurationState.atLeastOneProtoIsEnabled) {
@@ -229,9 +254,32 @@ bool SuplaDeviceClass::begin(unsigned char protoVersion) {
       }
     }
 
-    loadSupletRuntime();
+    SUPLA_LOG_INFO("Startup: suplets");
+    {
+      Supla::LogIndent supletsIndent;
+      loadSupletRuntime();
+    }
+  }
 
-    SUPLA_LOG_INFO("Init: element config");
+  // Elements append to the list in construction order. Read next AFTER the
+  // hook, so appended children are visited once in this same forward traversal.
+  SUPLA_LOG_INFO("Startup: topology");
+  {
+    Supla::LogIndent topologyIndent;
+    for (auto element = Supla::Element::begin(); element != nullptr;
+         element = element->next()) {
+      element->onLoadTopology(this);
+      delay(0);
+    }
+  }
+  for (auto proto = Supla::Protocol::ProtocolLayer::first(); proto != nullptr;
+       proto = proto->next()) {
+    proto->restoreServerIdentity();
+  }
+
+  if (Supla::Storage::IsConfigStorageAvailable()) {
+    SUPLA_LOG_INFO("Startup: element config");
+    Supla::LogIndent configIndent;
     // Load elements configuration
     for (auto element = Supla::Element::begin(); element != nullptr;
          element = element->next()) {
@@ -241,7 +289,8 @@ bool SuplaDeviceClass::begin(unsigned char protoVersion) {
   }
 
   if (Supla::Storage::Instance()) {
-    SUPLA_LOG_INFO("Init: state storage");
+    SUPLA_LOG_INFO("Startup: restore state");
+    Supla::LogIndent storageIndent;
     // Pefrorm dry run of write state to validate stored state section with
     // current device configuration
     if (Supla::Storage::IsStateStorageValid()) {
@@ -249,20 +298,24 @@ bool SuplaDeviceClass::begin(unsigned char protoVersion) {
     }
   }
 
-  SUPLA_LOG_INFO("Init: elements");
+  SUPLA_LOG_INFO("Startup: element init");
   // Initialize elements
   bool isStateStorageMigrationNeeded = false;
-  for (auto element = Supla::Element::begin(); element != nullptr;
-       element = element->next()) {
-    element->onInit();
-    if (element->isStateStorageMigrationNeeded()) {
-      isStateStorageMigrationNeeded = true;
+  {
+    Supla::LogIndent elementsIndent;
+    for (auto element = Supla::Element::begin(); element != nullptr;
+         element = element->next()) {
+      element->onInit();
+      if (element->isStateStorageMigrationNeeded()) {
+        isStateStorageMigrationNeeded = true;
+      }
+      delay(0);
     }
-    delay(0);
   }
 
   if (Supla::Storage::Instance() && isStateStorageMigrationNeeded) {
-    SUPLA_LOG_INFO("Init: state migration");
+    SUPLA_LOG_INFO("Startup: state migration");
+    Supla::LogIndent migrationIndent;
     if (Supla::Storage::IsConfigStorageAvailable()) {
       Supla::Storage::ConfigInstance()->commit();
     }
@@ -272,109 +325,134 @@ bool SuplaDeviceClass::begin(unsigned char protoVersion) {
     Supla::Storage::WriteStateStorage();
   }
 
-  // Enable timers
-  Supla::initTimers();
-
-  if (Supla::Network::Instance() == nullptr) {
-    status(STATUS_MISSING_NETWORK_INTERFACE,
-           F("Network Interface not defined!"));
-    return false;
+  SUPLA_LOG_INFO("Startup: timers");
+  {
+    Supla::LogIndent timersIndent;
+    Supla::initTimers();
   }
 
-  for (auto net = Supla::Network::FirstInstance(); net != nullptr;
-       net = Supla::Network::NextInstance(net)) {
-    net->setSuplaDeviceClass(this);
-  }
+  SUPLA_LOG_INFO("Startup: validation");
 
-  if (auto webServer = Supla::WebServer::Instance()) {
-    webServer->setSuplaDeviceClass(this);
-    if (webServer->resolveWebServerMode() ==
-        Supla::WebServer::WebServerMode::HttpsOnly) {
-      // web password is used only when https is used
-      SUPLA_LOG_DEBUG("SD: add flag CALCFG_SET_CFG_MODE_PASSWORD_SUPPORTED");
-      addFlags(SUPLA_DEVICE_FLAG_CALCFG_SET_CFG_MODE_PASSWORD_SUPPORTED);
+  {
+    Supla::LogIndent validationIndent;
+    if (Supla::Network::Instance() == nullptr) {
+      status(STATUS_MISSING_NETWORK_INTERFACE,
+             F("Network Interface not defined!"));
+      return false;
+    }
+
+    for (auto net = Supla::Network::FirstInstance(); net != nullptr;
+         net = Supla::Network::NextInstance(net)) {
+      net->setSuplaDeviceClass(this);
+    }
+
+    if (auto webServer = Supla::WebServer::Instance()) {
+      webServer->setSuplaDeviceClass(this);
+      if (webServer->resolveWebServerMode() ==
+          Supla::WebServer::WebServerMode::HttpsOnly) {
+        // web password is used only when https is used
+        SUPLA_LOG_DEBUG("SD: add flag CALCFG_SET_CFG_MODE_PASSWORD_SUPPORTED");
+        addFlags(SUPLA_DEVICE_FLAG_CALCFG_SET_CFG_MODE_PASSWORD_SUPPORTED);
+      }
+    }
+
+    if (Supla::RegisterDevice::isGUIDEmpty()) {
+      status(STATUS_INVALID_GUID, F("Missing GUID"));
+      return false;
+    }
+
+    if (Supla::RegisterDevice::isAuthKeyEmpty()) {
+      status(STATUS_INVALID_AUTHKEY, F("Missing AuthKey"));
+      return false;
+    }
+
+    if (configurationState.configNotComplete) {
+      SUPLA_LOG_INFO("Config incomplete: deviceMode = CONFIG");
+      deviceMode = Supla::DEVICE_MODE_CONFIG;
+    }
+
+    // Verify if configuration is complete for each protocol
+    // Verification adds last state log. It returns false only in "normal mode".
+    bool verificationSuccess = true;
+    for (auto proto = Supla::Protocol::ProtocolLayer::first(); proto != nullptr;
+         proto = proto->next()) {
+      if (!proto->verifyConfig()) {
+        verificationSuccess = false;
+      }
+      delay(0);
+    }
+
+    if (verificationSuccess == false) {
+      // this may happen only when Supla::Storage::Config is not used
+      return false;
     }
   }
 
-  if (Supla::RegisterDevice::isGUIDEmpty()) {
-    status(STATUS_INVALID_GUID, F("Missing GUID"));
-    return false;
-  }
+  SUPLA_LOG_INFO("Startup: device identity");
+  {
+    Supla::LogIndent identityIndent;
+    char buf[SUPLA_GUID_SIZE * 2 + 1] = {};
+    generateHexString(Supla::RegisterDevice::getGUID(), buf, SUPLA_GUID_SIZE);
+    SUPLA_LOG_INFO("GUID: %s", buf);
 
-  if (Supla::RegisterDevice::isAuthKeyEmpty()) {
-    status(STATUS_INVALID_AUTHKEY, F("Missing AuthKey"));
-    return false;
-  }
-
-  if (configurationState.configNotComplete) {
-    SUPLA_LOG_INFO("Config incomplete: deviceMode = CONFIG");
-    deviceMode = Supla::DEVICE_MODE_CONFIG;
-  }
-
-  // Verify if configuration is complete for each protocol
-  // Verification adds last state log. It returns false only in "normal mode".
-  bool verificationSuccess = true;
-  for (auto proto = Supla::Protocol::ProtocolLayer::first(); proto != nullptr;
-       proto = proto->next()) {
-    if (!proto->verifyConfig()) {
-      verificationSuccess = false;
-    }
-    delay(0);
-  }
-
-  if (verificationSuccess == false) {
-    // this may happen only when Supla::Storage::Config is not used
-    return false;
-  }
-
-  char buf[SUPLA_GUID_SIZE * 2 + 1] = {};
-  generateHexString(Supla::RegisterDevice::getGUID(), buf, SUPLA_GUID_SIZE);
-  SUPLA_LOG_INFO("GUID: %s", buf);
-
-  if (Supla::RegisterDevice::isNameEmpty()) {
+    if (Supla::RegisterDevice::isNameEmpty()) {
 #if defined(ARDUINO_ARCH_ESP8266)
-    setName("SUPLA-ESP8266");
+      setName("SUPLA-ESP8266");
 #elif defined(ARDUINO_ARCH_ESP32)
-    setName("SUPLA-ESP32");
+      setName("SUPLA-ESP32");
 #elif defined(ARDUINO_ARCH_AVR)
-    setName("SUPLA-ARDUINO");
+      setName("SUPLA-ARDUINO");
 #else
-    setName("SUPLA-DEVICE");
+      setName("SUPLA-DEVICE");
 #endif
+    }
+
+    if (Supla::RegisterDevice::isSoftVerEmpty()) {
+      setSwVersion(suplaDeviceVersion);
+    }
+    SUPLA_LOG_INFO("Name: %s", Supla::RegisterDevice::getName());
+    SUPLA_LOG_INFO("Version: %s",
+                   Supla::RegisterDevice::getSoftVer());
   }
 
-  if (Supla::RegisterDevice::isSoftVerEmpty()) {
-    setSwVersion(suplaDeviceVersion);
-  }
-  SUPLA_LOG_INFO("Device name: %s", Supla::RegisterDevice::getName());
-  SUPLA_LOG_INFO("Device software version: %s",
-                 Supla::RegisterDevice::getSoftVer());
-
-  SUPLA_LOG_INFO("Init: network");
-  char hostname[32] = {};
-  generateHostname(hostname, macLengthInHostname);
-  Supla::Network::SetHostname(hostname, macLengthInHostname);
-
-  for (auto proto = Supla::Protocol::ProtocolLayer::first(); proto != nullptr;
-       proto = proto->next()) {
-    proto->onInit();
-    delay(0);
+  SUPLA_LOG_INFO("Startup: network");
+  {
+    Supla::LogIndent networkIndent;
+    char hostname[32] = {};
+    generateHostname(hostname, macLengthInHostname);
+    Supla::Network::SetHostname(hostname, macLengthInHostname);
   }
 
-  status(STATUS_INITIALIZED, F("SuplaDevice initialized"));
+  SUPLA_LOG_INFO("Startup: protocols");
+  {
+    Supla::LogIndent protocolsIndent;
+    for (auto proto = Supla::Protocol::ProtocolLayer::first(); proto != nullptr;
+         proto = proto->next()) {
+      proto->onInit();
+      delay(0);
+    }
+  }
 
-  setupDeviceMode();
+  SUPLA_LOG_INFO("Startup: device mode");
+  {
+    Supla::LogIndent deviceModeIndent;
+    status(STATUS_INITIALIZED, F("SuplaDevice initialized"));
 
-  SUPLA_LOG_INFO("Init: done");
+    setupDeviceMode();
+  }
+
   if (deviceMode != Supla::DEVICE_MODE_TEST) {
-    SUPLA_LOG_INFO(" *** Self-test ***");
-    auto tester = new Supla::Device::FactoryTest(this, 0);
-    tester->onInit();
-    selfTestFailed = tester->hasFailed();
-    selfTestFailureReason = tester->getFailReason();
-    delete tester;
-    SUPLA_LOG_INFO(" *** Self-test done ***");
+    SUPLA_LOG_INFO("Startup: self-test");
+    {
+      Supla::LogIndent selfTestIndent;
+      auto tester = new Supla::Device::FactoryTest(this, 0);
+      tester->onInit();
+      selfTestFailed = tester->hasFailed();
+      selfTestFailureReason = tester->getFailReason();
+      delete tester;
+    }
   }
+  SUPLA_LOG_INFO("Startup: complete");
   return true;
 }
 
@@ -486,6 +564,9 @@ void SuplaDeviceClass::iterate(void) {
     return;
   }
 
+#if SUPLA_LOOP_PROFILING_ENABLED
+  Supla::LoopProfiler::Scope loopProfile;
+#endif
   uint32_t _millis = millis();
 
   auto cfg = Supla::Storage::ConfigInstance();
@@ -497,6 +578,7 @@ void SuplaDeviceClass::iterate(void) {
   handleLocalActionTriggers();
   handleSupletRuntimeRefresh();
   iterateAlwaysElements(_millis);
+  SUPLA_LOOP_STAGE(kNetwork);
 
   if (forceRestartTimeMs) {
     return;
@@ -530,14 +612,39 @@ void SuplaDeviceClass::iterate(void) {
     default: {
       // When network is ready iterate over protocol layers
       bool iterateConnected = false;
+      SUPLA_LOOP_STAGE(kProtocols);
+#if SUPLA_LOOP_PROFILING_ENABLED
+      uint16_t protocolIndex = 0;
+#endif
       for (auto proto = Supla::Protocol::ProtocolLayer::first();
            proto != nullptr;
            proto = proto->next()) {
+#if SUPLA_LOOP_PROFILING_ENABLED
+        const uint32_t protocolStart = Supla::LoopProfiler::nowUs();
+#endif
         if (proto->iterate(_millis)) {
           iterateConnected = true;
         }
+#if SUPLA_LOOP_PROFILING_ENABLED
+        Supla::LoopProfiler::item(Supla::LoopProfiler::kItemProtocol,
+                                  protocolIndex++, -1, protocolStart);
+#endif
         if (proto->isNetworkRestartRequested()) {
-          requestNetworkLayerRestart = true;
+          bool independentTransportActive = false;
+          for (auto peer = Supla::Protocol::ProtocolLayer::first();
+               peer != nullptr; peer = peer->next()) {
+            if (peer != proto && peer->protectsNetworkFromPeerRestart()) {
+              independentTransportActive = true;
+              break;
+            }
+          }
+          if (independentTransportActive) {
+            SUPLA_LOG_DEBUG(
+                "Protocol requested a network restart; preserving an active "
+                "independent transport");
+          } else {
+            requestNetworkLayerRestart = true;
+          }
         }
         delay(0);
       }
@@ -550,17 +657,33 @@ void SuplaDeviceClass::iterate(void) {
           iterateConnectedPtr = nullptr;
           Supla::Element::ClearInvalidPtr();
         }
+        SUPLA_LOOP_STAGE(kElementsConnected);
+#if SUPLA_LOOP_PROFILING_ENABLED
+        // Position of iterateConnectedPtr on the element list.
+        static uint16_t connectedIndex = 0;
+        if (iterateConnectedPtr == nullptr) connectedIndex = 0;
+#endif
         if (iterateConnectedPtr == nullptr) {
           iterateConnectedPtr = Supla::Element::begin();
         }
         for (; iterateConnectedPtr != nullptr;
              iterateConnectedPtr = iterateConnectedPtr->next()) {
+#if SUPLA_LOOP_PROFILING_ENABLED
+          const uint32_t connectedStart = Supla::LoopProfiler::nowUs();
+          const bool proceed = iterateConnectedPtr->iterateConnected();
+          Supla::LoopProfiler::item(
+              Supla::LoopProfiler::kItemConnected, connectedIndex++,
+              iterateConnectedPtr->getChannelNumber(), connectedStart);
+          if (!proceed) {
+#else
           if (!iterateConnectedPtr->iterateConnected()) {
+#endif
             iterateConnectedPtr = iterateConnectedPtr->next();
             break;
           }
           delay(0);
         }
+        SUPLA_LOOP_STAGE(kSwUpdate);
         // check SW update availability
         if (swUpdate == nullptr && isAutomaticFirmwareUpdateEnabled()) {
           if (millis() - lastSwUpdateCheckTimestamp >
@@ -635,6 +758,12 @@ bool SuplaDeviceClass::initSwUpdateInstance(Supla::SwUpdateMode mode,
 
   char url[SUPLA_MAX_URL_LENGTH] = {};
   auto cfg = Supla::Storage::ConfigInstance();
+  if (cfg == nullptr && securityOnly == -1) {
+    // Without config the OTA policy is unknown. Treat it as ForcedOff, the
+    // same way Cloud update commands do.
+    SUPLA_LOG_INFO("Firmware update policy unavailable");
+    return false;
+  }
   if (cfg) {
     if (securityOnly == -1) {
       switch (cfg->getAutoUpdatePolicy()) {
@@ -662,12 +791,11 @@ bool SuplaDeviceClass::initSwUpdateInstance(Supla::SwUpdateMode mode,
     cfg->getSwUpdateServer(url);
   }
 
-  if (strlen(url) == 0) {
-    swUpdate = Supla::Device::SwUpdate::Create(
-        this, "https://iot.updates.supla.org/check-updates", mode);
-  } else {
-    swUpdate = Supla::Device::SwUpdate::Create(this, url, mode);
-  }
+  const char *updateServer =
+      url[0] ? url : "https://iot.updates.supla.org/check-updates";
+  auto factory = swUpdateFactory ? swUpdateFactory
+                                 : Supla::Device::SwUpdate::Create;
+  swUpdate = factory(this, updateServer, mode);
   if (swUpdate == nullptr) {
     SUPLA_LOG_WARNING("Failed to create SW update instance");
     return false;
@@ -689,6 +817,7 @@ bool SuplaDeviceClass::initSwUpdateInstance(Supla::SwUpdateMode mode,
   if (securityOnly == 1) {
     swUpdate->setSecurityOnly();
   }
+  swUpdateMode = mode;
   if (mode == Supla::SwUpdateMode::CheckAndUpdate) {
     deviceMode = Supla::DEVICE_MODE_SW_UPDATE;
   }
@@ -712,13 +841,16 @@ void SuplaDeviceClass::iterateSwUpdate() {
     if (swUpdate->isAborted()) {
       SUPLA_LOG_INFO("SW update aborted");
 
-      bool retryAllowed = swUpdate->isRetryAllowed();
+      // A failed check must never turn into an installation attempt.
+      bool retryAllowed = swUpdate->isRetryAllowed() &&
+                          swUpdateMode != Supla::SwUpdateMode::OnlyCheck;
       int securityPolicy = swUpdate->isSecurityOnly() ? 1 : 0;
 
       //      int swUpdatePolicy = swUpdate->isSecurityOnly() ? 1 : 0;
       TCalCfg_FirmwareCheckResult result = {};
       result.Result = SUPLA_FIRMWARE_CHECK_RESULT_ERROR;
-      if (swUpdate->getNewVersion()) {
+      const bool failed = swUpdate->isFailed();
+      if (!failed && swUpdate->getNewVersion()) {
         SUPLA_LOG_INFO("New version available: %s", swUpdate->getNewVersion());
         strncpy(result.SoftVer,
                 swUpdate->getNewVersion(),
@@ -729,14 +861,20 @@ void SuplaDeviceClass::iterateSwUpdate() {
                   swUpdate->getChangelogUrl(),
                   SUPLA_URL_PATH_MAXSIZE - 1);
         }
-      } else if (!swUpdate->isRetryAllowed()) {
+      } else if (!failed && !swUpdate->isRetryAllowed()) {
         result.Result = SUPLA_FIRMWARE_CHECK_RESULT_UPDATE_NOT_AVAILABLE;
         //        triggerSwUpdateIfAvailableAttempts = 0;
       }
-      srpcLayer->sendPendingCalCfgResult(
-          -1, SUPLA_CALCFG_RESULT_TRUE, -1, sizeof(result), &result);
-      srpcLayer->clearPendingCalCfgResult(
-          -1, SUPLA_CALCFG_CMD_CHECK_FIRMWARE_UPDATE);
+      if (srpcLayer) {
+        srpcLayer->sendPendingCalCfgResult(
+            -1,
+            SUPLA_CALCFG_RESULT_TRUE,
+            SUPLA_CALCFG_CMD_CHECK_FIRMWARE_UPDATE,
+            sizeof(result),
+            &result);
+        srpcLayer->clearPendingCalCfgResult(
+            -1, SUPLA_CALCFG_CMD_CHECK_FIRMWARE_UPDATE);
+      }
       delete swUpdate;
       swUpdate = nullptr;
       if (retryAllowed) {
@@ -804,6 +942,14 @@ void SuplaDeviceClass::setEmail(const char *email) {
 }
 
 void SuplaDeviceClass::setServer(const char *server) {
+#ifndef ARDUINO_ARCH_AVR
+  const auto identity = Supla::Device::ServerIdentity::current();
+  const auto previous = Supla::RegisterDevice::getServerName();
+  if (identity && server && previous && *previous && strcmp(previous, server)) {
+    Supla::Device::ServerIdentity::configuredServerChanged(
+        Supla::Storage::ConfigInstance());
+  }
+#endif
   Supla::RegisterDevice::setServerName(server);
 }
 
@@ -929,12 +1075,28 @@ void SuplaDeviceClass::iterateAlwaysElements(uint32_t _millis) {
   uptime.iterate(_millis);
 
   // Iterate all elements
+  SUPLA_LOOP_STAGE(kElementsAlways);
+#if SUPLA_LOOP_PROFILING_ENABLED
+  uint16_t elementIndex = 0;
+#endif
   for (auto element = Supla::Element::begin(); element != nullptr;
        element = element->next()) {
+#if SUPLA_LOOP_PROFILING_ENABLED
+    const uint32_t elementStart = Supla::LoopProfiler::nowUs();
+#endif
     element->iterateAlways();
+#if SUPLA_LOOP_PROFILING_ENABLED
+    Supla::LoopProfiler::item(Supla::LoopProfiler::kItemAlways, elementIndex++,
+                              element->getChannelNumber(), elementStart);
+#endif
     delay(0);
   }
 
+  SUPLA_LOOP_STAGE(kChannelHandles);
+#ifndef ARDUINO_ARCH_AVR
+  Supla::ChannelHandle::iterateAll();
+#endif
+  SUPLA_LOOP_STAGE(kStateStorage);
   // Iterate all elements and saves state
   if (Supla::Storage::SaveStateAllowed(_millis)) {
     saveStateToStorage();
@@ -1061,8 +1223,8 @@ bool SuplaDeviceClass::prepareForShutdown() {
     delay(0);
   }
 
-  if (!triggerResetToFactorySettings) {
-    // skip writing to storage if reset is because of factory reset
+  if (!triggerResetToFactorySettings && !factoryResetAttempted) {
+    // Skip pre-reset state writes after any factory reset attempt.
     saveStateToStorage();
     auto cfg = Supla::Storage::ConfigInstance();
     if (cfg) {
@@ -1348,7 +1510,7 @@ int SuplaDeviceClass::handleCalcfgFromServer(TSD_DeviceCalCfgRequest *request,
 }
 
 void SuplaDeviceClass::saveStateToStorage() {
-  if (triggerResetToFactorySettings) {
+  if (triggerResetToFactorySettings || factoryResetAttempted) {
     return;
   }
   Supla::Storage::WriteStateStorage();
@@ -1552,17 +1714,56 @@ void SuplaDeviceClass::handleAction(int event, int action) {
 }
 
 void SuplaDeviceClass::resetToFactorySettings() {
+  (void)resetToFactorySettingsChecked();
+}
+bool SuplaDeviceClass::resetToFactorySettingsChecked() {
+  // Keep pre-reset runtime state from being saved while awaiting a restart.
+  factoryResetAttempted = true;
   // cleanup device's configuration, but keep GUID and AuthKey
   SUPLA_LOG_DEBUG("Reset to factory settings");
   auto cfg = Supla::Storage::ConfigInstance();
+  bool durable = true;
   if (cfg) {
     SUPLA_LOG_DEBUG("Clearing configuration...");
-    cfg->removeAll();
-    cfg->setGUID(Supla::RegisterDevice::getGUID());
-    cfg->setAuthKey(Supla::RegisterDevice::getAuthKey());
-    cfg->initDefaultDeviceConfig();
-    cfg->commit();
+    for (uint8_t attempt = 0; attempt < 2; ++attempt) {
+      durable = cfg->removeAllChecked();
+      if (durable) {
+        bool guid, auth;
+        if (cfg->isDeviceDataPartitionAvailable()) {
+          char storedGuid[SUPLA_GUID_SIZE], storedAuth[SUPLA_AUTHKEY_SIZE];
+          Supla::Crypto::ScopedWipe<decltype(storedAuth)> wipeAuth(storedAuth);
+          guid = cfg->getGUID(storedGuid) && Supla::Crypto::constantTimeEqual(
+              storedGuid, Supla::RegisterDevice::getGUID(), sizeof(storedGuid));
+          auth = cfg->getAuthKey(storedAuth) &&
+              Supla::Crypto::constantTimeEqual(
+                  storedAuth, Supla::RegisterDevice::getAuthKey(),
+                  sizeof(storedAuth));
+        } else {
+          guid = cfg->setGUID(Supla::RegisterDevice::getGUID());
+          auth = cfg->setAuthKey(Supla::RegisterDevice::getAuthKey());
+        }
+        cfg->initDefaultDeviceConfig();
+        const bool committed = cfg->commit();
+        durable = guid && auth && committed;
+      }
+      if (durable) break;
+      if (attempt == 0) {
+        SUPLA_LOG_WARNING("Factory reset persistence failed, retrying once");
+      }
+    }
   }
+
+#ifndef ARDUINO_ARCH_AVR
+  Supla::Device::ServerIdentity::factoryReset();
+  for (auto proto = Supla::Protocol::ProtocolLayer::first(); proto;
+       proto = proto->next()) {
+    if (proto->getSdc() == this) proto->onFactoryReset();
+  }
+  if (!durable && getSrpcLayer()) {
+    // Do not permit new registration to reuse an unconfirmed storage reset.
+    getSrpcLayer()->serverIdentity().load(nullptr);
+  }
+#endif  // !ARDUINO_ARCH_AVR
 
   // cleanup state storage data
   // TODO(klew): add handling of persistant data (like energy counters)
@@ -1576,6 +1777,8 @@ void SuplaDeviceClass::resetToFactorySettings() {
     SUPLA_LOG_DEBUG("Clearing security log...");
     securityLogger->deleteAll();
   }
+  if (!durable) SUPLA_LOG_ERROR("Factory reset persistence failed");
+  return durable;
 }
 
 void SuplaDeviceClass::handleLocalActionTriggers() {
@@ -1585,7 +1788,9 @@ void SuplaDeviceClass::handleLocalActionTriggers() {
   }
 
   if (triggerResetToFactorySettings) {
-    resetToFactorySettings();
+    (void)resetToFactorySettingsChecked();
+    // A storage failure must not strand an installed device in config mode.
+    // Keep the reset flag set so softRestart skips saving pre-reset state.
     softRestart();
   }
 
@@ -1736,10 +1941,8 @@ Supla::Protocol::SuplaSrpc *SuplaDeviceClass::getSrpcLayer() {
 }
 
 void SuplaDeviceClass::setCustomHostnamePrefix(const char *prefix) {
-  if (customHostnamePrefix != nullptr) {
-    delete[] customHostnamePrefix;
-    customHostnamePrefix = nullptr;
-  }
+  delete[] customHostnamePrefix;
+  customHostnamePrefix = nullptr;
   if (prefix == nullptr) {
     return;
   }
@@ -2134,6 +2337,10 @@ void SuplaDeviceClass::setSwUpdateObserver(
   if (swUpdate) {
     swUpdate->setObserver(observer);
   }
+}
+
+void SuplaDeviceClass::setSwUpdateFactory(SwUpdateFactory factory) {
+  swUpdateFactory = factory;
 }
 
 bool SuplaDeviceClass::isAutomaticFirmwareUpdateEnabled() const {

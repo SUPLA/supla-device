@@ -6,6 +6,9 @@
 
 #include <stddef.h>
 #include <supla-common/proto.h>
+#ifndef ARDUINO_ARCH_AVR
+#include <supla/device/server_identity.h>
+#endif  // !ARDUINO_ARCH_AVR
 
 #include "protocol_layer.h"
 
@@ -18,6 +21,7 @@ class Client;
 
 namespace Device {
 class ChannelConflictResolver;
+class ServerStreamBackend;
 class RemoteDeviceConfig;
 }  // namespace Device
 
@@ -53,6 +57,23 @@ class SuplaSrpc : public ProtocolLayer {
 
   void setNetworkClient(Supla::Client *newClient);
 
+#ifndef ARDUINO_ARCH_AVR
+  Supla::Device::ServerIdentity &serverIdentity() {
+    return serverIdentityState;
+  }
+  const Supla::Device::ServerIdentity &serverIdentity() const {
+    return serverIdentityState;
+  }
+#endif  // !ARDUINO_ARCH_AVR
+  void onSetSuplanSourceAssociation(
+      const TSDS_SuplaSetSuplanSourceAssociation *request);
+  void onSetSuplanDestinationAssociation(
+      const TSDS_SuplaSetSuplanDestinationAssociation *request);
+  void onDeviceIdentities(const TSD_SuplaDeviceIdentities *snapshot);
+#ifndef ARDUINO_ARCH_AVR
+  bool rotateServerRoot();
+#endif  // !ARDUINO_ARCH_AVR
+  void restoreServerIdentity() override;
   void onInit() override;
   bool onLoadConfig() override;
   bool verifyConfig() override;
@@ -63,6 +84,7 @@ class SuplaSrpc : public ProtocolLayer {
   uint32_t getConnectionFailTime() override;
   ConnectionError getConnectionError() const override;
   bool isRegisteredAndReady() override;
+  bool isConnected() const;
   void initClient();
 
   void sendActionTrigger(uint8_t channelNumber, uint32_t actionId) override;
@@ -105,6 +127,21 @@ class SuplaSrpc : public ProtocolLayer {
   void onRegisterResultB(
       TSD_SuplaRegisterDeviceResult_B *registerDeviceResultB);
   void onDeviceSyncDone();
+  bool acceptEnsureResult();
+#ifndef ARDUINO_ARCH_AVR
+  bool serverStreamReady();
+  bool prepareServerStream(Device::RemoteChannelManager *manager);
+  bool onRemoteChannelState(const TSD_SuplaRemoteChannelState *state);
+  size_t serverStreamAllocatedBytes() const;
+#endif
+  bool ownsSrpc(void *handle) const { return srpc && srpc == handle; }
+  void onSetSuplanResourceBindings(
+      const unsigned char *payload);
+  void cancelEnsureResourceAccess() {
+    if (ensureResponsePending) discardEnsureResponse = true;
+  }
+  bool ensureResourceAccess(
+      const TDS_SuplaEnsureResourceAccess &request) override;
   void onSetActivityTimeoutResult(TSDC_SuplaSetActivityTimeoutResult *result);
   void setActivityTimeout(uint32_t activityTimeoutSec);
   uint32_t getActivityTimeout();
@@ -115,6 +152,8 @@ class SuplaSrpc : public ProtocolLayer {
 
   void setServerPort(int value);
   void setVersion(int value);
+  bool supportsExtendedActionTriggerConfig() const;
+  bool supportsSrpcCall(unsigned _supla_int_t callId) const;
   bool hasWriteFailure() const;
   void markWriteFailure();
   void setSuplaCACert(const char *);
@@ -173,11 +212,15 @@ class SuplaSrpc : public ProtocolLayer {
  protected:
   bool ping();
   void scheduleReconnect(uint32_t now);
+  void cancelPendingConnection();
   void initializeSrpc();
   void deinitializeSrpc();
   void addLastStateAdError(char *buf);
 #ifndef ARDUINO_ARCH_AVR
   bool autodiscover(uint32_t now);
+  void cancelAutodiscover();
+  struct Discovery;
+  Discovery *discovery = nullptr;
 #endif
 
   uint8_t version = 0;
@@ -195,12 +238,17 @@ class SuplaSrpc : public ProtocolLayer {
 
  private:
   bool versionErrorDisconnectPending : 1;
+  bool ensureResponsePending : 1;
+  bool discardEnsureResponse : 1;
+  bool connectionPending : 1;  // Teardown once, not on every handshake step.
 
  protected:
   uint8_t autodiscoverRetryCounter = 0;
   uint16_t connectionFailCounter = 0;
   uint8_t reconnectAttemptCounter = 0;
 
+  // Reuse the former request-ID slots; ENSURE is excluded on AVR.
+  unsigned int ensureRequestStartedMs = 0;
   uint32_t lastPingTimeMs = 0;
   uint32_t waitForIterate = 0;
   uint32_t lastIterateTime = 0;
@@ -216,7 +264,12 @@ class SuplaSrpc : public ProtocolLayer {
   Supla::Device::ChannelConflictResolver *channelConflictResolver = nullptr;
 
  private:
+#ifndef ARDUINO_ARCH_AVR
+  Supla::Device::ServerIdentity serverIdentityState;
+  Supla::Device::ServerStreamBackend *serverStream = nullptr;
+#endif  // !ARDUINO_ARCH_AVR
   void releaseOwnedCertificate();
+  bool tlsConfigured() const;
   void handlePendingCalCfgTimeouts(uint32_t _millis);
   Supla::Device::RemoteDeviceConfig *remoteDeviceConfig = nullptr;
 };

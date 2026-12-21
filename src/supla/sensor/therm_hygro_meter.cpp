@@ -3,6 +3,9 @@
 
 #include "therm_hygro_meter.h"
 
+#include <supla/sensor/measurement_conversion.h>
+
+#include <supla/protocol/mqtt/thermo_hygro_mqtt.h>
 #include <supla/time.h>
 #include <supla/storage/config.h>
 #include <supla/storage/storage.h>
@@ -10,6 +13,18 @@
 #include <supla/log_wrapper.h>
 
 #include <stdio.h>
+
+#ifndef ARDUINO_ARCH_AVR
+namespace Supla {
+namespace Protocol {
+
+void RegisterThermoHygroMqttIfLinked() {
+  RegisterThermoHygroMqttHandler();
+}
+
+}  // namespace Protocol
+}  // namespace Supla
+#endif
 
 Supla::Sensor::ThermHygroMeter::ThermHygroMeter() {
   channel.setType(SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR);
@@ -32,36 +47,16 @@ double Supla::Sensor::ThermHygroMeter::getHumi() {
 
 int16_t Supla::Sensor::ThermHygroMeter::getHumiInt16() {
   if (getChannelNumber() >= 0) {
-    double humi = getChannel()->getValueDoubleSecond();
-    if (humi <= HUMIDITY_NOT_AVAILABLE) {
-      return INT16_MIN;
-    }
-    humi *= 100;
-    if (humi > INT16_MAX) {
-      return INT16_MAX;
-    }
-    if (humi <= INT16_MIN) {
-      return INT16_MIN + 1;
-    }
-    return humi;
+    return toHundredths(getChannel()->getValueDoubleSecond(),
+                        HUMIDITY_NOT_AVAILABLE);
   }
   return INT16_MIN;
 }
 
 int16_t Supla::Sensor::ThermHygroMeter::getTempInt16() {
   if (getChannelNumber() >= 0) {
-    double temp = getChannel()->getLastTemperature();
-    if (temp <= TEMPERATURE_NOT_AVAILABLE) {
-      return INT16_MIN;
-    }
-    temp *= 100;
-    if (temp > INT16_MAX) {
-      return INT16_MAX;
-    }
-    if (temp <= INT16_MIN) {
-      return INT16_MIN + 1;
-    }
-    return temp;
+    return toHundredths(getChannel()->getLastTemperature(),
+                        TEMPERATURE_NOT_AVAILABLE);
   }
   return INT16_MIN;
 }

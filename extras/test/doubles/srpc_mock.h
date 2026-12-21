@@ -12,8 +12,18 @@
 
 class SrpcInterface {
  public:
+  virtual _supla_int_t resourceBindingsResult(
+      void *, TDS_SuplaSetSuplanResourceBindingsResult *) { return 0; }
+  virtual _supla_int_t ensureResourceAccess(
+      void *, TDS_SuplaEnsureResourceAccess *) { return 0; }
   SrpcInterface();
   virtual ~SrpcInterface();
+  virtual _supla_int_t sourceAssociationResult(
+      void *, TDS_SuplaSetSuplanSourceAssociationResult *) = 0;
+  virtual _supla_int_t destinationAssociationResult(
+      void *, TDS_SuplaSetSuplanDestinationAssociationResult *) = 0;
+  virtual _supla_int_t deviceIdentitiesResult(
+      void *srpc, TDS_SuplaDeviceIdentitiesResult *result) = 0;
 
   virtual _supla_int_t valueChanged(void *srpc,
                                     unsigned char channelNumber,
@@ -84,6 +94,10 @@ class SrpcInterface {
 
 class SrpcMock : public SrpcInterface {
  public:
+  MOCK_METHOD(_supla_int_t, resourceBindingsResult,
+              (void *, TDS_SuplaSetSuplanResourceBindingsResult *), (override));
+  MOCK_METHOD(_supla_int_t, ensureResourceAccess,
+              (void *, TDS_SuplaEnsureResourceAccess *), (override));
   SrpcMock();
   virtual ~SrpcMock();
   MOCK_METHOD(_supla_int_t,
@@ -140,9 +154,17 @@ class SrpcMock : public SrpcInterface {
               actionTrigger,
               (unsigned char channel_number, int actionTrigger),
               (override));
-  MOCK_METHOD(_supla_int_t,
-              getChannelConfig,
+  MOCK_METHOD(_supla_int_t, getChannelConfig,
               (unsigned char channelNumber, unsigned char configType),
+              (override));
+  MOCK_METHOD(_supla_int_t, sourceAssociationResult,
+              (void *, TDS_SuplaSetSuplanSourceAssociationResult *),
+              (override));
+  MOCK_METHOD(_supla_int_t, destinationAssociationResult,
+              (void *, TDS_SuplaSetSuplanDestinationAssociationResult *),
+              (override));
+  MOCK_METHOD(_supla_int_t, deviceIdentitiesResult,
+              (void *srpc, TDS_SuplaDeviceIdentitiesResult *result),
               (override));
   MOCK_METHOD(_supla_int_t, setDeviceConfigResult,
       (TSDS_SetDeviceConfigResult *result), (override));

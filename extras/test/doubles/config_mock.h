@@ -13,8 +13,12 @@ class ConfigMock : public Supla::Config {
  public:
   ConfigMock();
   virtual ~ConfigMock();
+  // Legacy HVAC fixtures supply getBlob explicitly and have no V2 record.
+  // Allow only metadata probes for these two keys, not arbitrary storage I/O.
+  void expectLegacyHvacBlobSizes(int channelNumber);
   MOCK_METHOD(bool, init, (), (override));
   MOCK_METHOD(void, removeAll, (), (override));
+  MOCK_METHOD(bool, removeAllChecked, (), (override));
   //  MOCK_METHOD(bool, isMinimalConfigReady, (), (override));
   MOCK_METHOD(bool, isConfigModeSupported, (), (override));
   MOCK_METHOD(bool,
@@ -45,6 +49,12 @@ class ConfigMock : public Supla::Config {
   MOCK_METHOD(bool, removeNetifConfig, (const char* blobName), (override));
   MOCK_METHOD(bool, eraseKey, (const char* key), (override));
   MOCK_METHOD(int, getBlobSize, (const char* key), (override));
+  // This mock has no backing store. Individual getters supply test values.
+  Supla::ConfigIterationResult forEachKey(
+      const char *filter, Supla::ConfigKeyCallback callback, void *) override {
+    return filter && callback ? Supla::ConfigIterationResult::COMPLETED
+                              : Supla::ConfigIterationResult::ERROR;
+  }
   MOCK_METHOD(bool, getInt8, (const char* key, int8_t* result), (override));
   MOCK_METHOD(bool, getUInt8, (const char* key, uint8_t* result), (override));
   MOCK_METHOD(bool, getInt32, (const char* key, int32_t* result), (override));
@@ -62,7 +72,7 @@ class ConfigMock : public Supla::Config {
               setUInt32,
               (const char* key, const uint32_t value),
               (override));
-  MOCK_METHOD(void, commit, (), (override));
+  MOCK_METHOD(bool, commit, (), (override));
   MOCK_METHOD(void, saveWithDelay, (uint16_t delayMs), (override));
   MOCK_METHOD(void, saveIfNeeded, (), (override));
   MOCK_METHOD(bool, generateGuidAndAuthkey, (), (override));

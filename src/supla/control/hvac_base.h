@@ -8,6 +8,8 @@
 #include <supla/channel_element.h>
 #include <time.h>
 
+#include <supla/channels/channel_state.h>
+#include "hvac_config.h"
 #include "weekly_schedule_common.h"
 #include "weekly_schedule_component.h"
 
@@ -15,7 +17,6 @@
 #define HVAC_BASE_FLAG_IGNORE_DEFAULT_HEAT_OR_COLD (1 << 1)
 
 namespace Supla {
-
 enum class LocalUILock : uint8_t {
   None = 0,
   Full = 1,
@@ -36,10 +37,23 @@ class HvacBase : public ChannelElement, public ActionHandler {
                     Supla::Control::OutputInterface *secondaryOutput = nullptr,
                     int channelNumber = -1);
   virtual ~HvacBase();
+  HvacBase *getHvacBase() override { return this; }
+  // Outgoing SupLAN metadata; internal/local HVAC function stays unchanged.
+  uint32_t supLanFunction() const;
+  ChannelReference bindingTarget(uint8_t field) const {
+    return config.reference(field == 0 ? config.PumpSwitch
+                                       : config.HeatOrColdSourceSwitch);
+  }
 
+#ifndef ARDUINO_ARCH_AVR
+  void onServerScopeMigration() override;
+#endif
   void onLoadConfig(SuplaDeviceClass *) override;
   void onLoadState() override;
   void onInit() override;
+  void onServerIdentityTransition() override {
+    refreshMainDependency();
+  }
   void onSaveState() override;
   void onRegistered(Supla::Protocol::SuplaSrpc *suplaSrpc) override;
   void iterateAlways() override;
@@ -54,9 +68,20 @@ class HvacBase : public ChannelElement, public ActionHandler {
   bool getRemainingCountdownTimerSec(uint32_t *remainingSec) const override;
   void purgeConfig() override;
 
+  uint8_t handleRemoteAction(uint32_t actionId, const uint8_t *params,
+                             size_t length) override;
   int32_t handleNewValueFromServer(TSD_SuplaChannelNewValue *newValue) override;
   uint8_t handleChannelConfig(TSD_ChannelConfig *config,
                               bool local = false) override;
+  // Local WWW submits only explicit reference edits. Other references are
+  // retained from canonical configuration, not its local projection.
+  enum class ReferenceField : uint8_t {
+    MainThermometer, AuxThermometer, BinarySensor, MasterThermostat,
+    PumpSwitch, HeatOrColdSourceSwitch
+  };
+  ChannelReference channelReference(ReferenceField field) const;
+  uint8_t handleLocalChannelConfig(TSD_ChannelConfig *config,
+                                  uint8_t referenceChanges);
   void handleSetChannelConfigResult(
       TSDS_SetChannelConfigResult *result) override;
   void handleChannelConfigFinished() override;
@@ -300,7 +325,8 @@ class HvacBase : public ChannelElement, public ActionHandler {
   bool isCoolingSubfunction() const;
 
   bool isFunctionSupported(_supla_int_t channelFunction) const;
-  bool isConfigValid(const TChannelConfig_HVAC *config) const;
+  bool isConfigValid(const TChannelConfig_HVAC *config,
+                     uint32_t function = 0) const;
   bool isWeeklyScheduleValid(TChannelConfig_WeeklySchedule *newSchedule,
                              bool isAltWeeklySchedule = false) const;
   bool isChannelThermometer(int16_t channelNo) const;
@@ -399,7 +425,8 @@ class HvacBase : public ChannelElement, public ActionHandler {
   void copyFullChannelConfigTo(TChannelConfig_HVAC *hvac) const;
   void turnOn();
   bool turnOnWeeklySchedlue();
-  void changeFunction(uint32_t newFunction, bool changedLocally);
+  void changeFunction(uint32_t newFunction, bool changedLocally,
+                      bool preserveReferences = false);
   _supla_int_t getChannelFunction();
 
   void addPrimaryOutput(Supla::Control::OutputInterface *output);
@@ -538,7 +565,32 @@ class HvacBase : public ChannelElement, public ActionHandler {
                               bool forAux = false);
   void fixTemperatureSetpoints();
   void storeLastWorkingMode();
-  void applyConfigWithoutValidation(const TChannelConfig_HVAC *hvacConfig);
+  uint8_t handleChannelConfigImpl(TSD_ChannelConfig *config, bool local,
+                                 uint8_t referenceChanges);
+  bool mergeLocalReferences(const TChannelConfig_HVAC &wire, uint8_t changes,
+                            HvacConfiguration *candidate) const;
+  void applyConfigWithoutValidation(const TChannelConfig_HVAC *hvacConfig,
+                                   uint8_t referenceChanges = 0xff);
+  bool applyFirmwareConfiguration(HvacConfiguration *candidate);
+  void rememberReadonlyLocalReferences();
+  int16_t localNumber(const ChannelReference &reference) const;
+  void initDefaultFunction();
+  HvacConfiguration defaultConfiguration(uint32_t function = 0);
+  bool persistConfiguration(const HvacConfiguration &candidate,
+                            uint32_t function, int8_t serverNone = -1,
+                            bool migration = false);
+#ifndef ARDUINO_ARCH_AVR
+  HvacServerNoneScope serverNoneProjection;
+#endif
+  void cleanupLegacyConfig();
+  // Volatile firmware readonly bindings, not canonical config references.
+  // 0xff means no proven local binding; remote IDs are never rebound.
+  uint8_t readonlyLocalChannels[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+  void reconcileChannelDependencies() override { refreshMainDependency(); }
+  ChannelState mainThermometerState();
+  ChannelState dependencyState(ChannelReference reference, uint8_t field);
+  void refreshMainDependency();
+  const Device::ServerIdentity *referenceIdentity() const;
   int32_t channelFunctionToIndex(int32_t channelFunction) const;
   void changeTemperatureSetpointsBy(int16_t tHeat, int16_t tCool);
   void updateTimerValue();
@@ -554,8 +606,8 @@ class HvacBase : public ChannelElement, public ActionHandler {
 
   int16_t getClosestValidTemperature(int16_t temperature) const;
 
-  TChannelConfig_HVAC config = {};
-  TChannelConfig_HVAC *initialConfig = nullptr;
+  HvacConfiguration config;
+  HvacConfiguration *initialConfig = nullptr;
   HvacWeeklySchedule *weeklyScheduleHelper = nullptr;
   // primaryOutput can be used for heating or cooling (cooling is supported
   // when secondaryOutput is not used, in such case "AUTO" mode is not

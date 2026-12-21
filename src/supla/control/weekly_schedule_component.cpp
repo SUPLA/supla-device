@@ -9,19 +9,6 @@
 namespace Supla {
 namespace Control {
 
-struct WeeklyScheduleComponents::State {
-  enum class LifecycleState : uint8_t {
-    Unassigned,
-    Assigned,
-    Started,
-  };
-
-  LifecycleState lifecycleState = LifecycleState::Unassigned;
-  WeeklyScheduleController *controller = nullptr;
-  WeeklyScheduleConfigHandler *configHandler = nullptr;
-  WeeklyScheduleProgramSource *programSource = nullptr;
-};
-
 static_assert(DayOfWeek_Sunday == 0 && DayOfWeek_Monday == 1 &&
                   DayOfWeek_Tuesday == 2 && DayOfWeek_Wednesday == 3 &&
                   DayOfWeek_Thursday == 4 && DayOfWeek_Friday == 5 &&
@@ -137,82 +124,69 @@ void WeeklyScheduleController::setWeeklyScheduleProgramSource(
 }
 
 WeeklyScheduleComponents::~WeeklyScheduleComponents() {
-  if (state_ != nullptr) {
-    state_->configHandler = nullptr;
-    state_->programSource = nullptr;
-    delete state_->controller;
-    state_->controller = nullptr;
-    delete state_;
-    state_ = nullptr;
-  }
+  delete controller_;
 }
 
 bool WeeklyScheduleComponents::set(
     WeeklyScheduleController *controller,
     WeeklyScheduleConfigHandler *configHandler,
     WeeklyScheduleProgramSource *programSource) {
-  if (state_ == nullptr) {
-    state_ = new State;
-  }
-
-  bool sameComponents = controller == state_->controller &&
-                        configHandler == state_->configHandler &&
-                        programSource == state_->programSource;
-  if (state_->lifecycleState == State::LifecycleState::Started) {
-    return sameComponents;
-  }
-  if (state_->lifecycleState != State::LifecycleState::Unassigned &&
-      sameComponents) {
+  if (controller == nullptr) {
+    if (configHandler != nullptr || programSource != nullptr || isStarted()) {
+      return false;
+    }
+    delete controller_;
+    controller_ = nullptr;
     return true;
   }
-  if (controller != state_->controller) {
-    state_->configHandler = nullptr;
-    state_->programSource = nullptr;
-    delete state_->controller;
-    state_->controller = controller;
+  bool sameComponents = controller == controller_ &&
+                        configHandler == controller->configHandler_ &&
+                        programSource == controller->programSource_;
+  if (controller_ != nullptr && controller_->started_) {
+    return sameComponents;
   }
-  state_->configHandler = configHandler;
-  state_->programSource = programSource;
-  if (state_->controller != nullptr) {
-    state_->controller->setWeeklyScheduleProgramSource(
-        state_->programSource);
+  if (sameComponents) {
+    return true;
   }
-  state_->lifecycleState = State::LifecycleState::Assigned;
+  if (controller != controller_) {
+    delete controller_;
+    controller_ = controller;
+  }
+  controller_->configHandler_ = configHandler;
+  controller_->setWeeklyScheduleProgramSource(programSource);
   return true;
 }
 
 void WeeklyScheduleComponents::loadConfig() {
-  if (state_ == nullptr) {
+  if (controller_ == nullptr) {
     return;
   }
-  state_->lifecycleState = State::LifecycleState::Started;
-  if (state_->configHandler != nullptr) {
-    state_->configHandler->onLoadConfig();
+  controller_->started_ = true;
+  if (controller_->configHandler_ != nullptr) {
+    controller_->configHandler_->onLoadConfig();
   }
 }
 
 bool WeeklyScheduleComponents::isAssigned() const {
-  return state_ != nullptr &&
-         state_->lifecycleState != State::LifecycleState::Unassigned;
+  return controller_ != nullptr;
 }
 
 bool WeeklyScheduleComponents::isStarted() const {
-  return state_ != nullptr &&
-         state_->lifecycleState == State::LifecycleState::Started;
+  return controller_ != nullptr && controller_->started_;
 }
 
 WeeklyScheduleController *WeeklyScheduleComponents::getController() const {
-  return state_ == nullptr ? nullptr : state_->controller;
+  return controller_;
 }
 
 WeeklyScheduleConfigHandler *
 WeeklyScheduleComponents::getConfigHandler() const {
-  return state_ == nullptr ? nullptr : state_->configHandler;
+  return controller_ == nullptr ? nullptr : controller_->configHandler_;
 }
 
 WeeklyScheduleProgramSource *
 WeeklyScheduleComponents::getProgramSource() const {
-  return state_ == nullptr ? nullptr : state_->programSource;
+  return controller_ == nullptr ? nullptr : controller_->programSource_;
 }
 
 bool ExternalManagedWeeklySchedule::canActivate() const {

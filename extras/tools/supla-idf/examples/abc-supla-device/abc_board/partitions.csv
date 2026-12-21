@@ -1,0 +1,4 @@
+nvs,data,nvs,0x9000,12K,
+otadata,data,ota,0xc000,8K,
+ota_0,app,ota_0,0x10000,896K,
+ota_1,app,ota_1,0xf0000,896K,

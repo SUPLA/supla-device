@@ -1,4 +1,4 @@
-FROM ubuntu:25.10
+FROM ubuntu:26.04
 LABEL maintainer="Krzysztof Lewandowski <krzysiek@supla.org>"
 
 # Install required packages
@@ -15,6 +15,11 @@ WORKDIR /supla
 
 # Download and install FreeRTOS
 RUN git clone https://github.com/FreeRTOS/FreeRTOS.git --recurse-submodules
+
+# Cache the sources used by host tests (includes GoogleMock).
+RUN git clone --branch v1.17.0 --depth 1 \
+    https://github.com/google/googletest.git /supla/googletest
+ENV SUPLA_GOOGLETEST_SOURCE_DIR="/supla/googletest"
 
 # Download supla-device
 RUN git clone https://github.com/SUPLA/supla-device.git && mkdir projects

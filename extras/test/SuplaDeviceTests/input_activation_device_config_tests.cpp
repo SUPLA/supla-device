@@ -117,6 +117,59 @@ TEST_F(InputActivationDeviceConfigTests, UnregisteredFieldIsIgnored) {
 }
 
 TEST_F(InputActivationDeviceConfigTests,
+       SkipsUnregisteredFieldBeforeInputMode) {
+  NiceMock<ConfigMock> storage;
+  ConfigChangeObserver observer;
+  Supla::Device::InputActivationConfig storedConfig = {.mode = kGnd};
+  expectInputBlob(storage, &storedConfig, true);
+  Supla::Device::RemoteDeviceConfig::RegisterConfigField(
+      SUPLA_DEVICE_CONFIG_FIELD_INPUT_ACTIVATION);
+
+  auto config = incoming(kBoth, kVcc);
+  config.Fields |= SUPLA_DEVICE_CONFIG_FIELD_STATUS_LED;
+  config.AvailableFields = config.Fields;
+  const TDeviceConfig_StatusLed statusLed = {};
+  std::memmove(config.Config + sizeof(statusLed), config.Config,
+               config.ConfigSize);
+  std::memcpy(config.Config, &statusLed, sizeof(statusLed));
+  config.ConfigSize += sizeof(statusLed);
+
+  EXPECT_CALL(storage,
+              setBlob(StrEq(Supla::ConfigTag::InputActivationCfgTag), _, _))
+      .WillOnce(::testing::Return(true));
+  EXPECT_CALL(storage, saveWithDelay(1000));
+
+  Supla::Device::RemoteDeviceConfig remoteConfig;
+  remoteConfig.processConfig(&config);
+
+  EXPECT_EQ(remoteConfig.getResultCode(), SUPLA_CONFIG_RESULT_TRUE);
+  EXPECT_EQ(observer.notificationCount, 1);
+}
+
+TEST_F(InputActivationDeviceConfigTests,
+       RejectsInvalidSizeBeforeApplyingFields) {
+  NiceMock<ConfigMock> storage;
+  ConfigChangeObserver observer;
+  Supla::Device::RemoteDeviceConfig::RegisterConfigField(
+      SUPLA_DEVICE_CONFIG_FIELD_INPUT_ACTIVATION);
+  auto config = incoming(kBoth, kVcc);
+  ++config.ConfigSize;
+
+  EXPECT_CALL(storage,
+              getBlob(StrEq(Supla::ConfigTag::InputActivationCfgTag), _, _))
+      .Times(0);
+  EXPECT_CALL(storage,
+              setBlob(StrEq(Supla::ConfigTag::InputActivationCfgTag), _, _))
+      .Times(0);
+
+  Supla::Device::RemoteDeviceConfig remoteConfig;
+  remoteConfig.processConfig(&config);
+
+  EXPECT_EQ(remoteConfig.getResultCode(), SUPLA_CONFIG_RESULT_DATA_ERROR);
+  EXPECT_EQ(observer.notificationCount, 0);
+}
+
+TEST_F(InputActivationDeviceConfigTests,
        RegisteredFieldWithInvalidPropertiesIsNotSerialized) {
   Supla::Device::RemoteDeviceConfig::SetInputActivationPropertiesForTests({});
   Supla::Device::RemoteDeviceConfig::RegisterConfigField(

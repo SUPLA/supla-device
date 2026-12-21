@@ -7,6 +7,7 @@
 #include <supla/supla_lib_config.h>
 #include <string.h>
 #include <supla/log_wrapper.h>
+#include <supla/log_indent.h>
 #include <SuplaDevice.h>
 #include <stdio.h>
 
@@ -14,6 +15,10 @@ Supla::Client::Client() {
 }
 
 Supla::Client::~Client() {
+}
+
+bool Supla::Client::isSecure() const {
+  return false;
 }
 
 Supla::ConnectionError Supla::Client::getConnectionError() const {
@@ -33,20 +38,27 @@ int Supla::Client::connect(IPAddress ip, uint16_t port) {
 }
 
 int Supla::Client::connect(const char *host, uint16_t port) {
+  logConnecting(host, port);
+  return connectImp(host, port);
+}
+
+Supla::Client::ConnectResult Supla::Client::connectStep(
+    const char *host, uint16_t port) {
+  return connect(host, port) == 1 ? ConnectResult::Connected
+                                 : ConnectResult::Failed;
+}
+
+void Supla::Client::logConnecting(const char *host, uint16_t port) const {
   if (sslEnabled) {
     if (!isCertificateValidationEnabled()) {
       SUPLA_LOG_WARNING(
-              "Connecting without certificate validation (INSECURE)");
+              "TLS: certificate verification disabled (INSECURE)");
     }
   }
 
-  SUPLA_LOG_INFO(
-            "Establishing %sencrypted connection with: %s (port: %d)",
-            sslEnabled ? "" : "NOT ",
-            host,
-            port);
-
-  return connectImp(host, port);
+  SUPLA_LOG_INFO("Connecting to %s:%u (%s)", host,
+                 static_cast<unsigned int>(port),
+                 sslEnabled ? "TLS" : "plain TCP");
 }
 
 size_t Supla::Client::write(uint8_t data) {

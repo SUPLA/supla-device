@@ -1,13 +1,19 @@
 // SPDX-FileCopyrightText: AC SOFTWARE SP. Z O.O.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <config_key_collector.h>
+#include <config_mock.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
-#include <supla/storage/key_value.h>
-#include <supla-common/proto.h>
 #include <stdio.h>
+#include <supla-common/proto.h>
+#include <supla/storage/canonical_config.h>
+#include <supla/storage/key_value.h>
+
 #include <array>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include "supla/storage/config.h"
 
@@ -17,10 +23,48 @@ class KeyValueTest : public Supla::KeyValue {
     return true;
   };
   void removeAll() override {};
-  int getBlobSizeForTest(const char* key) {
+  int getBlobSizeForTest(const char *key) {
     return getBlobSize(key);
   }
 };
+
+namespace {
+class CheckedRemovalConfig : public Supla::KeyValue {
+ public:
+  bool init() override {
+    return true;
+  }
+  bool commit() override {
+    ++commits;
+    return true;
+  }
+  void removeAll() override {
+    ++removals;
+    if (!failErase) removeAllMemory();
+  }
+  int removals = 0;
+  int commits = 0;
+  bool failErase = false;
+};
+}  // namespace
+
+TEST(KeyValueResetTests, CheckedRemovalHonorsExistingBackendOverride) {
+  CheckedRemovalConfig config;
+  const char data[32] = {42};
+  ASSERT_TRUE(config.setBlob("sl-root", data, sizeof(data)));
+  EXPECT_TRUE(config.removeAllChecked());
+  EXPECT_EQ(config.removals, 1);
+  EXPECT_EQ(config.commits, 1);
+}
+TEST(KeyValueResetTests, RetainedKvRecordsCannotReportSuccessfulRemoval) {
+  CheckedRemovalConfig config;
+  const char data[32] = {42};
+  ASSERT_TRUE(config.setBlob("sl-root", data, sizeof(data)));
+  config.failErase = true;
+  EXPECT_FALSE(config.removeAllChecked());
+  EXPECT_EQ(config.removals, 1);
+  EXPECT_EQ(config.commits, 0);
+}
 
 TEST(KeyValueElementTests, isKeyEqualTest) {
   Supla::KeyValueElement kve("secret");
@@ -375,7 +419,7 @@ TEST(KeyValueTests, integrationTest) {
   EXPECT_EQ(dataWritten,
             15 + 1 + 2 + 13 +     // wifissid
                 15 + 1 + 2 + 7 +  // passwdf
-                15 + 1 + 2 + 4);    // suplaport
+                15 + 1 + 2 + 4);  // suplaport
 
   KeyValueTest kvStorageRestored;
   EXPECT_TRUE(kvStorageRestored.initFromMemory(buffer, dataWritten));
@@ -412,8 +456,7 @@ TEST(KeyValueTests, initFromMemoryRollsBackAfterPartialParseAndCanBeRetried) {
   ASSERT_EQ(validSize, firstRecordSize + SUPLA_STORAGE_KEY_SIZE + 1 + 2 + 4);
 
   std::array<uint8_t, 128> malformedBuffer = {};
-  const size_t malformedSize =
-      firstRecordSize + secondRecordHeaderAndOneByte;
+  const size_t malformedSize = firstRecordSize + secondRecordHeaderAndOneByte;
   std::memcpy(malformedBuffer.data(), validBuffer.data(), malformedSize);
 
   KeyValueTest storage;
@@ -429,6 +472,106 @@ TEST(KeyValueTests, initFromMemoryRollsBackAfterPartialParseAndCanBeRetried) {
   EXPECT_EQ(resultU8, 11);
   EXPECT_TRUE(storage.getUInt32("rollback_second", &resultU32));
   EXPECT_EQ(resultU32, 22);
+}
+
+TEST(KeyValueTests, initFromMemoryRejectsUnterminatedAndZeroLengthStrings) {
+  constexpr size_t firstRecordSize = SUPLA_STORAGE_KEY_SIZE + 1 + 2 + 1;
+  constexpr size_t stringSizeOffset =
+      firstRecordSize + SUPLA_STORAGE_KEY_SIZE + 1;
+
+  KeyValueTest source;
+  ASSERT_TRUE(source.setString("empty", ""));
+  ASSERT_TRUE(source.setUInt8("first", 7));
+
+  std::array<uint8_t, 128> validBuffer = {};
+  const size_t validSize =
+      source.serializeToMemory(validBuffer.data(), validBuffer.size());
+  ASSERT_EQ(validSize, firstRecordSize + SUPLA_STORAGE_KEY_SIZE + 1 + 2 + 1);
+
+  KeyValueTest storage;
+  auto malformedBuffer = validBuffer;
+  malformedBuffer[validSize - 1] = 'x';
+  EXPECT_FALSE(storage.initFromMemory(malformedBuffer.data(), validSize));
+  uint8_t firstValue = 0;
+  EXPECT_FALSE(storage.getUInt8("first", &firstValue));
+
+  malformedBuffer = validBuffer;
+  malformedBuffer[stringSizeOffset] = 0;
+  malformedBuffer[stringSizeOffset + 1] = 0;
+  EXPECT_FALSE(storage.initFromMemory(malformedBuffer.data(), validSize));
+  EXPECT_FALSE(storage.getUInt8("first", &firstValue));
+
+  malformedBuffer = validBuffer;
+  malformedBuffer[stringSizeOffset] = 2;
+  EXPECT_FALSE(storage.initFromMemory(malformedBuffer.data(), validSize));
+  EXPECT_FALSE(storage.getUInt8("first", &firstValue));
+
+  ASSERT_TRUE(storage.initFromMemory(validBuffer.data(), validSize));
+  char emptyValue[1] = {};
+  EXPECT_TRUE(storage.getString("empty", emptyValue, sizeof(emptyValue)));
+  EXPECT_STREQ(emptyValue, "");
+  EXPECT_TRUE(storage.getUInt8("first", &firstValue));
+  EXPECT_EQ(firstValue, 7);
+}
+
+TEST(KeyValueTests, blobAndStringAreLimitedByFormatSizeField) {
+  KeyValueTest source;
+  std::vector<char> blob(SUPLA_STORAGE_MAX_VALUE_SIZE + 1, 'b');
+  EXPECT_FALSE(source.setBlob("too_big", blob.data(), blob.size()));
+  std::string longString(SUPLA_STORAGE_MAX_VALUE_SIZE, 's');
+  EXPECT_FALSE(source.setString("too_long", longString.c_str()));
+
+  ASSERT_TRUE(source.setBlob("max_blob", blob.data(), blob.size() - 1));
+  longString.pop_back();
+  ASSERT_TRUE(source.setString("max_string", longString.c_str()));
+
+  // Rejected keys must not break serialization of the rest.
+  std::vector<uint8_t> buffer(256 * 1024);
+  bool success = false;
+  const size_t dataSize =
+      source.serializeToMemory(buffer.data(), buffer.size(), &success);
+  ASSERT_TRUE(success);
+
+  KeyValueTest restored;
+  ASSERT_TRUE(restored.initFromMemory(buffer.data(), dataSize));
+  EXPECT_EQ(restored.getBlobSizeForTest("max_blob"),
+            static_cast<int>(SUPLA_STORAGE_MAX_VALUE_SIZE));
+  EXPECT_EQ(restored.getStringSize("max_string"),
+            static_cast<int>(SUPLA_STORAGE_MAX_VALUE_SIZE));
+  EXPECT_EQ(restored.getBlobSizeForTest("too_big"), -1);
+  EXPECT_EQ(restored.getStringSize("too_long"), -1);
+}
+
+TEST(KeyValueTests, serializeToMemorySkipsElementsWithoutValue) {
+  KeyValueTest source;
+  ASSERT_TRUE(source.setUInt8("valid", 7));
+  EXPECT_FALSE(source.setString("unset", nullptr));
+
+  std::array<uint8_t, 128> buffer = {};
+  bool success = false;
+  const size_t dataSize =
+      source.serializeToMemory(buffer.data(), buffer.size(), &success);
+  EXPECT_TRUE(success);
+  EXPECT_EQ(dataSize, SUPLA_STORAGE_KEY_SIZE + 1 + 2 + 1);
+}
+
+TEST(KeyValueTests, serializeToMemoryReportsIncompleteOutput) {
+  KeyValueTest source;
+  ASSERT_TRUE(source.setUInt8("first", 1));
+  ASSERT_TRUE(source.setUInt8("second", 2));
+
+  constexpr size_t recordSize = SUPLA_STORAGE_KEY_SIZE + 1 + 2 + 1;
+  std::array<uint8_t, 128> buffer = {};
+
+  bool success = false;
+  EXPECT_EQ(source.serializeToMemory(buffer.data(), buffer.size(), &success),
+            2 * recordSize);
+  EXPECT_TRUE(success);
+
+  success = true;
+  EXPECT_EQ(source.serializeToMemory(buffer.data(), recordSize, &success),
+            recordSize);
+  EXPECT_FALSE(success);
 }
 
 TEST(KeyValueTests, initFromMemoryRejectsNonEmptyStorageWithoutClearingIt) {
@@ -579,7 +722,6 @@ TEST(KeyValueTests, variousKVChecks) {
   EXPECT_STREQ(buf, "altpass");
 }
 
-
 TEST(KeyValueTests, addEraseAddTest) {
   KeyValueTest kvStorage;
 
@@ -649,4 +791,191 @@ TEST(KeyValueTests, addEraseAddTest) {
   EXPECT_TRUE(kvStorage.setInt32("key100", 5000));
   EXPECT_TRUE(kvStorage.getInt32("key100", &result32));
   EXPECT_EQ(result32, 5000);
+}
+
+TEST(KeyValueTests, SerializationFailsInsteadOfSilentlyOmittingLargeElement) {
+  KeyValueTest config;
+  ASSERT_TRUE(config.setString("first", "small"));
+  std::array<char, 100> value = {};
+  ASSERT_TRUE(config.setBlob("large", value.data(), value.size()));
+  std::array<uint8_t, 64> buffer = {};
+  EXPECT_EQ(config.serializeToMemory(buffer.data(), buffer.size()), SIZE_MAX);
+}
+
+TEST(KeyValueIterationTests, FiltersSubstringsAndReportsAllStoredTypes) {
+  KeyValueTest config;
+  ASSERT_TRUE(config.setInt8("sl-i8", -12));
+  ASSERT_TRUE(config.setUInt8("sl-u8", 250));
+  ASSERT_TRUE(config.setInt32("sl-i32", -12345));
+  ASSERT_TRUE(config.setUInt32("sl-u32", 12345));
+  ASSERT_TRUE(config.setString("sl-text", "value"));
+  ASSERT_TRUE(config.setBlob("12_hvac_cfg2", "abc", 3));
+  using Type = Supla::ConfigValueType;
+  using Result = Supla::ConfigIterationResult;
+  ConfigKeyCollector found;
+  EXPECT_EQ(config.forEachKey("", found.collect, &found), Result::COMPLETED);
+  EXPECT_EQ(found.visits, 6);
+  EXPECT_EQ(found.keys.at("sl-i8"), Type::INT8);
+  EXPECT_EQ(found.keys.at("sl-u8"), Type::UINT8);
+  EXPECT_EQ(found.keys.at("sl-i32"), Type::INT32);
+  EXPECT_EQ(found.keys.at("sl-u32"), Type::UINT32);
+  EXPECT_EQ(found.keys.at("sl-text"), Type::STRING);
+  EXPECT_EQ(found.keys.at("12_hvac_cfg2"), Type::BLOB);
+  for (const auto filter : {"hvac_cfg2", "hvac_", "_cfg"}) {
+    ConfigKeyCollector match;
+    EXPECT_EQ(config.forEachKey(filter, match.collect, &match),
+              Result::COMPLETED);
+    EXPECT_EQ(match.visits, 1);
+    EXPECT_EQ(match.keys.begin()->first, "12_hvac_cfg2");
+  }
+  for (const auto filter : {"HVAC", "missing", "hvac*"}) {
+    ConfigKeyCollector match;
+    EXPECT_EQ(config.forEachKey(filter, match.collect, &match),
+              Result::COMPLETED);
+    EXPECT_EQ(match.visits, 0);
+  }
+}
+
+TEST(KeyValueIterationTests, EmptyStopAndInvalidArgumentsAreDistinct) {
+  KeyValueTest config;
+  ConfigKeyCollector found;
+  using Result = Supla::ConfigIterationResult;
+  EXPECT_EQ(config.forEachKey("", found.collect, &found), Result::COMPLETED);
+  EXPECT_EQ(found.visits, 0);
+  ASSERT_TRUE(config.setString("one", "value"));
+  ASSERT_TRUE(config.setString("two", "value"));
+  found.stopAfter = 1;
+  EXPECT_EQ(config.forEachKey("", found.collect, &found), Result::STOPPED);
+  EXPECT_EQ(found.visits, 1);
+  EXPECT_EQ(config.forEachKey(nullptr, found.collect, &found), Result::ERROR);
+  EXPECT_EQ(config.forEachKey("", nullptr, &found), Result::ERROR);
+  EXPECT_EQ(
+      config.forEachKey(
+          "",
+          [](const char *, Supla::ConfigValueType, void *) { return false; },
+          nullptr),
+      Result::STOPPED);
+}
+
+TEST(KeyValueIterationTests, UnsupportedBackendCannotMasqueradeAsEmptyStorage) {
+  ConfigMock config;
+  ConfigKeyCollector found;
+  EXPECT_EQ(config.Supla::Config::forEachKey("", found.collect, &found),
+            Supla::ConfigIterationResult::UNSUPPORTED);
+  EXPECT_EQ(found.visits, 0);
+}
+
+namespace {
+struct CommitRecord {
+  uint32_t function = SUPLA_CHANNELFNC_POWERSWITCH;
+  uint32_t value = 42;
+};
+class CommitConfig : public Supla::KeyValue {
+ public:
+  bool init() override {
+    return true;
+  }
+  bool setBlob(const char *key, const char *data, size_t size) override {
+    return !failBlob && KeyValue::setBlob(key, data, size);
+  }
+  bool setInt32(const char *key, int32_t value) override {
+    return !failFunction && KeyValue::setInt32(key, value);
+  }
+  int getBlobSize(const char *key) override {
+    ++reads;
+    return KeyValue::getBlobSize(key);
+  }
+  bool getBlob(const char *key, char *data, size_t size) override {
+    ++reads;
+    return KeyValue::getBlob(key, data, size);
+  }
+  bool getInt32(const char *key, int32_t *value) override {
+    ++reads;
+    return KeyValue::getInt32(key, value);
+  }
+  bool commit() override {
+    ++commits;
+    if (failCommit) return false;
+    diskSize = serializeToMemory(disk.data(), disk.size());
+    return diskSize != SIZE_MAX;
+  }
+  void reboot() {
+    removeAllMemory();
+    ASSERT_TRUE(initFromMemory(disk.data(), diskSize));
+  }
+  bool failBlob = false;
+  bool failFunction = false;
+  bool failCommit = false;
+  int reads = 0;
+  int commits = 0;
+  std::array<uint8_t, 256> disk = {};
+  size_t diskSize = 0;
+};
+}  // namespace
+
+TEST(CanonicalConfigTests, LegacyMigrationCommitsAndConfirmsRecord) {
+  CommitConfig cfg;
+  CommitRecord record;
+  ASSERT_TRUE(
+      Supla::StorageDetail::persistCanonicalConfig("record", record, 0));
+  EXPECT_EQ(cfg.reads, 2);
+  EXPECT_EQ(cfg.commits, 1);
+  cfg.reboot();
+  CommitRecord restored;
+  ASSERT_TRUE(cfg.getBlob(
+      "record", reinterpret_cast<char *>(&restored), sizeof(restored)));
+  EXPECT_EQ(restored.function, record.function);
+  EXPECT_EQ(restored.value, record.value);
+  EXPECT_EQ(cfg.getChannelFunction(0), record.function);
+}
+
+TEST(CanonicalConfigTests, FailedWriteOrCommitHasNoRollbackAndRetrySavesAgain) {
+  for (int failure = 0; failure < 3; ++failure) {
+    CommitConfig cfg;
+    CommitRecord record;
+    cfg.failFunction = failure == 0;
+    cfg.failBlob = failure == 1;
+    cfg.failCommit = failure == 2;
+    EXPECT_FALSE(
+        Supla::StorageDetail::persistCanonicalConfig("record", record, 0));
+    EXPECT_EQ(cfg.reads, 0);
+    cfg.failFunction = cfg.failBlob = cfg.failCommit = false;
+    const int commits = cfg.commits;
+    ASSERT_TRUE(
+        Supla::StorageDetail::persistCanonicalConfig("record", record, 0));
+    EXPECT_EQ(cfg.commits, commits + 1);
+    EXPECT_EQ(cfg.reads, 2);
+    cfg.reboot();
+    CommitRecord restored;
+    ASSERT_TRUE(cfg.getBlob(
+        "record", reinterpret_cast<char *>(&restored), sizeof(restored)));
+    EXPECT_EQ(restored.value, record.value);
+    EXPECT_EQ(cfg.getChannelFunction(0), record.function);
+  }
+}
+
+TEST(CanonicalConfigTests, LaterCommitCanPersistPreviouslyRejectedCandidate) {
+  CommitConfig cfg;
+  CommitRecord record;
+  cfg.failCommit = true;
+  EXPECT_FALSE(
+      Supla::StorageDetail::persistCanonicalConfig("record", record, 0));
+  cfg.failCommit = false;
+  ASSERT_TRUE(cfg.setUInt32("other", 7));
+  ASSERT_TRUE(cfg.commit());
+  cfg.reboot();
+  CommitRecord restored;
+  ASSERT_TRUE(cfg.getBlob(
+      "record", reinterpret_cast<char *>(&restored), sizeof(restored)));
+  EXPECT_EQ(restored.value, record.value);
+}
+
+TEST(KeyValueResetTests, KeyRemovalIsIdempotentAndRejectsInvalidKeys) {
+  KeyValueTest config;
+  EXPECT_FALSE(config.eraseKey(nullptr));
+  EXPECT_FALSE(config.eraseKey(""));
+  EXPECT_TRUE(config.eraseKey("missing"));
+  ASSERT_TRUE(config.setUInt32("key", 7));
+  EXPECT_TRUE(config.eraseKey("key"));
+  EXPECT_TRUE(config.eraseKey("key"));
 }

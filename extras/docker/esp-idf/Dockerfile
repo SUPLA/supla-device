@@ -14,11 +14,13 @@ RUN mkdir supla
 WORKDIR /supla
 
 # Download and install ESP-IDF
+ARG IDF_TARGETS=esp32
 RUN mkdir esp && \
     cd esp && \
     git clone --recursive https://github.com/espressif/esp-idf.git && \
     cd esp-idf && \
-    ./install.sh all
+    ./install.sh "${IDF_TARGETS}" && \
+    rm -rf "${IDF_TOOLS_PATH:-$HOME/.espressif}/dist"
 
 # Download supla-device
 RUN git clone --recursive https://github.com/SUPLA/supla-device.git && \

@@ -1114,7 +1114,6 @@ TEST_F(HtmlCaptureTest, RelayRollerShutterPairExposesBothRelayEngines) {
 
   EXPECT_EQ(10000u, primaryRelay->getStoredTurnOnDurationMs());
   EXPECT_EQ(500u, secondaryRelay->getStoredTurnOnDurationMs());
-  Supla::Channel::resetToDefaults();
 }
 
 TEST_F(HtmlCaptureTest, TimeParametersRendersClockControls) {
@@ -1545,7 +1544,7 @@ TEST_F(HtmlCaptureTest, EmPhaseLedParametersRendersSupportedOptions) {
   EXPECT_THAT(sendHtml, HasSubstr("em_phase_power"));
 }
 
-TEST_F(HtmlCaptureTest, ModbusParametersRendersSerialAndNetworkSelectors) {
+TEST_F(HtmlCaptureTest, ModbusParametersRendersSerialAndHidesNetworkSelectors) {
   SenderMock sender;
   sendHtml.clear();
 
@@ -1591,7 +1590,7 @@ TEST_F(HtmlCaptureTest, ModbusParametersRendersSerialAndNetworkSelectors) {
   EXPECT_THAT(sendHtml, HasSubstr("Modbus serial mode"));
   EXPECT_THAT(sendHtml, HasSubstr("Baudrate"));
   EXPECT_THAT(sendHtml, HasSubstr("Stop bits"));
-  EXPECT_THAT(sendHtml, HasSubstr("Modbus network mode"));
+  EXPECT_THAT(sendHtml, Not(HasSubstr("Modbus network mode")));
   EXPECT_THAT(
       sendHtml,
       HasSubstr("<option value=\"1\" selected>Master (client)</option>"));
@@ -1602,7 +1601,9 @@ TEST_F(HtmlCaptureTest, ModbusParametersRendersSerialAndNetworkSelectors) {
   EXPECT_THAT(sendHtml,
               HasSubstr("<option value=\"57600\" selected>57600</option>"));
   EXPECT_THAT(sendHtml, HasSubstr("<option value=\"2\" selected>2</option>"));
-  EXPECT_THAT(sendHtml, HasSubstr("<option value=\"1\" selected>TCP</option>"));
+  EXPECT_THAT(sendHtml, Not(HasSubstr("mb_network_mode")));
+  EXPECT_THAT(sendHtml, Not(HasSubstr("TCP")));
+  EXPECT_THAT(sendHtml, Not(HasSubstr("UDP")));
 }
 
 TEST_F(HtmlCaptureTest,
@@ -2093,8 +2094,6 @@ TEST_F(HtmlCaptureTest, ChannelFunctionParametersRenderRelayRollerPairFields) {
   EXPECT_THAT(sendHtml, HasSubstr(">Light switch</option>"));
   EXPECT_THAT(sendHtml, HasSubstr(">Roller shutter</option>"));
   EXPECT_THAT(sendHtml, HasSubstr(">Facade blind</option>"));
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST_F(HtmlCaptureTest,
@@ -2135,8 +2134,6 @@ TEST_F(HtmlCaptureTest,
   EXPECT_THAT(sendHtml, HasSubstr(">Light switch</option>"));
   EXPECT_THAT(sendHtml, Not(HasSubstr(">Roller shutter</option>")));
   EXPECT_THAT(sendHtml, Not(HasSubstr(">Facade blind</option>")));
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST_F(HtmlCaptureTest,
@@ -2166,8 +2163,6 @@ TEST_F(HtmlCaptureTest,
   EXPECT_EQ(pair.getSecondaryChannel()->getDefaultFunction(),
             SUPLA_CHANNELFNC_LIGHTSWITCH);
   EXPECT_TRUE(pair.isInRollerShutterMode());
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST_F(HtmlCaptureTest, ChannelFunctionParametersSetRelayRollerPairSecondary) {
@@ -2192,8 +2187,6 @@ TEST_F(HtmlCaptureTest, ChannelFunctionParametersSetRelayRollerPairSecondary) {
   EXPECT_EQ(pair.getSecondaryChannel()->getDefaultFunction(),
             SUPLA_CHANNELFNC_POWERSWITCH);
   EXPECT_TRUE(pair.isInRelayMode());
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST_F(HtmlCaptureTest,
@@ -2215,8 +2208,6 @@ TEST_F(HtmlCaptureTest,
             SUPLA_CHANNELFNC_LIGHTSWITCH);
   EXPECT_EQ(pair.getSecondaryChannel()->getDefaultFunction(),
             SUPLA_CHANNELFNC_LIGHTSWITCH);
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST_F(HtmlCaptureTest,
@@ -2266,8 +2257,6 @@ TEST_F(HtmlCaptureTest,
   time.advance(501);
   relay.iterateAlways();
   EXPECT_FALSE(relay.getChannel()->getValueBool());
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST_F(HtmlCaptureTest,
@@ -2351,8 +2340,60 @@ TEST_F(HtmlCaptureTest,
   time.advance(501);
   pair.iterateAlways();
   EXPECT_FALSE(pair.getSecondaryChannel()->getValueBool());
+}
 
-  Supla::Channel::resetToDefaults();
+TEST_F(HtmlCaptureTest, HvacTemperatureResponsesPreserveMappingAndEmptyValues) {
+  NiceMock<ConfigMock> cfg;
+  OutputSimulatorWithCheck output;
+  SimpleTime time;
+  Supla::Control::HvacBase hvac(&output);
+
+  class PendingParameters : public Supla::Html::HvacParameters {
+   public:
+    explicit PendingParameters(Supla::Control::HvacBase* hvac)
+        : HvacParameters(hvac) {}
+    ~PendingParameters() override {
+      delete config;
+      delete newValue;
+    }
+    const THVACTemperatureCfg& temperatures() const {
+      return hvacConfig->Temperatures;
+    }
+  } param(&hvac);
+
+  const char* tags[] = {"t_freeze", "t_eco", "t_comfort", "t_boost", "t_heat",
+                        "t_hister", "t_below", "t_above", "t_aux_min",
+                        "t_aux_max"};
+  const unsigned int types[] = {
+      TEMPERATURE_FREEZE_PROTECTION, TEMPERATURE_ECO, TEMPERATURE_COMFORT,
+      TEMPERATURE_BOOST, TEMPERATURE_HEAT_PROTECTION, TEMPERATURE_HISTERESIS,
+      TEMPERATURE_BELOW_ALARM, TEMPERATURE_ABOVE_ALARM,
+      TEMPERATURE_AUX_MIN_SETPOINT, TEMPERATURE_AUX_MAX_SETPOINT};
+  const char* values[] = {"-12.3", "17.5", "21.0", "25.5", "35.0",
+                          "0.4", "-5.0", "40.2", "18.0", "29.5"};
+  const int16_t expected[] = {-1230, 1750, 2100, 2550, 3500,
+                              40, -500, 4020, 1800, 2950};
+
+  for (size_t i = 0; i < sizeof(tags) / sizeof(tags[0]); ++i) {
+    SCOPED_TRACE(tags[i]);
+    char key[16] = {};
+    hvac.generateKey(key, tags[i]);
+    ASSERT_TRUE(param.handleResponse(key, values[i]));
+    EXPECT_EQ(expected[i], Supla::Control::HvacBase::getTemperatureFromStruct(
+                               &param.temperatures(), types[i]));
+    ASSERT_TRUE(param.handleResponse(key, ""));
+    EXPECT_EQ(expected[i], Supla::Control::HvacBase::getTemperatureFromStruct(
+                               &param.temperatures(), types[i]));
+  }
+
+  // Later fields must not overwrite values handled earlier in the same form.
+  for (size_t i = 0; i < sizeof(tags) / sizeof(tags[0]); ++i) {
+    EXPECT_EQ(expected[i], Supla::Control::HvacBase::getTemperatureFromStruct(
+                               &param.temperatures(), types[i]));
+  }
+  EXPECT_FALSE(param.handleResponse("0_t_unknown", "19.0"));
+  EXPECT_FALSE(param.handleResponse("1_t_eco", "19.0"));
+  EXPECT_TRUE(param.handleResponse("0_aux_ctrl", "on"));
 }
 
 TEST_F(HtmlCaptureTest, HvacParametersRendersBasicThermostatFields) {

@@ -18,11 +18,13 @@ class RelayHvacAggregator : public Element {
     HvacBase *hvac = nullptr;
     HvacPtr *nextPtr = nullptr;
     uint32_t lastSeenTimestamp = 0;
+    bool activeDemand = false;
   };
 
   static RelayHvacAggregator *GetInstance(int relayChannelNumber);
   static RelayHvacAggregator *Add(int relayChannelNumber, Relay *relay);
   static bool Remove(int relayChannelNumber);
+  static uint32_t topologyRevision();
   static void UnregisterHvac(HvacBase *hvac);
 
   void registerHvac(HvacBase *hvac);

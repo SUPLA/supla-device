@@ -9,6 +9,7 @@
 #include <supla-common/proto.h>
 #include <supla/uptime.h>
 #include <supla/protocol/mqtt_topic.h>
+#include <supla/protocol/mqtt/discovery_json.h>
 #include <supla/protocol/mqtt_channel_handler.h>
 #include <supla/element.h>
 
@@ -18,59 +19,12 @@
 #define MQTT_CLIENTID_MAX_SIZE 23
 #define MQTT_MAX_PAYLOAD_LEN 50
 
-// Home Assistant discovery templates are kept in flash on ESP8266
-#if defined(ARDUINO_ARCH_ESP8266)
-#include <pgmspace.h>
-#define SUPLA_MQTT_PROGMEM PROGMEM
-#define SUPLA_MQTT_SNPRINTF snprintf_P
-#else
-#define SUPLA_MQTT_PROGMEM
-#define SUPLA_MQTT_SNPRINTF snprintf
-#endif
-
 namespace Supla {
 
 namespace Protocol {
 
-// https://developers.home-assistant.io/docs/core/entity/sensor/
-enum HAStateClass {
-  HAStateClass_None,
-  HAStateClass_Measurement,
-  HAStateClass_Total,
-  HAStateClass_TotalIncreasing
-};
-
-// https://www.home-assistant.io/integrations/sensor/#device-class
-// Not all devices classes are implemented here. Only those which we use are
-// present. Add more if needed.
-// Also not all parameters used in Supla have corresponding device class in
-// HA, so in such case we don't set the device class.
-enum HADeviceClass {
-  HADeviceClass_None,
-  HADeviceClass_ApparentPower,
-  HADeviceClass_Current,
-  HADeviceClass_Energy,
-  HADeviceClass_ReactiveEnergy,
-  HADeviceClass_Frequency,
-  HADeviceClass_PowerFactor,
-  HADeviceClass_Power,
-  HADeviceClass_ReactivePower,
-  HADeviceClass_Voltage,
-  HADeviceClass_Outlet,
-  HADeviceClass_Gate,
-  HADeviceClass_Door,
-  HADeviceClass_Garage,
-  HADeviceClass_Moisture,
-  HADeviceClass_Window,
-  HADeviceClass_Awning,
-  HADeviceClass_Blind,
-  HADeviceClass_Curtain,
-  HADeviceClass_Shutter,
-  HADeviceClass_Shade,
-  HADeviceClass_GarageDoor,
-};
-
-class HvacMqttHandler;
+class ActionTriggerMqttHandler;
+class RelayMqttHandler;
 
 class Mqtt : public ProtocolLayer {
  public:
@@ -120,11 +74,13 @@ class Mqtt : public ProtocolLayer {
   void unsubscribeChannel(int channel);
   const char *getPrefix() const;
   const char *getHostname() const;
-  void subscribe(const char *topic, int qos = -1);
-  void unsubscribe(const char *topic);
+  // Reports whether the transport accepted the request.
+  bool subscribe(const char *topic, int qos = -1);
+  bool unsubscribe(const char *topic);
   bool isUpdatePending() override;
   bool isRegisteredAndReady() override;
   void notifyConfigChange(int channelNumber) override;
+  void notifyChannelFunctionChange(const Supla::Channel &channel) override;
 
   void sendActionTrigger(uint8_t channelNumber, uint32_t actionId) override;
   void sendChannelValueChanged(uint8_t channelNumber, int8_t *value,
@@ -137,18 +93,6 @@ class Mqtt : public ProtocolLayer {
                            const char *payload,
                            Supla::Element *element,
                            Supla::Channel *channel);
-  void processRGBWRequest(const char *topic,
-                          const char *payload,
-                          Supla::Element *element,
-                          int channelNumber);
-  void processRGBRequest(const char *topic,
-                         const char *payload,
-                         Supla::Element *element,
-                         int channelNumber);
-  void processDimmerRequest(const char *topic,
-                            const char *payload,
-                            Supla::Element *element,
-                            int channelNumber);
   void processRollerShutterRequest(const char *topic,
                                    const char *payload,
                                    Supla::Element *element,
@@ -163,59 +107,27 @@ class Mqtt : public ProtocolLayer {
   bool isChannelAvailableForHa(const Supla::Channel *channel) const;
   void publishChannelAvailability(int channelNumber, bool force = false);
   void resetChannelAvailabilityCache();
-  const char *getHAAvailability(const Supla::Channel *channel);
-  void getHAExpireAfter(const Supla::Channel *channel,
-                        char *result,
-                        size_t resultSize) const;
   void processConfigChanges();
   void publishHADiscovery(int channel);
-  void publishHADiscoveryRelay(Supla::Element *);
-  void publishHADiscoveryRelay(Supla::Element *, Supla::Channel *);
-  void publishHADiscoveryRelayImpulse(Supla::Element *);
-  void publishHADiscoveryRelayImpulse(Supla::Element *, Supla::Channel *);
-  void clearHADiscoveryRelayAlternativeTypes(Supla::Channel *channel,
-                                             const char *currentType);
   void clearHADiscoveryForChannel(Supla::Channel *channel);
-  void clearRelayAlternativeStateTopics(Supla::Channel *channel,
-                                        bool currentIsRoller);
   void clearStateForChannel(Supla::Channel *channel);
-  void publishHADiscoveryThermometer(Supla::Element *);
-  void publishHADiscoveryHumidity(Supla::Element *);
-  void publishHADiscoveryActionTrigger(Supla::Element *);
-  void publishHADiscoveryEM(Supla::Element *);
-  void publishHADiscoveryRGB(Supla::Element *);
-  void publishHADiscoveryDimmer(Supla::Element *);
-  void publishHADiscoveryBinarySensor(Supla::Element *);
-  void publishHADiscoveryRollerShutter(Supla::Element *);
-
-  // parameterName has to be ASCII string with small caps and underscores
-  // between words i.e. "total_forward_active_energy".
-  // Name of parameter will be generated in following way:
-  // "Total forward active energy"
-  void publishHADiscoveryEMParameter(
-    Supla::Element *element, int parameterId, const char *parameterName,
-    const char *units, Supla::Protocol::HAStateClass stateClass,
-    Supla::Protocol::HADeviceClass deviceClass);
-  const char *getActionTriggerType(uint8_t actionIdx);
-  bool isActionTriggerEnabled(Supla::Channel *ch, uint8_t actionIdx);
   virtual void publishImp(const char *topic,
                           const char *payload,
                           int qos,
                           bool retain) = 0;
-  virtual void subscribeImp(const char *topic, int qos) = 0;
-  virtual void unsubscribeImp(const char *topic) = 0;
-  const char *getStateClassStr(Supla::Protocol::HAStateClass stateClass);
-  const char *getDeviceClassStr(Supla::Protocol::HADeviceClass deviceClass);
+  virtual bool subscribeImp(const char *topic, int qos) = 0;
+  virtual bool unsubscribeImp(const char *topic) = 0;
 
-  const char *getRelayChannelName(int channelFunction) const;
-  const char *getBinarySensorChannelName(int channelFunction) const;
+  static bool parsePercentage(const char *payload, int *percentage);
 
-  bool isPayloadOn(const char *);
-  bool isOpenClosedBinarySensorFunction(int channelFunction) const;
-
+  Supla::Channel *getChannel(int number,
+                             Supla::Element **owner = nullptr) const;
   MqttChannelHandler *findChannelHandler(int channelType) const;
 
-  friend class HvacMqttHandler;
+  friend class DiscoveryJson;
+  friend class ActionTriggerMqttHandler;
+  friend class RelayMqttHandler;
+  friend class LightingMqttHandler;
 
   char server[SUPLA_SERVER_NAME_MAXSIZE] = {};
   int32_t port = -1;
@@ -252,8 +164,8 @@ class Mqtt : public ProtocolLayer {
   uint8_t channelAvailabilityKnownBit[CHANNEL_AVAILABILITY_BIT_SIZE] = {};
   uint8_t channelAvailabilityValueBit[CHANNEL_AVAILABILITY_BIT_SIZE] = {};
   uint8_t channelOnlineButNotAvailableBit[CHANNEL_AVAILABILITY_BIT_SIZE] = {};
-  static constexpr size_t HA_AVAILABILITY_BUFFER_SIZE = 400;
-  char haAvailability[HA_AVAILABILITY_BUFFER_SIZE] = {};
+  // Four bits per channel for relay commands accepted by the transport.
+  uint8_t relaySubscriptions[(SUPLA_CHANNELMAXCOUNT + 1) / 2] = {};
   Supla::Uptime uptime;
 };
 }  // namespace Protocol

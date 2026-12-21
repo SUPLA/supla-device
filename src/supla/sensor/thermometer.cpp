@@ -3,10 +3,23 @@
 
 #include "thermometer.h"
 
+#include <supla/protocol/mqtt/thermo_hygro_mqtt.h>
 #include <supla/time.h>
 #include <supla/storage/config.h>
 
 #include <stdio.h>
+
+#ifndef ARDUINO_ARCH_AVR
+namespace Supla {
+namespace Protocol {
+
+void RegisterThermometerMqttIfLinked() {
+  RegisterThermoHygroMqttHandler();
+}
+
+}  // namespace Protocol
+}  // namespace Supla
+#endif
 
 using Supla::Sensor::Thermometer;
 

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: AC SOFTWARE SP. Z O.O.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#ifndef ARDUINO_ARCH_AVR
+
 #include "modbus_client_handler.h"
 
 #include <supla/log_wrapper.h>
@@ -287,7 +289,10 @@ bool ModbusClientHandler::holdingRespondsToAddress(uint16_t address,
 
 bool ModbusClientHandler::inputRespondsToAddress(uint16_t address,
                                                  uint16_t nRegs) {
-  return holdingRespondsToAddress(address, nRegs);
+  return isInputSupported() && address >= modbusAddressOffset &&
+         address + nRegs <= modbusAddressOffset + usedRegistersCount;
 }
 
 ModbusClientHandler *ModbusClientHandler::first = nullptr;
+
+#endif  // !ARDUINO_ARCH_AVR

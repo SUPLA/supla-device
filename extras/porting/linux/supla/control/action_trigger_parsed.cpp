@@ -21,6 +21,9 @@ int parsedActionId(int action) {
 }  // namespace
 
 ActionTriggerParsed::ActionTriggerParsed(const std::string &name) {
+  // Parsed AT has no Button, but keeps lock/temporary unlock/weekly schedule
+  // support (configured from YAML and Supla Cloud).
+  setButtonModeSupported();
   Supla::Sensor::SensorParsedBase::registerAtName(name, this);
 }
 
@@ -48,9 +51,52 @@ bool ActionTriggerParsed::setTemporaryUnlockDurationSec(uint32_t seconds) {
   return true;
 }
 
+bool ActionTriggerParsed::setTemporaryUnlockSensor(uint8_t channelNumber,
+                                                   uint8_t edge) {
+  if (edge > SUPLA_AT_SENSOR_EDGE_BOTH ||
+      (edge != SUPLA_AT_SENSOR_EDGE_NONE && channelNumber == 255)) {
+    return false;
+  }
+  temporaryUnlockSensor = UnlockSensor{channelNumber, edge};
+  return true;
+}
+
 void ActionTriggerParsed::onLoadConfig(SuplaDeviceClass *sdc) {
   ActionTrigger::onLoadConfig(sdc);
-  if (!temporaryUnlockDurationSec.has_value()) {
+  if (!temporaryUnlockDurationSec.has_value() &&
+      !temporaryUnlockSensor.has_value()) {
+    return;
+  }
+
+  if (factoryTemporaryUnlock) {
+    // A valid stored configuration, including explicit zeros, takes priority.
+    if (temporaryUnlock && temporaryUnlock->config.hasConfig()) {
+      return;
+    }
+    if (!ensureTemporaryUnlockState()) {
+      SUPLA_LOG_ERROR("AT[%d]: could not initialize factory temporary unlock",
+                      getChannelNumber());
+      return;
+    }
+    auto &config = temporaryUnlock->config;
+    config.version = TemporaryUnlockConfig::WithSettings;
+    config.duration = temporaryUnlockDurationSec.value_or(0);
+    if (temporaryUnlockSensor.has_value()) {
+      config.edge = temporaryUnlockSensor->edge;
+      if (config.edge != SUPLA_AT_SENSOR_EDGE_NONE) {
+        config.sensor.assign(
+            ChannelReference::local(temporaryUnlockSensor->channelNumber));
+      }
+    }
+    reconcileChannelDependencies();
+    const auto sensor = config.sensor.reference();
+    SUPLA_LOG_INFO(
+        "AT[%d] factory config loaded: temporary_unlock=%u s, "
+        "sensor=%s:%u, edge=%u",
+        getChannelNumber(), static_cast<unsigned>(config.duration),
+        sensor.kind == ChannelReferenceKind::LOCAL_CHANNEL_NUMBER
+            ? "local" : "none",
+        static_cast<unsigned>(sensor.id), static_cast<unsigned>(config.edge));
     return;
   }
 
@@ -61,11 +107,21 @@ void ActionTriggerParsed::onLoadConfig(SuplaDeviceClass *sdc) {
   TChannelConfig_ActionTrigger value = {};
   int size = 0;
   fillChannelConfig(&value, &size, config.ConfigType);
-  value.TemporaryUnlockDurationSec = *temporaryUnlockDurationSec;
+  if (temporaryUnlockDurationSec.has_value()) {
+    value.TemporaryUnlockDurationSec = *temporaryUnlockDurationSec;
+  }
+  if (temporaryUnlockSensor.has_value()) {
+    const bool enabled =
+        temporaryUnlockSensor->edge != SUPLA_AT_SENSOR_EDGE_NONE;
+    value.TemporaryUnlockSensorIsSet = enabled;
+    value.TemporaryUnlockSensorChannelNo =
+        enabled ? temporaryUnlockSensor->channelNumber : 0;
+    value.TemporaryUnlockSensorEdge = temporaryUnlockSensor->edge;
+  }
   config.ConfigSize = size;
   memcpy(config.Config, &value, sizeof(value));
   if (handleChannelConfig(&config, true) != SUPLA_CONFIG_RESULT_TRUE) {
-    SUPLA_LOG_ERROR("AT[%d] failed to apply temporary_unlock_duration_sec",
+    SUPLA_LOG_ERROR("AT[%d] failed to apply temporary unlock YAML settings",
                     getChannelNumber());
   }
 }

@@ -172,11 +172,28 @@ See the `docs/` directory for a quick orientation.
 - **Quick orientation (in-repo)**  
   See the [docs/index.md](docs/index.md) file in the `docs/` directory
 
+- **RemoteChannel, ServerRemoteChannel and reading state**
+  See [Reading remote channels](docs/howto/remote-channels.md)
+
 - **Online documentation (API & concepts)**  
   https://supla.github.io/supla-device/
 
 SUPLA platform overview:  
 https://www.supla.org/
+
+### Custom firmware updates (OTA)
+
+Register your updater with `SuplaDevice.setSwUpdateFactory(...)` before
+`begin()` and call `setAutomaticFirmwareUpdateSupported(true)` to advertise
+OTA support. Cloud commands and periodic OTA require a device configuration
+object and a policy that allows the operation. `Disabled` allows Cloud
+commands and skips periodic OTA. `ForcedOff` blocks both.
+
+With the `SecurityOnly` policy, `SuplaDevice` sets a flag on the updater.
+Your updater reads `isSecurityOnly()` in `iterate()` and only selects releases
+that your project identifies as security updates. If no eligible release is
+available, it ends the attempt without installing anything. See the
+[updater contract and examples](src/supla/device/sw_update.h).
 
 ---
 

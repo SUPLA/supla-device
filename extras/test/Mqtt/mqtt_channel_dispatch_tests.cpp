@@ -11,21 +11,27 @@
 #include <output_mock.h>
 #include <simple_time.h>
 #include <supla/actions.h>
+#include <supla/at_channel.h>
 #include <supla/control/hvac_base.h>
+#include <supla/control/lighting_pwm_base.h>
 #include <supla/control/relay_roller_shutter_pair.h>
 #include <supla/device/register_device.h>
 #include <supla/protocol/mqtt.h>
-#include <supla/protocol/mqtt/hvac_mqtt.h>
 #include <supla/sensor/electricity_meter.h>
 #include <supla/sensor/therm_hygro_meter.h>
 #include <supla/sensor/thermometer.h>
+#include <supla/sensor/virtual_impulse_counter.h>
 #include <supla/tools.h>
 
+#include <array>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -75,19 +81,25 @@ class MqttTestMock : public MqttMock {
   using Supla::Protocol::Mqtt::publishHADiscovery;
   using Supla::Protocol::Mqtt::resetChannelAvailabilityCache;
 
+  void test_setDisconnected() {
+    connected = false;
+  }
+
   void test_setChannelsCount(uint16_t count) {
     channelsCount = count;
   }
 };
 
-void initMqtt(SuplaDeviceClass &sd, Supla::Protocol::Mqtt &mqtt) {
+void initMqtt(SuplaDeviceClass &sd,
+              Supla::Protocol::Mqtt &mqtt,
+              const char *cfgPrefix = kCfgPrefix) {
   ConfigMock config;
   EXPECT_CALL(config, init());
 
   NetworkMockWithMac net;
   EXPECT_CALL(config, getMqttPrefix(_))
       .WillOnce(DoAll(
-          SetArrayArgument<0>(kCfgPrefix, kCfgPrefix + strlen(kCfgPrefix) + 1),
+          SetArrayArgument<0>(cfgPrefix, cfgPrefix + strlen(cfgPrefix) + 1),
           Return(true)));
   EXPECT_CALL(net, getMacAddr(_))
       .WillRepeatedly(DoAll(SetArrayArgument<0>(kMac, kMac + 6), Return(true)));
@@ -95,12 +107,45 @@ void initMqtt(SuplaDeviceClass &sd, Supla::Protocol::Mqtt &mqtt) {
   sd.setName("My Device");
 
   mqtt.onInit();
-  Supla::Protocol::RegisterHvacMqttHandler();
 }
 
 std::string expectedChannelTopic(int channel, const char *suffix) {
   return std::string(kExpectedPrefix) + "/channels/" + std::to_string(channel) +
          "/" + suffix;
+}
+
+constexpr std::array<int, 3> kDimmerActionCodes = {
+    RGBW_COMMAND_TURN_ON_DIMMER,
+    RGBW_COMMAND_TURN_OFF_DIMMER,
+    RGBW_COMMAND_TOGGLE_DIMMER,
+};
+constexpr std::array<int, 3> kRgbActionCodes = {
+    RGBW_COMMAND_TURN_ON_RGB,
+    RGBW_COMMAND_TURN_OFF_RGB,
+    RGBW_COMMAND_TOGGLE_RGB,
+};
+
+void expectLightActions(MqttTestMock &mqtt,
+                        ChannelElementMock &light,
+                        const char *topicSuffix,
+                        const std::array<int, 3> &commandCodes) {
+  const int channel = light.getChannelNumber();
+  const std::string topic = expectedChannelTopic(channel, topicSuffix);
+  constexpr std::array<const char *, 3> actions = {
+      "TURN_ON", "TURN_OFF", "TOGGLE"};
+
+  for (size_t i = 0; i < actions.size(); ++i) {
+    SCOPED_TRACE(actions[i]);
+    const int expectedCode = commandCodes[i];
+    EXPECT_CALL(light, handleNewValueFromServer(_))
+        .WillOnce([channel, expectedCode](TSD_SuplaChannelNewValue *value) {
+          EXPECT_EQ(channel, value->ChannelNumber);
+          EXPECT_EQ(expectedCode, value->value[6]);
+          return 0;
+        });
+    EXPECT_TRUE(mqtt.processData(topic.c_str(), actions[i]));
+    EXPECT_TRUE(testing::Mock::VerifyAndClearExpectations(&light));
+  }
 }
 
 std::string expectedDiscoveryTopic(const char *type,
@@ -111,11 +156,26 @@ std::string expectedDiscoveryTopic(const char *type,
          std::to_string(subId) + "/config";
 }
 
-void expectEmptyDiscovery(MqttTestMock &mqtt, const char *type, int channel) {
+void expectEmptyDiscovery(MqttTestMock &mqtt, const char *type, int channel,
+                          int subId = 0) {
   EXPECT_CALL(
       mqtt,
       publishTest(
-          StrEq(expectedDiscoveryTopic(type, channel, 0)), StrEq(""), 0, true));
+          StrEq(expectedDiscoveryTopic(type, channel, subId)), StrEq(""), 0,
+          true));
+}
+
+void expectRelayDiscoveryCleanup(MqttTestMock &mqtt, int channel,
+                                 const char *currentType,
+                                 bool keepButton = false) {
+  for (const char *type : {"cover", "light", "switch"}) {
+    if (currentType == nullptr || strcmp(type, currentType) != 0) {
+      expectEmptyDiscovery(mqtt, type, channel);
+    }
+  }
+  if (!keepButton) {
+    expectEmptyDiscovery(mqtt, "button", channel, 1);
+  }
 }
 
 void expectEmptyState(MqttTestMock &mqtt, int channel, const char *suffix) {
@@ -276,6 +336,137 @@ void configureRollerRelay(Supla::Channel *ch, uint32_t defaultFunction) {
 }
 
 }  // namespace
+
+TEST_F(MqttChannelDispatchTests, PublishesImpulseCounterStateAndDiscovery) {
+  SuplaDeviceClass sd;
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  Supla::Sensor::VirtualImpulseCounter counter;
+  mqtt.test_setChannelsCount(255);
+  const int channel = counter.getChannelNumber();
+  counter.setCounter(1);
+  ASSERT_TRUE(counter.setImpulsesPerUnit(600));
+
+  const auto valueTopic = expectedChannelTopic(channel, "state/value");
+  const auto discoveryTopic = expectedDiscoveryTopic("sensor", channel, 0);
+  EXPECT_CALL(mqtt, publishTest(StrEq(valueTopic), StrEq("0.001"), 0, true));
+  mqtt.publishChannelState(channel);
+
+  EXPECT_CALL(mqtt,
+              publishTest(StrEq(discoveryTopic),
+                          AllOf(HasSubstr("\"dev\":{"),
+                                HasSubstr("\"dev_cla\":\"water\""),
+                                HasSubstr("\"unit_of_meas\":\"m³\""),
+                                HasSubstr("\"stat_cla\":\"total_increasing\"")),
+                          0,
+                          true));
+  mqtt.publishHADiscovery(channel);
+
+  ASSERT_TRUE(counter.setCustomUnit("gal"));
+  EXPECT_CALL(mqtt,
+              publishTest(StrEq(discoveryTopic),
+                          AllOf(HasSubstr("\"unit_of_meas\":\"gal\""),
+                                Not(HasSubstr("\"dev_cla\""))),
+                          0,
+                          true));
+  mqtt.publishHADiscovery(channel);
+
+  counter.getChannel()->setValidityTimeSec(123);
+  EXPECT_CALL(mqtt, publishTest(StrEq(valueTopic), StrEq("0.001"), 0, false));
+  mqtt.publishChannelState(channel);
+  EXPECT_CALL(mqtt, publishTest(StrEq(discoveryTopic),
+                                HasSubstr("\"expire_after\":123"), 0, true));
+  mqtt.publishHADiscovery(channel);
+
+  counter.getChannel()->setStateOnlineAndNotAvailable();
+  EXPECT_CALL(mqtt, publishTest(StrEq(valueTopic), StrEq(""), 0, true));
+  EXPECT_CALL(mqtt, publishTest(StrEq(discoveryTopic), StrEq(""), 0, true));
+  mqtt.publishChannelState(channel);
+  mqtt.publishHADiscovery(channel);
+}
+
+TEST_F(MqttChannelDispatchTests, ImpulseCounterDiscoveryEncodesJsonStrings) {
+  SuplaDeviceClass sd;
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt, "site\"\\");
+  const char name[] = "Licznik \"garaż\"\\\t";
+  const char version[] = "1\"\\\n";
+  sd.setName(name);
+  sd.setSwVersion(version);
+
+  Supla::Sensor::VirtualImpulseCounter counter;
+  ASSERT_TRUE(counter.setCustomUnit("\"\\m³"));
+  mqtt.test_setChannelsCount(255);
+  const int channel = counter.getChannelNumber();
+  const std::string prefix = mqtt.getPrefix();
+  const auto topic = expectedDiscoveryTopic("sensor", channel, 0);
+  EXPECT_CALL(mqtt, publishTest(StrEq(topic), _, 0, true))
+      .WillOnce([&](const std::string &,
+                    const std::string &payload, int, bool) {
+        auto config = nlohmann::json::parse(payload, nullptr, false);
+        ASSERT_FALSE(config.is_discarded());
+        EXPECT_EQ(config["dev"]["name"], name);
+        EXPECT_EQ(config["dev"]["sw"], version);
+        EXPECT_EQ(config["unit_of_meas"], "\"\\m³");
+        const auto channelTopic = prefix + "/channels/" +
+                                  std::to_string(channel);
+        EXPECT_EQ(config["~"], channelTopic);
+        ASSERT_EQ(config["avty"].size(), 2);
+        EXPECT_EQ(config["avty"][0]["t"], prefix + "/state/connected");
+        EXPECT_EQ(config["avty"][1]["t"], channelTopic + "/state/available");
+      });
+  mqtt.publishHADiscovery(channel);
+}
+
+TEST_F(MqttChannelDispatchTests, DiscoveryEscapesSharedDeviceAndTopicFields) {
+  SuplaDeviceClass sd;
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt, "site\"\\");
+  const char name[] = "Światło \"salon\"\\\t";
+  const char version[] = "1\\\n";
+  sd.setName(name);
+  sd.setSwVersion(version);
+  mqtt.test_setChannelsCount(255);
+
+  ChannelElementMock light;
+  light.getChannel()->setType(SUPLA_CHANNELTYPE_DIMMERANDRGBLED);
+  light.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_DIMMER_CCT);
+  const int number = light.getChannelNumber();
+  const std::string prefix = mqtt.getPrefix();
+  const auto channelPath = prefix + "/channels/" + std::to_string(number);
+  const auto topic = expectedDiscoveryTopic("light", number, 0);
+
+  Supla::RegisterDevice::removeFlags(SUPLA_DEVICE_FLAG_SLEEP_MODE_ENABLED);
+  for (bool sleeping : {false, true}) {
+    if (sleeping) {
+      Supla::RegisterDevice::addFlags(SUPLA_DEVICE_FLAG_SLEEP_MODE_ENABLED);
+    }
+    EXPECT_CALL(mqtt, publishTest(StrEq(topic), _, 0, true))
+        .WillOnce([&](const std::string &,
+                      const std::string &value,
+                      int, bool) {
+          auto payload = nlohmann::json::parse(value, nullptr, false);
+          ASSERT_FALSE(payload.is_discarded());
+          EXPECT_EQ(payload.at("dev").at("name"), name);
+          EXPECT_EQ(payload.at("dev").at("sw"), version);
+          EXPECT_EQ(payload.at("~").get<std::string>(), channelPath);
+          auto availability = payload.at("avty");
+          ASSERT_EQ(availability.size(), sleeping ? 1U : 2U);
+          EXPECT_EQ(availability.back().at("t").get<std::string>(),
+                    channelPath + "/state/available");
+          EXPECT_EQ(payload.contains("avty_mode"), !sleeping);
+          if (!sleeping) {
+            EXPECT_EQ(availability.front().at("t").get<std::string>(),
+                      prefix + "/state/connected");
+            EXPECT_EQ(payload.at("avty_mode"), "all");
+          }
+          EXPECT_FALSE(payload.contains("expire_after"));
+          EXPECT_EQ(payload.at("color_temp_kelvin"), true);
+        });
+    mqtt.publishHADiscovery(number);
+  }
+  Supla::RegisterDevice::removeFlags(SUPLA_DEVICE_FLAG_SLEEP_MODE_ENABLED);
+}
 
 TEST_F(MqttChannelDispatchTests, publishDeviceStatusCoversDeviceStateTopics) {
   SuplaDeviceClass sd;
@@ -734,6 +925,7 @@ TEST_F(MqttChannelDispatchTests,
   testing::Mock::VerifyAndClearExpectations(&mqtt);
 
   pair.getSecondaryChannel()->setStateOnline();
+  expectRelayDiscoveryCleanup(mqtt, channelNumber, "switch");
   EXPECT_CALL(
       mqtt,
       publishTest(StrEq(expectedChannelTopic(channelNumber, "state/available")),
@@ -761,6 +953,51 @@ TEST_F(MqttChannelDispatchTests,
           StrEq(expectedChannelTopic(channelNumber, "execute_action")), _));
   mqtt.sendChannelValueChanged(
       channelNumber, nullptr, SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE, 0);
+}
+
+TEST_F(MqttChannelDispatchTests, PublishesSecondaryThermometerByChannelNumber) {
+  class ThermometerWithSecondaryChannel : public Supla::ChannelElement {
+   public:
+    Supla::Channel *getSecondaryChannel() override { return &secondary; }
+    const Supla::Channel *getSecondaryChannel() const override {
+      return &secondary;
+    }
+
+   private:
+    Supla::Channel secondary;
+  };
+
+  SuplaDeviceClass sd;
+  ThermometerWithSecondaryChannel element;
+  auto channel = element.getSecondaryChannel();
+  channel->setType(SUPLA_CHANNELTYPE_THERMOMETER);
+  channel->setDefaultFunction(SUPLA_CHANNELFNC_THERMOMETER);
+  channel->setNewValue(21.5);
+  const int number = channel->getChannelNumber();
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+
+  EXPECT_CALL(mqtt,
+              publishTest(StrEq(expectedChannelTopic(number,
+                                                     "state/temperature")),
+                          StrEq("21.50"),
+                          0,
+                          true));
+  mqtt.publishChannelState(number);
+
+  EXPECT_CALL(mqtt,
+              publishTest(StrEq(expectedDiscoveryTopic("sensor", number, 0)),
+                          _,
+                          0,
+                          true))
+      .WillOnce([&](const std::string &, const std::string &value, int, bool) {
+        const auto json = nlohmann::json::parse(value);
+        EXPECT_EQ(std::string(kExpectedPrefix) + "/channels/" +
+                      std::to_string(number),
+                  json.at("~").get<std::string>());
+        EXPECT_EQ("~/state/temperature", json.at("stat_t").get<std::string>());
+      });
+  mqtt.publishHADiscovery(number);
 }
 
 TEST_F(MqttChannelDispatchTests, publishChannelStateCoversBasicTypes) {
@@ -795,14 +1032,18 @@ TEST_F(MqttChannelDispatchTests, publishChannelStateCoversBasicTypes) {
 
   ChannelElementMock dimmer;
   dimmer.getChannel()->setType(SUPLA_CHANNELTYPE_DIMMER);
+  dimmer.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_DIMMER);
   dimmer.getChannel()->setNewValue(42);
 
   ChannelElementMock rgb;
   rgb.getChannel()->setType(SUPLA_CHANNELTYPE_RGBLEDCONTROLLER);
+  rgb.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_RGBLIGHTING);
   rgb.getChannel()->setNewValue(1, 2, 3, 4, 0, 0);
 
   ChannelElementMock dimmerAndRgb;
   dimmerAndRgb.getChannel()->setType(SUPLA_CHANNELTYPE_DIMMERANDRGBLED);
+  dimmerAndRgb.getChannel()->setDefaultFunction(
+      SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING);
   dimmerAndRgb.getChannel()->setNewValue(5, 6, 7, 11, 8, 0);
 
   mqtt.test_setChannelsCount(255);
@@ -1484,12 +1725,16 @@ TEST_F(MqttChannelDispatchTests, subscribeChannelCoversControllableTypes) {
 
   ChannelElementMock dimmer;
   dimmer.getChannel()->setType(SUPLA_CHANNELTYPE_DIMMER);
+  dimmer.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_DIMMER);
 
   ChannelElementMock rgb;
   rgb.getChannel()->setType(SUPLA_CHANNELTYPE_RGBLEDCONTROLLER);
+  rgb.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_RGBLIGHTING);
 
   ChannelElementMock dimmerAndRgb;
   dimmerAndRgb.getChannel()->setType(SUPLA_CHANNELTYPE_DIMMERANDRGBLED);
+  dimmerAndRgb.getChannel()->setDefaultFunction(
+      SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING);
 
   ChannelElementMock hvac;
   hvac.getChannel()->setType(SUPLA_CHANNELTYPE_HVAC);
@@ -1767,12 +2012,16 @@ TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversChannelTypes) {
 
   ChannelElementMock dimmer;
   dimmer.getChannel()->setType(SUPLA_CHANNELTYPE_DIMMER);
+  dimmer.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_DIMMER);
 
   ChannelElementMock rgb;
   rgb.getChannel()->setType(SUPLA_CHANNELTYPE_RGBLEDCONTROLLER);
+  rgb.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_RGBLIGHTING);
 
   ChannelElementMock dimmerAndRgb;
   dimmerAndRgb.getChannel()->setType(SUPLA_CHANNELTYPE_DIMMERANDRGBLED);
+  dimmerAndRgb.getChannel()->setDefaultFunction(
+      SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING);
 
   ChannelElementMock binarySensor;
   binarySensor.getChannel()->setType(SUPLA_CHANNELTYPE_BINARYSENSOR);
@@ -1809,6 +2058,7 @@ TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversChannelTypes) {
                           JsonEq(jsonToString(relayPayload)),
                           0,
                           true));
+  expectRelayDiscoveryCleanup(mqtt, relay.getChannelNumber(), "switch");
   mqtt.publishHADiscovery(relay.getChannelNumber());
 
   auto rollerPayload = baseDiscovery(roller.getChannelNumber());
@@ -1839,8 +2089,7 @@ TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversChannelTypes) {
                           JsonEq(jsonToString(rollerPayload)),
                           0,
                           true));
-  expectEmptyDiscovery(mqtt, "light", roller.getChannelNumber());
-  expectEmptyDiscovery(mqtt, "switch", roller.getChannelNumber());
+  expectRelayDiscoveryCleanup(mqtt, roller.getChannelNumber(), "cover");
   mqtt.publishHADiscovery(roller.getChannelNumber());
 
   auto thermometerPayload = baseDiscovery(thermometer.getChannelNumber());
@@ -2135,13 +2384,14 @@ TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversRelayImpulseVariants) {
   struct Case {
     int function;
     const char *device_class;
+    const char *button_name;
   };
 
   const std::vector<Case> cases = {
-      {SUPLA_CHANNELFNC_CONTROLLINGTHEGATE, "gate"},
-      {SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR, "garage"},
-      {SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK, "door"},
-      {SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK, "door"},
+      {SUPLA_CHANNELFNC_CONTROLLINGTHEGATE, "gate", "SBS"},
+      {SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR, "garage", "SBS"},
+      {SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK, "door", "Open"},
+      {SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK, "door", "Open"},
   };
 
   ChannelElementMock relay;
@@ -2184,8 +2434,144 @@ TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversRelayImpulseVariants) {
                             JsonEq(payloadText),
                             0,
                             true));
+    auto button = baseDiscoveryPayload(relay.getChannelNumber());
+    button["name"] = "#" + std::to_string(relay.getChannelNumber()) + " " +
+                     item.button_name;
+    button["uniq_id"] = std::string("supla_") + kExpectedObjectPrefix + "_" +
+                        std::to_string(relay.getChannelNumber()) + "_1";
+    button["qos"] = 0;
+    button["ret"] = false;
+    button["opt"] = false;
+    button["cmd_t"] = "~/execute_action";
+    button["pl_prs"] = "OPEN_CLOSE";
+    EXPECT_CALL(mqtt,
+                publishTest(StrEq(expectedDiscoveryTopic(
+                                "button", relay.getChannelNumber(), 1)),
+                            JsonEq(jsonToString(button)), 0, true));
+    expectRelayDiscoveryCleanup(mqtt, relay.getChannelNumber(), "cover", true);
     mqtt.publishHADiscovery(relay.getChannelNumber());
   }
+}
+
+TEST_F(MqttChannelDispatchTests, impulseRelayOpenCloseUsesOnCommand) {
+  SuplaDeviceClass sd;
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  StrictMock<ChannelElementMock> relay;
+  relay.getChannel()->setType(SUPLA_CHANNELTYPE_RELAY);
+  const int channel = relay.getChannelNumber();
+  mqtt.test_setChannelsCount(channel + 1);
+  const auto command = expectedChannelTopic(channel, "execute_action");
+
+  for (const auto function : {SUPLA_CHANNELFNC_CONTROLLINGTHEGATE,
+                              SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR,
+                              SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK,
+                              SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK}) {
+    SCOPED_TRACE(function);
+    relay.getChannel()->setDefaultFunction(function);
+    EXPECT_CALL(relay, handleNewValueFromServer(_))
+        .WillOnce([channel](TSD_SuplaChannelNewValue *value) {
+          EXPECT_EQ(value->ChannelNumber, channel);
+          EXPECT_EQ(value->value[0], 1);
+          return 1;
+        });
+    EXPECT_TRUE(mqtt.processData(command.c_str(), "OPEN_CLOSE"));
+    EXPECT_TRUE(mqtt.processData(command.c_str(), "OPEN_CLOSE_EXTRA"));
+    EXPECT_TRUE(testing::Mock::VerifyAndClearExpectations(&relay));
+  }
+  relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_POWERSWITCH);
+  EXPECT_TRUE(mqtt.processData(command.c_str(), "OPEN_CLOSE"));
+
+  relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_CONTROLLINGTHEGATE);
+  EXPECT_CALL(mqtt, subscribeTest(
+      StrEq(expectedChannelTopic(channel, "set/on")), 0));
+  EXPECT_CALL(mqtt, subscribeTest(StrEq(command), 0));
+  {
+    MQTT_DOC_SCENARIO(mqtt.documentationRecorder(),
+                      "relay.impulse_gate.commands",
+                      "Command topics for an impulse relay",
+                      SUPLA_CHANNELTYPE_RELAY,
+                      SUPLA_CHANNELFNC_CONTROLLINGTHEGATE,
+                      channel,
+                      "public",
+                      kExpectedPrefix);
+    mqtt.subscribeChannel(channel);
+  }
+}
+
+TEST_F(MqttChannelDispatchTests, relayFunctionChangeRemovesObsoleteDiscovery) {
+  SuplaDeviceClass sd;
+  NiceMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  ChannelElementMock relay;
+  relay.getChannel()->setType(SUPLA_CHANNELTYPE_RELAY);
+  const int channel = relay.getChannelNumber();
+  mqtt.test_setChannelsCount(channel + 1);
+  const auto button = expectedDiscoveryTopic("button", channel, 1);
+
+  relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_POWERSWITCH);
+  mqtt.processConfigChanges();
+
+  EXPECT_CALL(mqtt, subscribeTest(_, _)).Times(0);
+  EXPECT_CALL(mqtt, unsubscribeTest(_)).Times(0);
+  EXPECT_CALL(mqtt, publishTest(_, _, _, _)).Times(testing::AnyNumber());
+  EXPECT_CALL(mqtt, publishTest(StrEq(button), Not(StrEq("")), 0, true));
+  relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_CONTROLLINGTHEGATE);
+  mqtt.processConfigChanges();
+  ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(&mqtt));
+
+  EXPECT_CALL(mqtt, subscribeTest(_, _)).Times(0);
+  EXPECT_CALL(mqtt, unsubscribeTest(_)).Times(0);
+  EXPECT_CALL(mqtt, publishTest(_, _, _, _)).Times(testing::AnyNumber());
+  expectEmptyDiscovery(mqtt, "button", channel, 1);
+  expectEmptyDiscovery(mqtt, "cover", channel);
+  relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_POWERSWITCH);
+  mqtt.processConfigChanges();
+  ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(&mqtt));
+
+  EXPECT_CALL(mqtt, subscribeTest(
+      StrEq(expectedChannelTopic(channel, "set/on")), 0));
+  EXPECT_CALL(mqtt, subscribeTest(
+      StrEq(expectedChannelTopic(channel, "execute_action")), 0));
+  mqtt.publishDeviceStatus(true);
+  mqtt.publishChannelSetup(channel);
+}
+
+TEST_F(MqttChannelDispatchTests, relaySetupRetriesOnlyFailedSubscription) {
+  class FailingMqtt : public MqttTestMock {
+   public:
+    using MqttTestMock::MqttTestMock;
+
+    bool subscribeImp(const char *topic, int qos) override {
+      MqttTestMock::subscribeImp(topic, qos);
+      return !failAction ||
+             !std::string_view(topic).ends_with("/execute_action");
+    }
+
+    bool failAction = true;
+  };
+
+  SuplaDeviceClass sd;
+  NiceMock<FailingMqtt> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  ChannelElementMock relay;
+  relay.getChannel()->setType(SUPLA_CHANNELTYPE_RELAY);
+  relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_POWERSWITCH);
+  const int channel = relay.getChannelNumber();
+  mqtt.test_setChannelsCount(channel + 1);
+  const auto on = expectedChannelTopic(channel, "set/on");
+  const auto action = expectedChannelTopic(channel, "execute_action");
+
+  EXPECT_CALL(mqtt, subscribeTest(StrEq(on), 0));
+  EXPECT_CALL(mqtt, subscribeTest(StrEq(action), 0));
+  mqtt.processConfigChanges();
+  ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(&mqtt));
+
+  mqtt.failAction = false;
+  EXPECT_CALL(mqtt, subscribeTest(_, _)).Times(0);
+  EXPECT_CALL(mqtt, subscribeTest(StrEq(action), 0));
+  relay.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_CONTROLLINGTHEGATE);
+  mqtt.processConfigChanges();
 }
 
 TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversRelaySwitchVariants) {
@@ -2240,6 +2626,8 @@ TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversRelaySwitchVariants) {
                             JsonEq(jsonToString(payload)),
                             0,
                             true));
+    expectRelayDiscoveryCleanup(
+        mqtt, relay.getChannelNumber(), item.topic_type);
     mqtt.publishHADiscovery(relay.getChannelNumber());
   }
 }
@@ -2274,6 +2662,7 @@ TEST_F(MqttChannelDispatchTests,
                   JsonEq(jsonToString(payload)),
                   0,
                   true));
+  expectRelayDiscoveryCleanup(mqtt, channelNumber, "switch");
   mqtt.publishHADiscovery(channelNumber);
 }
 
@@ -2288,9 +2677,7 @@ TEST_F(MqttChannelDispatchTests,
   mqtt.test_setChannelsCount(255);
 
   const int channelNumber = pair.getSecondaryChannelNumber();
-  expectEmptyDiscovery(mqtt, "cover", channelNumber);
-  expectEmptyDiscovery(mqtt, "light", channelNumber);
-  expectEmptyDiscovery(mqtt, "switch", channelNumber);
+  expectRelayDiscoveryCleanup(mqtt, channelNumber, nullptr);
 
   mqtt.publishHADiscovery(channelNumber);
 }
@@ -2349,6 +2736,8 @@ TEST_F(MqttChannelDispatchTests,
               unsubscribeTest(HasSubstr("/channels/" +
                                         std::to_string(primaryChannel) + "/")))
       .Times(0);
+  EXPECT_CALL(mqtt, unsubscribeTest(StrEq(
+      expectedChannelTopic(primaryChannel, "set/on"))));
   EXPECT_CALL(mqtt,
               subscribeTest(StrEq(expectedChannelTopic(
                                 primaryChannel, "set/closing_percentage")),
@@ -2356,7 +2745,8 @@ TEST_F(MqttChannelDispatchTests,
   EXPECT_CALL(
       mqtt,
       subscribeTest(
-          StrEq(expectedChannelTopic(primaryChannel, "execute_action")), _));
+          StrEq(expectedChannelTopic(primaryChannel, "execute_action")), _))
+      .Times(0);
   EXPECT_CALL(
       mqtt,
       unsubscribeTest(StrEq(expectedChannelTopic(secondaryChannel, "set/on"))));
@@ -2409,8 +2799,7 @@ TEST_F(MqttChannelDispatchTests,
                   JsonEq(jsonToString(payload)),
                   0,
                   true));
-  expectEmptyDiscovery(mqtt, "cover", channelNumber);
-  expectEmptyDiscovery(mqtt, "switch", channelNumber);
+  expectRelayDiscoveryCleanup(mqtt, channelNumber, "light");
   mqtt.publishHADiscovery(channelNumber);
 }
 
@@ -2514,8 +2903,7 @@ TEST_F(MqttChannelDispatchTests,
                             JsonEq(jsonToString(payload)),
                             0,
                             true));
-    expectEmptyDiscovery(mqtt, "light", roller.getChannelNumber());
-    expectEmptyDiscovery(mqtt, "switch", roller.getChannelNumber());
+    expectRelayDiscoveryCleanup(mqtt, roller.getChannelNumber(), "cover");
     mqtt.publishHADiscovery(roller.getChannelNumber());
   }
 }
@@ -2606,6 +2994,21 @@ TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversBinarySensorVariants) {
                             true));
     mqtt.publishHADiscovery(sensor.getChannelNumber());
   }
+}
+
+TEST_F(MqttChannelDispatchTests, PublishesEventsFromBareAtChannel) {
+  SuplaDeviceClass sd;
+  Supla::AtChannel channel;
+  channel.setType(SUPLA_CHANNELTYPE_ACTIONTRIGGER);
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  mqtt.setRegisteredAndReady();
+
+  const auto topic =
+      expectedChannelTopic(channel.getChannelNumber(), "button_long_press");
+  EXPECT_CALL(mqtt, publishTest(StrEq(topic), "button_long_press", 0, false));
+  channel.pushAction(SUPLA_ACTION_CAP_HOLD);
+  channel.sendUpdate();
 }
 
 TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversActionTriggerAllCaps) {
@@ -2894,10 +3297,10 @@ TEST_F(MqttChannelDispatchTests, publishHADiscoveryCoversHvacHeatCoolVariant) {
       {"payload_on", "turn_on"},
       {"temperature_unit", "C"},
       {"temp_step", "0.1"},
-      {"temperature_high_command_topic", "~/set/temperature_setpoint_cool/"},
-      {"temperature_high_state_topic", "~/state/temperature_setpoint_cool/"},
-      {"temperature_low_command_topic", "~/set/temperature_setpoint_heat/"},
-      {"temperature_low_state_topic", "~/state/temperature_setpoint_heat/"},
+      {"temperature_high_command_topic", "~/set/temperature_setpoint_cool"},
+      {"temperature_high_state_topic", "~/state/temperature_setpoint_cool"},
+      {"temperature_low_command_topic", "~/set/temperature_setpoint_heat"},
+      {"temperature_low_state_topic", "~/state/temperature_setpoint_heat"},
   };
   EXPECT_CALL(mqtt,
               publishTest(StrEq(expectedDiscoveryTopic(
@@ -3428,12 +3831,16 @@ TEST_F(MqttChannelDispatchTests, processDataCoversControlTypes) {
 
   ChannelElementMock dimmer;
   dimmer.getChannel()->setType(SUPLA_CHANNELTYPE_DIMMER);
+  dimmer.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_DIMMER);
 
   ChannelElementMock rgb;
   rgb.getChannel()->setType(SUPLA_CHANNELTYPE_RGBLEDCONTROLLER);
+  rgb.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_RGBLIGHTING);
 
   ChannelElementMock dimmerAndRgb;
   dimmerAndRgb.getChannel()->setType(SUPLA_CHANNELTYPE_DIMMERANDRGBLED);
+  dimmerAndRgb.getChannel()->setDefaultFunction(
+      SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING);
 
   ChannelElementMock hvac;
   hvac.getChannel()->setType(SUPLA_CHANNELTYPE_HVAC);
@@ -3443,15 +3850,18 @@ TEST_F(MqttChannelDispatchTests, processDataCoversControlTypes) {
 
   mqtt.test_setChannelsCount(255);
 
-  EXPECT_CALL(roller, handleNewValueFromServer(_))
-      .WillOnce([](TSD_SuplaChannelNewValue *value) {
-        EXPECT_EQ(20, value->value[0]);
-        return 0;
-      });
-  EXPECT_TRUE(mqtt.processData((expectedChannelTopic(roller.getChannelNumber(),
-                                                     "set/closing_percentage"))
-                                   .c_str(),
-                               "10"));
+  const auto closingTopic =
+      expectedChannelTopic(roller.getChannelNumber(), "set/closing_percentage");
+  const std::pair<const char *, int> positions[] = {
+      {"0", 10}, {"10", 20}, {"100", 110}};
+  for (const auto &[payload, expected] : positions) {
+    EXPECT_CALL(roller, handleNewValueFromServer(_))
+        .WillOnce([expected](TSD_SuplaChannelNewValue *value) {
+          EXPECT_EQ(expected, value->value[0]);
+          return 0;
+        });
+    EXPECT_TRUE(mqtt.processData(closingTopic.c_str(), payload));
+  }
 
   EXPECT_CALL(roller, handleNewValueFromServer(_))
       .WillOnce([](TSD_SuplaChannelNewValue *value) {
@@ -3481,6 +3891,10 @@ TEST_F(MqttChannelDispatchTests, processDataCoversControlTypes) {
       "100"));
 
   EXPECT_CALL(roller, handleNewValueFromServer(_)).Times(0);
+  for (const char *payload : {"", "2X3", "101", "-1", "2147483648"}) {
+    SCOPED_TRACE(payload);
+    EXPECT_TRUE(mqtt.processData(closingTopic.c_str(), payload));
+  }
   EXPECT_TRUE(mqtt.processData(
       (expectedChannelTopic(roller.getChannelNumber(), "set/tilt")).c_str(),
       "malformed"));
@@ -3519,6 +3933,14 @@ TEST_F(MqttChannelDispatchTests, processDataCoversControlTypes) {
       (expectedChannelTopic(rgb.getChannelNumber(), "set/color_brightness"))
           .c_str(),
       "44"));
+
+  EXPECT_CALL(rgb, handleNewValueFromServer(_)).Times(0);
+  const auto colorTopic =
+      expectedChannelTopic(rgb.getChannelNumber(), "set/color");
+  for (const char *payload : {",2,3", "1,,3", "1,2,", "4294967296,2,3"}) {
+    SCOPED_TRACE(payload);
+    EXPECT_FALSE(mqtt.processData(colorTopic.c_str(), payload));
+  }
 
   EXPECT_CALL(dimmerAndRgb, handleNewValueFromServer(_))
       .WillOnce([](TSD_SuplaChannelNewValue *value) {
@@ -3594,7 +4016,7 @@ TEST_F(MqttChannelDispatchTests, processDataCoversControlTypes) {
       mqtt.processData((expectedChannelTopic(hvac.getChannelNumber(),
                                              "set/temperature_setpoint_heat"))
                            .c_str(),
-                       "18.5"));
+                       "18,509"));
 
   EXPECT_CALL(hvac, handleNewValueFromServer(_))
       .WillOnce([](TSD_SuplaChannelNewValue *value) {
@@ -3609,6 +4031,63 @@ TEST_F(MqttChannelDispatchTests, processDataCoversControlTypes) {
                                              "set/temperature_setpoint_cool"))
                            .c_str(),
                        "22.5"));
+
+  EXPECT_CALL(hvac, handleNewValueFromServer(_)).Times(0);
+  for (const char *suffix : {"set/temperature_setpoint",
+                             "set/temperature_setpoint_heat",
+                             "set/temperature_setpoint_cool"}) {
+    SCOPED_TRACE(suffix);
+    const auto topic = expectedChannelTopic(hvac.getChannelNumber(), suffix);
+    for (const char *payload :
+         {"", "abc", "2X3", "+", ".", "20.12X", "20.1.2",
+          "327.68", "-327.69", "99999999999999"}) {
+      SCOPED_TRACE(payload);
+      EXPECT_TRUE(mqtt.processData(topic.c_str(), payload));
+    }
+  }
+}
+
+TEST_F(MqttChannelDispatchTests, processDataDispatchesDimmerActionsOnce) {
+  SuplaDeviceClass sd;
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+
+  ChannelElementMock dimmer;
+  dimmer.getChannel()->setType(SUPLA_CHANNELTYPE_DIMMER);
+  dimmer.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_DIMMER);
+  mqtt.test_setChannelsCount(255);
+
+  expectLightActions(mqtt, dimmer, "execute_action", kDimmerActionCodes);
+}
+
+TEST_F(MqttChannelDispatchTests, processDataDispatchesRgbActionsOnce) {
+  SuplaDeviceClass sd;
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+
+  ChannelElementMock rgb;
+  rgb.getChannel()->setType(SUPLA_CHANNELTYPE_RGBLEDCONTROLLER);
+  rgb.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_RGBLIGHTING);
+  mqtt.test_setChannelsCount(255);
+
+  expectLightActions(mqtt, rgb, "execute_action", kRgbActionCodes);
+}
+
+TEST_F(MqttChannelDispatchTests,
+       processDataDispatchesCombinedLightActionsOnce) {
+  SuplaDeviceClass sd;
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+
+  ChannelElementMock dimmerAndRgb;
+  dimmerAndRgb.getChannel()->setType(SUPLA_CHANNELTYPE_DIMMERANDRGBLED);
+  dimmerAndRgb.getChannel()->setDefaultFunction(
+      SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING);
+  mqtt.test_setChannelsCount(255);
+
+  expectLightActions(mqtt, dimmerAndRgb, "execute_action/rgb", kRgbActionCodes);
+  expectLightActions(
+      mqtt, dimmerAndRgb, "execute_action/dimmer", kDimmerActionCodes);
 }
 
 TEST_F(MqttChannelDispatchTests, processDataCoversHvacActionsAndBoundaries) {
@@ -3662,6 +4141,44 @@ TEST_F(MqttChannelDispatchTests, processDataCoversHvacActionsAndBoundaries) {
           .c_str(),
       "9999"));
   EXPECT_TRUE(mqtt.processData(actionTopic.c_str(), "unsupported"));
+}
+
+TEST_F(MqttChannelDispatchTests, HvacCommandCarriesSecondaryChannelNumber) {
+  class HvacWithSecondaryChannel : public ChannelElementMock {
+   public:
+    Supla::Channel *getSecondaryChannel() override { return &secondary; }
+    const Supla::Channel *getSecondaryChannel() const override {
+      return &secondary;
+    }
+
+    void fillSuplaChannelNewValue(TSD_SuplaChannelNewValue *value) override {
+      EXPECT_EQ(secondary.getChannelNumber(), value->ChannelNumber);
+    }
+
+   private:
+    Supla::Channel secondary;
+  };
+
+  SuplaDeviceClass sd;
+  StrictMock<HvacWithSecondaryChannel> hvac;
+  auto channel = hvac.getSecondaryChannel();
+  channel->setType(SUPLA_CHANNELTYPE_HVAC);
+  channel->setDefaultFunction(SUPLA_CHANNELFNC_HVAC_THERMOSTAT);
+  const int number = channel->getChannelNumber();
+  ASSERT_NE(hvac.getChannelNumber(), number);
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+
+  EXPECT_CALL(hvac, handleNewValueFromServer(_))
+      .WillOnce([number](TSD_SuplaChannelNewValue *value) {
+        EXPECT_EQ(number, value->ChannelNumber);
+        const auto *hvacValue =
+            reinterpret_cast<const THVACValue *>(value->value);
+        EXPECT_EQ(1950, hvacValue->SetpointTemperatureHeat);
+        return 0;
+      });
+  const auto topic = expectedChannelTopic(number, "set/temperature_setpoint");
+  EXPECT_TRUE(mqtt.processData(topic.c_str(), "19.5"));
 }
 
 TEST_F(MqttChannelDispatchTests, processDataHvacToggleTurnsOffActiveHvac) {
@@ -3831,4 +4348,401 @@ TEST_F(MqttChannelDispatchTests, HandlesChannelNumbersAboveChannelCount) {
   EXPECT_CALL(mqtt, publishTest(HasSubstr("/channels/5/"), _, _, _)).Times(0);
   EXPECT_CALL(mqtt, publishTest(HasSubstr("_5_0/"), _, _, _)).Times(0);
   mqtt.publishChannelSetup(5);
+}
+
+TEST_F(MqttChannelDispatchTests, LightingUsesFunctionForEveryChannelType) {
+  SuplaDeviceClass sd;
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  mqtt.test_setChannelsCount(255);
+  StrictMock<ChannelElementMock> light;
+  const int number = light.getChannelNumber();
+  auto channel = light.getChannel();
+  channel->setNewValue(9, 8, 7, 42, 0, 25);
+
+  constexpr struct {
+    int function;
+    const char *whiteEntity;
+    bool rgb;
+  } functions[] = {
+      {SUPLA_CHANNELFNC_NONE, nullptr, false},
+      {SUPLA_CHANNELFNC_DIMMER, "Dimmer", false},
+      {SUPLA_CHANNELFNC_DIMMER_CCT, "CCT", false},
+      {SUPLA_CHANNELFNC_RGBLIGHTING, nullptr, true},
+      {SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING, "Dimmer", true},
+      {SUPLA_CHANNELFNC_DIMMER_CCT_AND_RGB, "CCT", true},
+  };
+  using Topics = std::map<std::string, std::string>;
+  for (int type : {SUPLA_CHANNELTYPE_DIMMER,
+                   SUPLA_CHANNELTYPE_RGBLEDCONTROLLER,
+                   SUPLA_CHANNELTYPE_DIMMERANDRGBLED}) {
+    channel->setType(type);
+    const bool legacyWhite = type == SUPLA_CHANNELTYPE_DIMMER;
+    const bool legacyRgb = type == SUPLA_CHANNELTYPE_RGBLEDCONTROLLER;
+    const char *whiteOn = legacyWhite ? "state/on" : "state/dimmer/on";
+    const char *rgbOn = legacyRgb ? "state/on" : "state/rgb/on";
+    const char *whiteAction =
+        legacyWhite ? "execute_action" : "execute_action/dimmer";
+    const char *rgbAction =
+        legacyRgb ? "execute_action" : "execute_action/rgb";
+
+    for (const auto &test : functions) {
+      SCOPED_TRACE(testing::Message() << type << '/' << test.function);
+      channel->setDefaultFunction(test.function);
+      const bool cct = test.whiteEntity &&
+                       strcmp(test.whiteEntity, "CCT") == 0;
+      Topics states;
+      std::set<std::string> subscriptions;
+      auto expectState = [&](const char *topic, const char *payload) {
+        states.emplace(expectedChannelTopic(number, topic), payload);
+      };
+      auto expectSubscription = [&](const char *topic) {
+        subscriptions.insert(expectedChannelTopic(number, topic));
+      };
+
+      if (test.whiteEntity) {
+        expectState("state/brightness", "0");
+        expectState(whiteOn, "false");
+        expectSubscription("set/brightness");
+        expectSubscription(whiteAction);
+      }
+      if (test.rgb) {
+        expectState("state/color_brightness", "42");
+        expectState("state/color", "9,8,7");
+        expectState(rgbOn, "true");
+        expectSubscription("set/color_brightness");
+        expectSubscription("set/color");
+        expectSubscription(rgbAction);
+      }
+      if (cct) {
+        expectState("state/white_temperature", "25");
+        expectSubscription("set/white_temperature");
+      }
+
+      Topics published;
+      auto collectPublish = [&](const std::string &topic,
+                                const std::string &payload,
+                                int, bool) {
+        EXPECT_TRUE(published.emplace(topic, payload).second);
+      };
+      ON_CALL(mqtt, publishTest(_, _, 0, true))
+          .WillByDefault(collectPublish);
+      EXPECT_CALL(mqtt, publishTest(_, _, 0, true)).Times(states.size());
+      mqtt.publishChannelState(number);
+      EXPECT_EQ(states, published);
+      ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(&mqtt));
+
+      std::set<std::string> subscribed;
+      ON_CALL(mqtt, subscribeTest(_, 0))
+          .WillByDefault([&](const std::string &topic, int) {
+            EXPECT_TRUE(subscribed.insert(topic).second);
+          });
+      EXPECT_CALL(mqtt, subscribeTest(_, 0)).Times(subscriptions.size());
+      mqtt.subscribeChannel(number);
+      EXPECT_EQ(subscriptions, subscribed);
+      ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(&mqtt));
+
+      auto expectRequest = [&](const char *topic,
+                               const char *payload,
+                               int command,
+                               bool active) {
+        if (active) {
+          EXPECT_CALL(light, handleNewValueFromServer(_))
+              .WillOnce([&](TSD_SuplaChannelNewValue *value) {
+                EXPECT_EQ(number, value->ChannelNumber);
+                EXPECT_EQ(command, value->value[6]);
+                return 0;
+              });
+        }
+        EXPECT_EQ(active,
+                  mqtt.processData(expectedChannelTopic(number, topic).c_str(),
+                                   payload));
+        EXPECT_TRUE(testing::Mock::VerifyAndClearExpectations(&light));
+      };
+      expectRequest(whiteAction, "TURN_ON", RGBW_COMMAND_TURN_ON_DIMMER,
+                    test.whiteEntity != nullptr);
+      expectRequest(rgbAction, "TURN_OFF", RGBW_COMMAND_TURN_OFF_RGB, test.rgb);
+      expectRequest("set/brightness", "50",
+                    RGBW_COMMAND_SET_BRIGHTNESS_WITHOUT_TURN_ON,
+                    test.whiteEntity != nullptr);
+      expectRequest("set/color_brightness", "50",
+                    RGBW_COMMAND_SET_COLOR_BRIGHTNESS_WITHOUT_TURN_ON,
+                    test.rgb);
+      expectRequest("set/color", "1,2,3", RGBW_COMMAND_SET_RGB_WITHOUT_TURN_ON,
+                    test.rgb);
+      expectRequest("set/white_temperature", "100",
+                    RGBW_COMMAND_SET_WHITE_TEMPERATURE_WITHOUT_TURN_ON, cct);
+
+      published.clear();
+      EXPECT_CALL(mqtt, publishTest(_, _, 0, true))
+          .Times((test.whiteEntity ? 1 : 0) + test.rgb);
+      mqtt.publishHADiscovery(number);
+      auto checkEntity = [&](int id, const char *name, const char *stateTopic,
+                             const char *actionTopic, bool rgbEntity) {
+        const auto topic = expectedDiscoveryTopic("light", number, id);
+        auto it = published.find(topic);
+        ASSERT_NE(it, published.end());
+        auto payload = nlohmann::json::parse(it->second);
+        EXPECT_EQ(name, payload.at("name").get<std::string>());
+        EXPECT_EQ("~/" + std::string(stateTopic),
+                  payload.at("stat_t").get<std::string>());
+        EXPECT_EQ("~/" + std::string(actionTopic),
+                  payload.at("cmd_t").get<std::string>());
+        EXPECT_EQ("supla_" + std::string(kExpectedObjectPrefix) + "_" +
+                      std::to_string(number) + "_" + std::to_string(id),
+                  payload.at("uniq_id").get<std::string>());
+        EXPECT_EQ(rgbEntity, payload.contains("rgb_cmd_t"));
+        EXPECT_EQ(cct && !rgbEntity, payload.contains("color_temp_kelvin"));
+        if (cct && !rgbEntity) {
+          EXPECT_EQ(true, payload.at("color_temp_kelvin"));
+          EXPECT_EQ(2700, payload.at("min_kelvin"));
+          EXPECT_EQ(6500, payload.at("max_kelvin"));
+          EXPECT_EQ("~/set/white_temperature",
+                    payload.at("color_temp_command_topic").get<std::string>());
+          EXPECT_EQ("~/state/white_temperature",
+                    payload.at("color_temp_state_topic").get<std::string>());
+          EXPECT_TRUE(payload.contains("color_temp_value_template"));
+          EXPECT_TRUE(payload.contains("color_temp_command_template"));
+        }
+      };
+      if (test.whiteEntity) {
+        checkEntity(legacyRgb ? 1 : 0, test.whiteEntity, whiteOn, whiteAction,
+                    false);
+      }
+      if (test.rgb) {
+        checkEntity(legacyRgb ? 0 : 1, "RGB Lighting", rgbOn, rgbAction, true);
+      }
+      ASSERT_TRUE(testing::Mock::VerifyAndClear(&mqtt));
+    }
+  }
+}
+
+namespace {
+
+class MqttTestLight : public Supla::Control::LightingPwmBase {
+ public:
+  void setRGBCCTValueOnDevice(uint32_t[5], int) override {}
+};
+
+}  // namespace
+
+TEST_F(MqttChannelDispatchTests, WhiteTemperatureDoesNotChangeOtherValues) {
+  SimpleTime time;
+  SuplaDeviceClass sd;
+  MqttTestLight light;
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  const int number = light.getChannelNumber();
+  const auto temperature =
+      expectedChannelTopic(number, "set/white_temperature");
+  const auto color = expectedChannelTopic(number, "set/color");
+
+  time.advance(500);
+  light.onInit();
+  light.iterateAlways();
+  for (int brightness : {0, 35}) {
+    light.setRGBCCT(5, 6, 7, 42, brightness, 20);
+    for (const char *bad : {"", "-1", "101", " 12", "12 ", "1.5", "+10",
+                            "1x", "abc", "100000000000000000000"}) {
+      EXPECT_FALSE(mqtt.processData(temperature.c_str(), bad));
+    }
+    TSD_SuplaChannelNewValue value = {};
+    light.fillSuplaChannelNewValue(&value);
+    EXPECT_EQ(20, value.value[7]);
+
+    EXPECT_TRUE(mqtt.processData(temperature.c_str(), "0"));
+    light.fillSuplaChannelNewValue(&value);
+    EXPECT_EQ(0, value.value[7]);
+
+    EXPECT_TRUE(mqtt.processData(temperature.c_str(), "100"));
+    light.fillSuplaChannelNewValue(&value);
+    EXPECT_EQ(100, value.value[7]);
+    EXPECT_EQ(brightness, value.value[0]);
+    EXPECT_EQ(42, value.value[1]);
+    EXPECT_EQ(5, value.value[4]);
+    EXPECT_EQ(6, value.value[3]);
+    EXPECT_EQ(7, value.value[2]);
+    EXPECT_EQ(brightness != 0, light.isOnW());
+    EXPECT_TRUE(light.isOnRGB());
+
+    EXPECT_TRUE(mqtt.processData(color.c_str(), "10,11,12"));
+    light.fillSuplaChannelNewValue(&value);
+    EXPECT_EQ(100, value.value[7]);
+    EXPECT_EQ(brightness, value.value[0]);
+    EXPECT_EQ(42, value.value[1]);
+    EXPECT_EQ(10, value.value[4]);
+    EXPECT_EQ(11, value.value[3]);
+    EXPECT_EQ(12, value.value[2]);
+  }
+}
+
+TEST_F(MqttChannelDispatchTests, LightingReconcilesRetainedTopicsOnReconnect) {
+  SuplaDeviceClass sd;
+  MqttTestLight light;
+  NiceMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  mqtt.setRegisteredAndReady();
+  const int number = light.getChannelNumber();
+  auto channel = light.getChannel();
+
+  std::map<std::string, std::string> retained;
+  std::set<std::string> subscribed;
+  std::set<std::string> unsubscribed;
+  std::set<std::string> removed;
+  ON_CALL(mqtt, publishTest(_, _, _, true))
+      .WillByDefault([&](const std::string &topic, const std::string &value,
+                         int, bool) {
+        if (value.empty()) {
+          retained.erase(topic);
+          removed.insert(topic);
+        } else {
+          retained[topic] = value;
+        }
+      });
+  ON_CALL(mqtt, subscribeTest(_, _))
+      .WillByDefault([&](const std::string &topic, int) {
+        subscribed.insert(topic);
+      });
+  ON_CALL(mqtt, unsubscribeTest(_))
+      .WillByDefault([&](const std::string &topic) {
+        subscribed.erase(topic);
+        unsubscribed.insert(topic);
+      });
+
+  const auto white = expectedDiscoveryTopic("light", number, 0);
+  const auto rgb = expectedDiscoveryTopic("light", number, 1);
+  const auto available = expectedChannelTopic(number, "state/available");
+  const auto whiteTemperature =
+      expectedChannelTopic(number, "state/white_temperature");
+  const auto brightness = expectedChannelTopic(number, "state/brightness");
+  const auto color = expectedChannelTopic(number, "state/color");
+  const auto cctCommand = expectedChannelTopic(number, "set/white_temperature");
+  const auto rgbAction = expectedChannelTopic(number, "execute_action/rgb");
+
+  mqtt.publishChannelSetup(number);
+  ASSERT_TRUE(retained.contains(white));
+  const auto rgbConfig = retained.at(rgb);
+  ASSERT_TRUE(retained.contains(whiteTemperature));
+  ASSERT_TRUE(subscribed.contains(cctCommand));
+  const auto allCommands = subscribed;
+  EXPECT_EQ(6, allCommands.size());
+
+  EXPECT_CALL(mqtt, publishTest(_, _, _, _)).Times(0);
+  EXPECT_CALL(mqtt, subscribeTest(_, _)).Times(0);
+  EXPECT_CALL(mqtt, unsubscribeTest(_)).Times(0);
+  channel->setSupLanValidityTimeSec(30);
+  mqtt.processConfigChanges();
+  ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(&mqtt));
+
+  // A server function change uses the normal channel config path.
+  unsubscribed.clear();
+  TSD_ChannelConfig config = {};
+  config.Func = SUPLA_CHANNELFNC_RGBLIGHTING;
+  light.handleChannelConfig(&config, false);
+  mqtt.processConfigChanges();
+  EXPECT_FALSE(retained.contains(white));
+  EXPECT_FALSE(retained.contains(whiteTemperature));
+  EXPECT_FALSE(retained.contains(brightness));
+  EXPECT_EQ(rgbConfig, retained.at(rgb));
+  EXPECT_FALSE(removed.contains(rgb));
+  EXPECT_EQ(allCommands, unsubscribed);
+  EXPECT_EQ(3, subscribed.size());
+  EXPECT_FALSE(mqtt.processData(cctCommand.c_str(), "100"));
+
+  // The local configuration path also marks the channel for setup.
+  EXPECT_TRUE(light.setRuntimeFunction(SUPLA_CHANNELFNC_DIMMERANDRGBLIGHTING));
+  mqtt.processConfigChanges();
+  ASSERT_TRUE(retained.contains(white));
+  EXPECT_FALSE(retained.contains(whiteTemperature));
+  EXPECT_FALSE(subscribed.contains(cctCommand));
+  EXPECT_FALSE(removed.contains(rgb));
+
+  mqtt.test_setDisconnected();
+  channel->setDefaultFunction(SUPLA_CHANNELFNC_DIMMER_CCT);
+  ASSERT_TRUE(retained.contains(rgb));
+  ASSERT_TRUE(retained.contains(color));
+
+  // Reconnect runs the same setup even if no value change was transmitted.
+  mqtt.setRegisteredAndReady();
+  removed.clear();
+  mqtt.publishDeviceStatus(true);
+  mqtt.publishChannelSetup(number);
+  mqtt.processConfigChanges();
+  EXPECT_EQ("true", retained.at(std::string(kExpectedPrefix) +
+                                "/state/connected"));
+  EXPECT_EQ("true", retained.at(available));
+  EXPECT_TRUE(retained.contains(white));
+  EXPECT_FALSE(removed.contains(white));
+  EXPECT_TRUE(retained.contains(whiteTemperature));
+  EXPECT_FALSE(retained.contains(rgb));
+  EXPECT_FALSE(retained.contains(color));
+  EXPECT_EQ(3, subscribed.size());
+  EXPECT_TRUE(subscribed.contains(cctCommand));
+  EXPECT_FALSE(mqtt.processData(rgbAction.c_str(), "TURN_ON"));
+
+  channel->setStateOffline();
+  mqtt.sendChannelValueChanged(number, nullptr, 0, 0);
+  EXPECT_EQ("false", retained.at(available));
+  EXPECT_TRUE(retained.contains(white));
+  EXPECT_FALSE(mqtt.processData(cctCommand.c_str(), "100"));
+
+  channel->setStateOnlineAndNotAvailable();
+  mqtt.sendChannelValueChanged(number, nullptr, 0, 0);
+  EXPECT_FALSE(retained.contains(white));
+  EXPECT_FALSE(retained.contains(whiteTemperature));
+  EXPECT_TRUE(subscribed.empty());
+
+  channel->setStateOnline();
+  mqtt.sendChannelValueChanged(number, nullptr, 0, 0);
+  EXPECT_EQ("true", retained.at(available));
+  EXPECT_TRUE(retained.contains(white));
+  EXPECT_TRUE(subscribed.contains(cctCommand));
+
+  channel->setDefaultFunction(SUPLA_CHANNELFNC_NONE);
+  mqtt.processConfigChanges();
+  EXPECT_FALSE(retained.contains(white));
+  EXPECT_FALSE(retained.contains(brightness));
+  EXPECT_FALSE(retained.contains(whiteTemperature));
+  EXPECT_TRUE(subscribed.empty());
+}
+
+TEST_F(MqttChannelDispatchTests, DocumentsConfigurableLightingTopics) {
+  SuplaDeviceClass sd;
+  MqttTestLight light;
+  NiceMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  const auto number = light.getChannelNumber();
+  light.getChannel()->setNewValue(9, 8, 7, 42, 30, 25);
+
+  constexpr struct {
+    int function;
+    const char *functionName;
+    const char *id;
+    const char *description;
+  } scenarios[] = {
+      {SUPLA_CHANNELFNC_DIMMER, "SUPLA_CHANNELFNC_DIMMER",
+       "lighting.dimmer", "Dimmer on a configurable lighting channel"},
+      {SUPLA_CHANNELFNC_RGBLIGHTING, "SUPLA_CHANNELFNC_RGBLIGHTING",
+       "lighting.rgb", "RGB on a configurable lighting channel"},
+      {SUPLA_CHANNELFNC_DIMMER_CCT, "SUPLA_CHANNELFNC_DIMMER_CCT",
+       "lighting.cct", "Dimmable tunable white lighting"},
+      {SUPLA_CHANNELFNC_DIMMER_CCT_AND_RGB,
+       "SUPLA_CHANNELFNC_DIMMER_CCT_AND_RGB", "lighting.rgb_cct",
+       "Independent tunable white and RGB lighting"},
+  };
+  for (const auto &scenario : scenarios) {
+    light.getChannel()->setDefaultFunction(scenario.function);
+    MqttDocumentationScenarioMetadata metadata = {
+        scenario.id, scenario.description, "SUPLA_CHANNELTYPE_DIMMERANDRGBLED",
+        scenario.functionName, "public", number, kExpectedPrefix};
+    {
+      MqttDocumentationScenario record(mqtt.documentationRecorder(), metadata);
+      mqtt.publishChannelState(number);
+      mqtt.subscribeChannel(number);
+    }
+    metadata.id = "home_assistant." + metadata.id;
+    metadata.category = "home_assistant";
+    MqttDocumentationScenario record(mqtt.documentationRecorder(), metadata);
+    mqtt.publishHADiscovery(number);
+  }
 }

@@ -3,14 +3,20 @@
 
 #include "channel.h"
 
+#include <supla/channels/channel_state.h>
+#include <supla/element.h>
 #include <supla/log_wrapper.h>
 #include <supla/protocol/protocol_layer.h>
 #include <supla-common/srpc.h>
 #include <supla/tools.h>
 #include <supla/events.h>
 #include <supla/correction.h>
+#include <inttypes.h>
 #include <math.h>
 #include <supla/device/register_device.h>
+#ifndef ARDUINO_ARCH_AVR
+#include <supla/device/server_identity.h>
+#endif  // !ARDUINO_ARCH_AVR
 
 #include <string.h>
 
@@ -25,6 +31,13 @@ Channel *Channel::firstPtr = nullptr;
 int Channel::startingChannelNumber = 0;
 
 namespace {
+
+int32_t toThousandths(double value, int32_t unavailable) {
+  if (!isfinite(value)) return unavailable;
+  const double scaled = (round)(value * 1000.0);
+  if (scaled >= 2147483648.0 || scaled < INT32_MIN) return unavailable;
+  return static_cast<int32_t>(scaled);
+}
 
 void logRelayChannelValue(int channelNumber, const char *reason,
                           const TRelayChannel_Value *relay) {
@@ -58,6 +71,30 @@ int Supla::Channel::getStartingChannelNumber() {
   return startingChannelNumber;
 }
 
+uint32_t Channel::registrationChanges = 0;
+uint32_t Channel::identityChanges = 0;
+
+Supla::ChannelState Channel::channelState() {
+  return Supla::ChannelState(this);
+}
+bool Channel::setValue(const uint8_t input[8], uint32_t durationMs) {
+  if (!input) return false;
+  auto element = Supla::Element::getElementByChannelNumber(channelNumber);
+  if (!element) return false;
+  TSD_SuplaChannelNewValue command = {};
+  command.ChannelNumber = channelNumber;
+  command.DurationMS = durationMs;
+  memcpy(command.value, input, 8);
+  return element->handleRemoteNewValue(&command) > 0;
+}
+bool Channel::executeAction(uint32_t actionId, const uint8_t *params,
+                            size_t length) {
+  if (length > 16 || (length && !params)) return false;
+  auto element = Supla::Element::getElementByChannelNumber(channelNumber);
+  return element && element->handleRemoteAction(actionId, params, length) ==
+                        SUPLA_RESULTCODE_TRUE;
+}
+
 Channel::Channel(int number) {
   if (firstPtr == nullptr) {
     firstPtr = this;
@@ -82,16 +119,34 @@ Channel::Channel(int number) {
 
   channelNumber = number;
   Supla::RegisterDevice::addChannel(number);
+  ++registrationChanges;
 
   setFlag(SUPLA_CHANNEL_FLAG_CHANNELSTATE);
 }
 
+bool Channel::prepareForRemoval() {
+#ifndef ARDUINO_ARCH_AVR
+  return Supla::Device::ServerIdentity::channelChanging(channelNumber);
+#else
+  return true;
+#endif
+}
+
 Channel::~Channel() {
-  Supla::RegisterDevice::removeChannel(channelNumber);
-  if (initialCaption != nullptr) {
-    delete[] initialCaption;
-    initialCaption = nullptr;
+#ifndef ARDUINO_ARCH_AVR
+  if (!Supla::Device::ServerIdentity::channelChanging(channelNumber, true)) {
+    SUPLA_LOG_ERROR("Cannot persist removed SERVER Channel identity");
   }
+#endif  // !ARDUINO_ARCH_AVR
+  ++registrationChanges;
+#ifndef ARDUINO_ARCH_AVR
+  if (serverChannelId) {
+    ++identityChanges;
+  }
+#endif
+  Supla::RegisterDevice::removeChannel(channelNumber);
+  delete[] initialCaption;
+  initialCaption = nullptr;
 
   if (Begin() == this) {
     firstPtr = next();
@@ -131,6 +186,14 @@ Channel *Channel::next() {
 }
 
 bool Channel::setChannelNumber(int newChannelNumber) {
+  return changeChannelNumber(newChannelNumber, false);
+}
+
+bool Channel::restoreChannelNumber(int newChannelNumber) {
+  return changeChannelNumber(newChannelNumber, true);
+}
+
+bool Channel::changeChannelNumber(int newChannelNumber, bool restore) {
   int oldChannelNumber = channelNumber;
 
   if (newChannelNumber < 0 || newChannelNumber >= SUPLA_CHANNELMAXCOUNT ||
@@ -140,11 +203,30 @@ bool Channel::setChannelNumber(int newChannelNumber) {
   if (newChannelNumber == oldChannelNumber) {
     return true;
   }
+#ifndef ARDUINO_ARCH_AVR
+  if (!restore) {
+    auto conflict = GetByChannelNumber(newChannelNumber);
+    if (conflict && conflict != this && conflict->serverChannelId &&
+        !Supla::Device::ServerIdentity::channelChanging(newChannelNumber)) {
+      return false;
+    }
+    if (!Supla::Device::ServerIdentity::channelChanging(oldChannelNumber)) {
+      return false;
+    }
+  }
+#endif  // !ARDUINO_ARCH_AVR
+  ++registrationChanges;
+#ifndef ARDUINO_ARCH_AVR
+  if (serverChannelId) {
+    ++identityChanges;
+    serverChannelId = 0;
+  }
+#endif
   if (!Supla::RegisterDevice::isChannelNumberFree(newChannelNumber)) {
     channelNumber = -1;
     auto conflictChannel = GetByChannelNumber(newChannelNumber);
     if (conflictChannel) {
-      conflictChannel->setChannelNumber(oldChannelNumber);
+      conflictChannel->changeChannelNumber(oldChannelNumber, restore);
     }
   }
 
@@ -177,16 +259,18 @@ void Channel::setNewValue(double dbl) {
   if (setNewValue(newValue)) {
     runAction(ON_CHANGE);
     runAction(ON_SECONDARY_CHANNEL_CHANGE);
-    if (isnan(dbl)) {
-      SUPLA_LOG_DEBUG("Channel(%d) value changed to NaN", channelNumber);
+    const double scaled = (round)(dbl * 100.0);
+    if (!isfinite(scaled) || fabs(scaled) >= 2147483648.0) {
+      SUPLA_LOG_DEBUG("Channel[%d] value outside log range", channelNumber);
     } else {
-      int integerPart = static_cast<int>(dbl);
-      int fractionalPart = abs(static_cast<int>(dbl * 100) % 100);
-      const char *sign = dbl < 0 && integerPart == 0 ? "-" : "";
+      const int32_t hundredths = static_cast<int32_t>(scaled);
+      const int32_t integerPart = hundredths / 100;
+      int fractionalPart = abs(static_cast<int>(hundredths % 100));
+      const char *sign = hundredths < 0 && integerPart == 0 ? "-" : "";
       (void)(fractionalPart);
       (void)(sign);
-      SUPLA_LOG_DEBUG("Channel(%d) value changed to %s%d.%02d", channelNumber,
-          sign, integerPart, fractionalPart);
+      SUPLA_LOG_DEBUG("Channel[%d] value changed to %s%" PRId32 ".%02d",
+                      channelNumber, sign, integerPart, fractionalPart);
     }
   }
 }
@@ -217,8 +301,8 @@ void Channel::setNewValue(double temp, double humi) {
   }
 
   char newValue[SUPLA_CHANNELVALUE_SIZE] = {};
-  int32_t t = temp * 1000.00;
-  int32_t h = humi * 1000.00;
+  int32_t t = toThousandths(temp, -275000);
+  int32_t h = toThousandths(humi, -1000);
 
   memcpy(newValue, &t, 4);
   memcpy(&(newValue[4]), &h, 4);
@@ -227,7 +311,7 @@ void Channel::setNewValue(double temp, double humi) {
     runAction(ON_CHANGE);
     runAction(ON_SECONDARY_CHANNEL_CHANGE);
     SUPLA_LOG_DEBUG(
-        "Channel(%d) value changed to temp(%.2f), humi(%.2f)",
+        "Channel[%d] value changed to temp(%.2f), humi(%.2f)",
         channelNumber,
         temp,
         humi);
@@ -241,7 +325,7 @@ void Channel::setNewValue(uint64_t value) {
   if (setNewValue(newValue)) {
     runAction(ON_CHANGE);
     runAction(ON_SECONDARY_CHANNEL_CHANGE);
-    SUPLA_LOG_DEBUG("Channel(%d) value changed to %d", channelNumber,
+    SUPLA_LOG_DEBUG("Channel[%d] value changed to %d", channelNumber,
         static_cast<int>(value));
   }
 }
@@ -253,7 +337,7 @@ void Channel::setNewValue(int32_t value) {
   if (setNewValue(newValue)) {
     runAction(ON_CHANGE);
     runAction(ON_SECONDARY_CHANNEL_CHANGE);
-    SUPLA_LOG_DEBUG("Channel(%d) value changed to %d", channelNumber, value);
+    SUPLA_LOG_DEBUG("Channel[%d] value changed to %d", channelNumber, value);
   }
 }
 
@@ -274,7 +358,7 @@ void Channel::setNewValue(bool newValueState) {
     runAction(ON_SECONDARY_CHANNEL_CHANGE);
 
     SUPLA_LOG_DEBUG(
-        "Channel(%d) value changed to %d", channelNumber, newValueState);
+        "Channel[%d] value changed to %d", channelNumber, newValueState);
   }
 }
 
@@ -319,10 +403,6 @@ void Channel::setNewValue(
 bool Channel::setNewValue(const char *newValue) {
   if (memcmp(value, newValue, SUPLA_CHANNELVALUE_SIZE) != 0) {
     memcpy(value, newValue, SUPLA_CHANNELVALUE_SIZE);
-    if (channelType == ChannelType::RELAY && !isRollerShutterRelayType()) {
-      logRelayChannelValue(channelNumber, "value changed",
-          reinterpret_cast<const TRelayChannel_Value *>(value));
-    }
     setSendValue();
     return true;
   }
@@ -330,7 +410,12 @@ bool Channel::setNewValue(const char *newValue) {
 }
 
 void Channel::setType(uint32_t type) {
-  channelType = protoTypeToChannelType(type);
+  const auto replacement = protoTypeToChannelType(type);
+  if (channelType == replacement) return;
+  channelType = replacement;
+  ++registrationChanges;
+  for (auto p = Protocol::ProtocolLayer::first(); p; p = p->next())
+    p->sendChannelMetadataChanged(channelNumber);
 }
 
 void Channel::setDefault(uint32_t value) {
@@ -347,7 +432,12 @@ void Channel::setDefault(uint32_t value) {
   }
 
   defaultFunction = value;
+  ++registrationChanges;
   runAction(ON_CHANNEL_FUNCTION_CHANGE);
+  for (auto p = Protocol::ProtocolLayer::first(); p; p = p->next()) {
+    p->sendChannelMetadataChanged(channelNumber);
+    p->notifyChannelFunctionChange(*this);
+  }
 }
 
 void Channel::setDefaultFunction(uint32_t function) {
@@ -450,7 +540,7 @@ bool Channel::isStateInfoUpdateReady() const {
 void Channel::sendUpdate() {
   if (isValueUpdateReady()) {
     if (channelType == ChannelType::RELAY && !isRollerShutterRelayType()) {
-      logRelayChannelValue(channelNumber, "sending update",
+      logRelayChannelValue(channelNumber, "update",
           reinterpret_cast<const TRelayChannel_Value *>(value));
     }
     clearSendValue();
@@ -503,6 +593,10 @@ void Channel::sendUpdate() {
   }
 }
 
+bool Channel::getImpulseCounterValue(double *, const char **) {
+  return false;
+}
+
 TSuplaChannelExtendedValue *Channel::getExtValue() {
   return nullptr;
 }
@@ -527,7 +621,7 @@ void Channel::setNewValue(const TDSC_RollerShutterValue &value) {
   if (setNewValue(newValue)) {
     runAction(ON_CHANGE);
     runAction(ON_SECONDARY_CHANNEL_CHANGE);
-    SUPLA_LOG_DEBUG("Channel(%d) value changed to %d", channelNumber,
+    SUPLA_LOG_DEBUG("Channel[%d] value changed to %d", channelNumber,
         value.position);
   }
 }
@@ -539,7 +633,7 @@ void Channel::setNewValue(const TDSC_FacadeBlindValue &value) {
   if (setNewValue(newValue)) {
     runAction(ON_CHANGE);
     runAction(ON_SECONDARY_CHANNEL_CHANGE);
-    SUPLA_LOG_DEBUG("Channel(%d) value changed to %d, tilt %d", channelNumber,
+    SUPLA_LOG_DEBUG("Channel[%d] value changed to %d, tilt %d", channelNumber,
         value.position, value.tilt);
   }
 }
@@ -660,7 +754,7 @@ void Channel::setNewValue(uint8_t red,
     }
 
     SUPLA_LOG_DEBUG(
-        "Channel(%d) value changed to RGB(%d, %d, %d), colBr(%d), bright(%d), "
+        "Channel[%d] value changed to RGB(%d, %d, %d), colBr(%d), bright(%d), "
         "whiteTemp(%d)",
         channelNumber,
         red,
@@ -771,6 +865,18 @@ double Channel::getLastTemperature() {
 
 void Channel::setValidityTimeSec(uint32_t timeSec) {
   validityTimeSec = timeSec;
+}
+
+void Channel::setSupLanValidityTimeSec(uint32_t timeSec) {
+  if (supLanValidityTimeSec == timeSec) return;
+  supLanValidityTimeSec = timeSec;
+  // Existing metadata hook is D2D-only; do not mark the common value dirty.
+  for (auto p = Protocol::ProtocolLayer::first(); p; p = p->next())
+    p->sendChannelMetadataChanged(channelNumber);
+}
+
+uint32_t Channel::getSupLanValidityTimeSec() const {
+  return supLanValidityTimeSec;
 }
 
 void Channel::clearValue() {
@@ -1674,7 +1780,10 @@ bool Channel::isFunctionValid(uint32_t function) const {
         case SUPLA_CHANNELFNC_CONTAINER_LEVEL_SENSOR:
         case SUPLA_CHANNELFNC_FLOOD_SENSOR:
         case SUPLA_CHANNELFNC_BINARY_SENSOR:
-        case SUPLA_CHANNELFNC_MOTION_SENSOR: {
+        case SUPLA_CHANNELFNC_MOTION_SENSOR:
+        case SUPLA_CHANNELFNC_SMOKE_SENSOR:
+        case SUPLA_CHANNELFNC_CARBON_MONOXIDE_SENSOR:
+        case SUPLA_CHANNELFNC_GAS_SENSOR: {
           return true;
         }
         default: {
@@ -2112,6 +2221,7 @@ void Channel::setRelayWeeklyScheduleEnabled(bool enabled) {
                  (enabled ? SUPLA_RELAY_FLAG_WEEKLY_SCHEDULE_ENABLED : 0);
   logRelayChannelValue(channelNumber, "weekly flag changed", relay);
   setSendValue();
+  runAction(enabled ? ON_WEEKLY_SCHEDULE_ENABLED : ON_WEEKLY_SCHEDULE_DISABLED);
 }
 
 bool Channel::isRelayWeeklyScheduleEnabled() const {

@@ -1,4 +1,4 @@
-FROM ubuntu:25.10
+FROM ubuntu:26.04
 LABEL maintainer="Krzysztof Lewandowski <krzysiek@supla.org>"
 
 # Install required packages
@@ -29,7 +29,8 @@ RUN arduino-cli core install arduino:avr && \
     cd ~/Arduino/libraries && \
     git clone https://github.com/olehs/PZEM004T && \
     git clone https://github.com/kevinlutzer/Arduino-PM1006K && \
-    git clone https://github.com/arduino-libraries/Arduino_JSON
+    git clone https://github.com/arduino-libraries/Arduino_JSON && \
+    arduino-cli cache clean
 
 # Download supla-device
 RUN git clone https://github.com/SUPLA/supla-device.git && \

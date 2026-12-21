@@ -11,6 +11,7 @@
 #include <supla/network/html/custom_text_parameter.h>
 #include <supla/network/html/select_input_parameter.h>
 #include <supla/network/html/wifi_parameters.h>
+#include <supla/network/html_generator.h>
 #include <supla/network/netif_wifi.h>
 #include <supla/network/web_sender.h>
 #include <supla/network/web_server.h>
@@ -302,6 +303,24 @@ TEST_F(HtmlTagBuilderTests, SendCsrfFieldRendersHiddenInput) {
 
   EXPECT_EQ(sendHtml,
             "<input type=\"hidden\" name=\"csrf\" value=\"" + token + "\">");
+}
+
+TEST_F(HtmlTagBuilderTests, PasswordFormsIncludeCsrfToken) {
+  DummyWebServer server;
+  SenderMock sender;
+  Supla::HtmlGenerator generator;
+  EXPECT_CALL(sender, send(_, _))
+      .WillRepeatedly(
+          [this](const char* data, int size) { appendSentHtml(data, size); });
+
+  const std::string field = "<input type=\"hidden\" name=\"csrf\" value=\"" +
+      std::string(server.getCsrfToken()) + "\">";
+  generator.sendLoginPage(&sender);
+  EXPECT_THAT(sendHtml, HasSubstr(field));
+
+  sendHtml.clear();
+  generator.sendSetupPage(&sender, false);
+  EXPECT_THAT(sendHtml, HasSubstr(field));
 }
 
 TEST_F(HtmlTagBuilderTests, ParsePostRequiresValidCsrfFirstField) {

@@ -48,7 +48,7 @@ void OcrImpulseCounter::clearOcrConfig() {
 }
 
 void OcrImpulseCounter::onRegistered(Supla::Protocol::SuplaSrpc *suplaSrpc) {
-  Supla::ElementWithChannelActions::onRegistered(suplaSrpc);
+  VirtualImpulseCounter::onRegistered(suplaSrpc);
   clearOcrConfig();
 }
 
@@ -84,6 +84,9 @@ Supla::ApplyConfigResult OcrImpulseCounter::applyChannelConfig(
 
   switch (result->ConfigType) {
     case SUPLA_CONFIG_TYPE_OCR: {
+      if (result->ConfigSize == 0) {
+        return Supla::ApplyConfigResult::SetChannelConfigNeeded;
+      }
       lastPhotoTakeTimestamp = 0;
       if (result->ConfigSize < sizeof(ocrConfig)) {
         return Supla::ApplyConfigResult::DataError;
@@ -98,12 +101,12 @@ Supla::ApplyConfigResult OcrImpulseCounter::applyChannelConfig(
                       ocrConfig.AuthKey[0] == '\0' ? "not set" : "set");
       SUPLA_LOG_DEBUG("    Host: %s", ocrConfig.Host);
       SUPLA_LOG_DEBUG("    PhotoIntervalSec: %d", ocrConfig.PhotoIntervalSec);
-      SUPLA_LOG_DEBUG("    LightingMode: %X%08X",
+      SUPLA_LOG_DEBUG("    LightingMode: %" PRIX32 "%08" PRIX32,
                       PRINTF_UINT64_HEX(ocrConfig.LightingMode));
       SUPLA_LOG_DEBUG("    LightingLevel: %d", ocrConfig.LightingLevel);
-      SUPLA_LOG_DEBUG("    MaximumIncrement: %X%08X",
+      SUPLA_LOG_DEBUG("    MaximumIncrement: %" PRIX32 "%08" PRIX32,
                       PRINTF_UINT64_HEX(ocrConfig.MaximumIncrement));
-      SUPLA_LOG_DEBUG("    AvailableLightingModes: %X%08X",
+      SUPLA_LOG_DEBUG("    AvailableLightingModes: %" PRIX32 "%08" PRIX32,
                       PRINTF_UINT64_HEX(ocrConfig.AvailableLightingModes));
       if (ocrConfig.AvailableLightingModes != availableLightingModes) {
         SUPLA_LOG_DEBUG("OcrIC: invalid AvailableLightingModes");
@@ -502,6 +505,7 @@ void OcrImpulseCounter::stopResultCheck() {
 
 
 void OcrImpulseCounter::onLoadConfig(SuplaDeviceClass *sdc) {
+  VirtualImpulseCounter::onLoadConfig(sdc);
   this->sdc = sdc;
   auto cfg = Supla::Storage::ConfigInstance();
   if (cfg) {

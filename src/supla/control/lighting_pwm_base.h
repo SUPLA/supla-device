@@ -94,6 +94,8 @@ class LightingPwmBase : public ChannelElement, public ActionHandler {
                          bool toggle = false,
                          bool instant = false);
 
+  uint8_t handleRemoteAction(uint32_t actionId, const uint8_t *params,
+                             size_t length) override;
   int32_t handleNewValueFromServer(TSD_SuplaChannelNewValue *newValue) override;
   virtual void turnOn();
   virtual void turnOff();
@@ -290,6 +292,8 @@ class LightingPwmBase : public ChannelElement, public ActionHandler {
   void enableChannel();
   void disableChannel();
   void updateEnabledState();
+  // Returns the pending held-button dimming action, or 0. Caller holds mutex.
+  int getAutoIterateAction(uint32_t now);
 
   uint8_t addWithLimit(int value, int addition, int limit = 255);
   virtual void iterateDimmerRGBW(int rgbStep, int wStep);

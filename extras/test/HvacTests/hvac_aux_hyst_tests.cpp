@@ -38,6 +38,9 @@ class HvacAuxTestsF : public ::testing::Test {
   Supla::Sensor::VirtualThermometer *t2 = {};
 
   void SetUp() override {
+    cfg.expectLegacyHvacBlobSizes(0);
+    // Failed V2 writes must not trigger staging rollback.
+    EXPECT_CALL(cfg, eraseKey(StrEq("0_hvac_cfg2"))).Times(0);
     Supla::Channel::resetToDefaults();
     EXPECT_CALL(cfg, init());
     EXPECT_CALL(cfg, getUInt32(StrEq("0_cfg_chng_t"), _))
@@ -122,8 +125,8 @@ TEST_F(HvacAuxTestsF, auxHysteresisMaxCheck) {
       .Times(0);
   EXPECT_CALL(cfg,
               setInt32(StrEq("0_fnc"), SUPLA_CHANNELFNC_HVAC_THERMOSTAT))
-      .Times(1)
-      .WillOnce(Return(true));
+      .Times(testing::AtLeast(1))
+      .WillRepeatedly(Return(true));
 
   EXPECT_CALL(cfg,
               setBlob(StrEq("0_hvac_weekly"), _, _))
@@ -136,7 +139,8 @@ TEST_F(HvacAuxTestsF, auxHysteresisMaxCheck) {
       .WillRepeatedly(Return(true));
 
   EXPECT_CALL(cfg,
-              setBlob(StrEq("0_hvac_cfg"), _, sizeof(TChannelConfig_HVAC)))
+              setBlob(StrEq("0_hvac_cfg2"), _,
+                      sizeof(Supla::Control::HvacStoredConfigV2)))
       .WillRepeatedly(Return(false));
   EXPECT_CALL(cfg, setUInt8(StrEq("0_cfg_chng"), _))
       .WillRepeatedly(Return(false));
@@ -208,6 +212,8 @@ TEST_F(HvacAuxTestsF, auxHysteresisMaxCheck) {
     time.advance(100);
   }
 
+  // Clear any countdown retained by the server after registration.
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true));
   hvac->onRegistered(nullptr);
 
   moveTime(50);
@@ -399,8 +405,8 @@ TEST_F(HvacAuxTestsF, auxHysteresisMinCheck) {
       .Times(0);
   EXPECT_CALL(cfg,
               setInt32(StrEq("0_fnc"), SUPLA_CHANNELFNC_HVAC_THERMOSTAT))
-      .Times(1)
-      .WillOnce(Return(true));
+      .Times(testing::AtLeast(1))
+      .WillRepeatedly(Return(true));
 
   EXPECT_CALL(cfg,
               setBlob(StrEq("0_hvac_weekly"), _, _))
@@ -413,7 +419,8 @@ TEST_F(HvacAuxTestsF, auxHysteresisMinCheck) {
       .WillRepeatedly(Return(true));
 
   EXPECT_CALL(cfg,
-              setBlob(StrEq("0_hvac_cfg"), _, sizeof(TChannelConfig_HVAC)))
+              setBlob(StrEq("0_hvac_cfg2"), _,
+                      sizeof(Supla::Control::HvacStoredConfigV2)))
       .WillRepeatedly(Return(false));
   EXPECT_CALL(cfg, setUInt8(StrEq("0_cfg_chng"), _))
       .WillRepeatedly(Return(false));
@@ -485,6 +492,7 @@ TEST_F(HvacAuxTestsF, auxHysteresisMinCheck) {
     time.advance(100);
   }
 
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true));
   hvac->onRegistered(nullptr);
 
   moveTime(50);
@@ -603,8 +611,8 @@ TEST_F(HvacAuxTestsF, auxHysteresisMaxCoolinCheck) {
       .Times(0);
   EXPECT_CALL(cfg,
               setInt32(StrEq("0_fnc"), SUPLA_CHANNELFNC_HVAC_THERMOSTAT))
-      .Times(1)
-      .WillOnce(Return(true));
+      .Times(testing::AtLeast(1))
+      .WillRepeatedly(Return(true));
 
   EXPECT_CALL(cfg,
               setBlob(StrEq("0_hvac_weekly"), _, _))
@@ -617,7 +625,8 @@ TEST_F(HvacAuxTestsF, auxHysteresisMaxCoolinCheck) {
       .WillRepeatedly(Return(true));
 
   EXPECT_CALL(cfg,
-              setBlob(StrEq("0_hvac_cfg"), _, sizeof(TChannelConfig_HVAC)))
+              setBlob(StrEq("0_hvac_cfg2"), _,
+                      sizeof(Supla::Control::HvacStoredConfigV2)))
       .WillRepeatedly(Return(false));
   EXPECT_CALL(cfg, setUInt8(StrEq("0_cfg_chng"), _))
       .WillRepeatedly(Return(false));
@@ -691,6 +700,7 @@ TEST_F(HvacAuxTestsF, auxHysteresisMaxCoolinCheck) {
     time.advance(100);
   }
 
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true));
   hvac->onRegistered(nullptr);
 
   moveTime(50);
@@ -855,8 +865,8 @@ TEST_F(HvacAuxTestsF, auxHysteresisMinCoolinCheck) {
       .Times(0);
   EXPECT_CALL(cfg,
               setInt32(StrEq("0_fnc"), SUPLA_CHANNELFNC_HVAC_THERMOSTAT))
-      .Times(1)
-      .WillOnce(Return(true));
+      .Times(testing::AtLeast(1))
+      .WillRepeatedly(Return(true));
 
   EXPECT_CALL(cfg,
               setBlob(StrEq("0_hvac_weekly"), _, _))
@@ -869,7 +879,8 @@ TEST_F(HvacAuxTestsF, auxHysteresisMinCoolinCheck) {
       .WillRepeatedly(Return(true));
 
   EXPECT_CALL(cfg,
-              setBlob(StrEq("0_hvac_cfg"), _, sizeof(TChannelConfig_HVAC)))
+              setBlob(StrEq("0_hvac_cfg2"), _,
+                      sizeof(Supla::Control::HvacStoredConfigV2)))
       .WillRepeatedly(Return(false));
   EXPECT_CALL(cfg, setUInt8(StrEq("0_cfg_chng"), _))
       .WillRepeatedly(Return(false));
@@ -943,6 +954,7 @@ TEST_F(HvacAuxTestsF, auxHysteresisMinCoolinCheck) {
     time.advance(100);
   }
 
+  EXPECT_CALL(proto, sendRemainingTimeValue(0, 0, _, 0, true));
   hvac->onRegistered(nullptr);
 
   moveTime(50);

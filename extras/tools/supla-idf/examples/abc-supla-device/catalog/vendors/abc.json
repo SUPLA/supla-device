@@ -1,0 +1,61 @@
+{
+  "format_version": 1,
+  "repository": "abc-supla-device",
+  "toolkit": {
+    "version": "0.1.0-dev"
+  },
+  "supla_device": {
+    "ref": "local-checkout",
+    "source": "migration-overlay"
+  },
+  "idf": {
+    "version": "6.0.2"
+  },
+  "defaults": {
+    "profiles": [
+      "debug",
+      "release",
+      "release_logs"
+    ],
+    "flash_encryption": false,
+    "sdkconfig": {
+      "defaults": [
+        "sdkconfig.defaults"
+      ],
+      "production": [
+        "sdkconfig.prod"
+      ]
+    },
+    "partitions": "partitions.csv",
+    "version_file": "version.txt",
+    "extra_artifacts": []
+  },
+  "products": {
+    "abc_board": {
+      "directory": "abc_board",
+      "binary": "abc_board",
+      "target": "esp32",
+      "ota": {
+        "manufacturer_id": 121,
+        "product_id": 456,
+        "product_name": "ABC Board"
+      }
+    },
+    "abc_sensor": {
+      "directory": "abc_sensor",
+      "binary": "abc_sensor",
+      "target": "esp32c6"
+    },
+    "abc_display": {
+      "directory": "abc_display",
+      "binary": "abc_display",
+      "target": "esp32c3",
+      "certificate_bundle": true
+    },
+    "abc_switch": {
+      "directory": "abc_switch",
+      "binary": "abc_switch",
+      "target": "esp32c2"
+    }
+  }
+}

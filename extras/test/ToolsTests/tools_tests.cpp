@@ -352,6 +352,50 @@ TEST(ToolsTests, stringToUIntTests) {
   EXPECT_EQ(stringToUInt("12a3"), 0U);
 }
 
+TEST(ToolsTests, decimalParsersSeparateZeroFromInvalidInput) {
+  uint32_t unsignedValue = 7;
+  for (const char *str : {"", "-0", "2X3", "4294967296"}) {
+    EXPECT_FALSE(parseUInt32(str, &unsignedValue)) << str;
+    EXPECT_EQ(unsignedValue, 7U);
+  }
+  const char channel[] = {'0', '1', '/'};
+  ASSERT_TRUE(parseUInt32(channel, &unsignedValue, 2));
+  EXPECT_EQ(unsignedValue, 1U);
+  ASSERT_TRUE(parseUInt32("4294967295", &unsignedValue));
+  EXPECT_EQ(unsignedValue, UINT32_MAX);
+  ASSERT_TRUE(parseUInt32("0", &unsignedValue));
+  EXPECT_EQ(unsignedValue, 0U);
+
+  int32_t signedValue = 7;
+  for (const char *str : {"", "-", "2X3", "2147483648", "-2147483649"}) {
+    EXPECT_FALSE(parseInt32(str, &signedValue)) << str;
+    EXPECT_EQ(signedValue, 7);
+  }
+  ASSERT_TRUE(parseInt32("-2147483648", &signedValue));
+  EXPECT_EQ(signedValue, INT32_MIN);
+}
+
+TEST(ToolsTests, fixedPointValidatesTheWholeInput) {
+  int32_t value = 7;
+  for (const char *str : {"", ".", "2X3", "1.23X", "1.2.3",
+                          "21474836.48", "-21474836.49", "21474837"}) {
+    EXPECT_FALSE(parseFixedPoint(str, 2, &value)) << str;
+    EXPECT_EQ(value, 7);
+  }
+  ASSERT_TRUE(parseFixedPoint("0", 2, &value));
+  EXPECT_EQ(value, 0);
+  ASSERT_TRUE(parseFixedPoint("+1,239", 2, &value));
+  EXPECT_EQ(value, 123);
+  ASSERT_TRUE(parseFixedPoint("-21474836.48", 2, &value));
+  EXPECT_EQ(value, INT32_MIN);
+  ASSERT_TRUE(parseFixedPoint("12.34", 0, &value));
+  EXPECT_EQ(value, 12);
+
+  // Keep the permissive conversion used by the existing HTML handlers.
+  EXPECT_EQ(floatStringToInt("2X3", 2), 2300);
+  EXPECT_EQ(floatStringToInt("21474837", 2), 0);
+}
+
 TEST(ToolsTests, stringToColorTests) {
   uint8_t red = 0;
   uint8_t green = 0;

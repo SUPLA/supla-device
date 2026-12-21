@@ -45,8 +45,6 @@ TEST(ChannelElementTests, OwnsChannelByDefault) {
   EXPECT_EQ(element.getChannelNumber(), 0);
   EXPECT_EQ(Supla::Channel::Begin(), element.getChannel());
   EXPECT_EQ(Supla::Element::getElementByChannelNumber(0), &element);
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST(ChannelElementTests, UsesExternalChannelWithoutDuplicateRegistration) {
@@ -61,8 +59,6 @@ TEST(ChannelElementTests, UsesExternalChannelWithoutDuplicateRegistration) {
   EXPECT_EQ(Supla::Channel::Begin(), &externalChannel);
   EXPECT_EQ(Supla::Channel::Last(), &externalChannel);
   EXPECT_EQ(Supla::Element::getElementByChannelNumber(0), &element);
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST(ChannelElementTests, DetachedExternalChannelElementIsNotRegistered) {
@@ -78,8 +74,6 @@ TEST(ChannelElementTests, DetachedExternalChannelElementIsNotRegistered) {
   EXPECT_EQ(Supla::Element::getElementByChannelNumber(0), lookupBefore);
   EXPECT_EQ(Supla::Element::begin(), elementBefore);
   EXPECT_EQ(Supla::Element::last(), lastElementBefore);
-
-  Supla::Channel::resetToDefaults();
 }
 
 TEST(ChannelElementTests, ActionDelegationToChannel) {
@@ -295,6 +289,35 @@ TEST(ChannelElementTests, ConfigExchangeNoConfigOnServer) {
   config.ConfigSize = 4;
   EXPECT_EQ(element.handleChannelConfig(&config, false),
             SUPLA_CONFIG_RESULT_TRUE);
+}
+
+TEST(ChannelElementTests, RejectedConfigDoesNotRestartCompletedExchange) {
+  Supla::Channel::resetToDefaults();
+  TestingChannelElement element;
+  element.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_POWERSWITCH);
+  Supla::ConfigTypesBitmap types;
+  types.set(SUPLA_CONFIG_TYPE_DEFAULT);
+  element.setUsedConfigTypes(types);
+  element.onRegistered(nullptr);
+  TSD_ChannelConfig config = {};
+  config.Func = SUPLA_CHANNELFNC_POWERSWITCH;
+  config.ConfigSize = 4;
+  ASSERT_EQ(element.handleChannelConfig(&config), SUPLA_CONFIG_RESULT_TRUE);
+  config.ConfigSize = 1;
+  ASSERT_EQ(element.handleChannelConfig(&config),
+            SUPLA_CONFIG_RESULT_DATA_ERROR);
+  element.handleChannelConfigFinished();
+  EXPECT_EQ(element.getChannelConfigState(), Supla::ChannelConfigState::None);
+
+  element.onServerIdentityTransition();
+  element.handleChannelConfigFinished();
+  EXPECT_EQ(element.getChannelConfigState(), Supla::ChannelConfigState::None);
+
+  // A new registration still starts a fresh configuration exchange.
+  element.onRegistered(nullptr);
+  element.handleChannelConfigFinished();
+  EXPECT_EQ(element.getChannelConfigState(),
+            Supla::ChannelConfigState::ResendConfig);
 }
 
 TEST(ChannelElementTests, SuccessfulSingleConfigExchangeResetsAttempts) {
@@ -1147,6 +1170,7 @@ TEST_P(NativeWeeklyCorrectionTests, RelayReturnsCurrentScheduleOrDefaults) {
 
 TEST_P(NativeWeeklyCorrectionTests, ActionTriggerReturnsScheduleOrDefaults) {
   WeeklyCorrectionElement<Supla::Control::ActionTrigger> at;
+  at.setButtonModeSupported();
   at.setWeeklyScheduleAvailable();
   at.onLoadConfig(nullptr);
   checkNativeWeeklyCorrection(&at, GetParam());

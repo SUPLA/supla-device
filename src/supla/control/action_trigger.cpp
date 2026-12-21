@@ -4,17 +4,20 @@
 #include "action_trigger.h"
 
 #include <inttypes.h>
+#include <string.h>
 #include <SuplaDevice.h>
 #include <supla/auto_lock.h>
 #include <supla/log_wrapper.h>
 #include <supla/local_action.h>
 #include <supla/storage/storage.h>
 #include <supla/storage/config.h>
+#include <supla/protocol/protocol_layer.h>
 #include <supla/protocol/supla_srpc.h>
 #include <supla/control/button.h>
 #include <supla/events.h>
 #include <supla/storage/config_tags.h>
 #include <supla/time.h>
+#include <supla/channels/channel_state.h>
 #ifndef ARDUINO_ARCH_AVR
 #include <new>
 #endif
@@ -24,8 +27,8 @@
 
 namespace {
 
-// Protocol v29 limits all temporary unlock durations to 18 hours.
-constexpr uint32_t kMaximumTemporaryUnlockDurationS = 64800;
+constexpr uint32_t kMaximumTemporaryUnlockDurationS =
+SUPLA_BUTTON_TEMPORARY_UNLOCK_MAX_DURATION_SEC;
 
 // ActionTrigger state storage historically contains only a uint32_t with
 // active actions. Keep that layout unchanged and use its two highest bits for
@@ -99,18 +102,10 @@ class ActionTriggerWeeklySchedule : public NativeWeeklyScheduleController {
         return false;
       }
     }
-    for (int i = 0; i < SUPLA_WEEKLY_SCHEDULE_VALUES_SIZE; i++) {
-      int programId = getProgramId(schedule, i);
-      if (programId < 0 ||
-          programId > SUPLA_WEEKLY_SCHEDULE_PROGRAMS_MAX_SIZE) {
-        SUPLA_LOG_WARNING(
-            "ActionTrigger[%d] weekly schedule references invalid program %d",
-            owner_->getChannelNumber(),
-            programId);
-        return false;
-      }
-    }
-    return true;
+    constexpr uint16_t allowedProgramIds =
+        (1U << (SUPLA_WEEKLY_SCHEDULE_PROGRAMS_MAX_SIZE + 1)) - 1;
+    return validateWeeklyScheduleProgramIds(*schedule, allowedProgramIds,
+                                              owner_->getChannelNumber());
   }
 
   void fillDefaultSchedule(TChannelConfig_WeeklySchedule *schedule,
@@ -153,20 +148,26 @@ class ActionTriggerWeeklySchedule : public NativeWeeklyScheduleController {
   bool applyResolvedWeeklyScheduleProgram(
       const TWeeklyScheduleProgram &program, int programId,
       bool programChanged) override {
-    if (programId > 0 &&
-        program.Mode == SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED &&
-        !owner_->prepareTemporaryUnlockState()) {
+    uint8_t mode = programId > 0 ? program.Mode : SUPLA_BUTTON_MODE_NOT_SET;
+    if (mode == SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED &&
+        !owner_->isTemporaryUnlockSupported()) {
+      // Only after the option was disabled at runtime (validation rejects
+      // such schedules otherwise): run it fail closed as plain lock.
+      mode = SUPLA_BUTTON_MODE_LOCKED;
+    }
+    const bool temporaryMode =
+        mode == SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED;
+    if (temporaryMode && !owner_->prepareTemporaryUnlockState()) {
       // Fail closed if the runtime allocation fails.
       owner_->applyButtonMode(
           SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED);
       return false;
     }
     if (owner_->temporaryUnlock) {
-      owner_->temporaryUnlock->weeklyDurationS = programId > 0 &&
-          program.Mode == SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED
-              ? program.ButtonTemporaryUnlockDurationS : 0;
+      owner_->temporaryUnlock->weeklyDurationS =
+          temporaryMode ? program.ButtonTemporaryUnlockDurationS : 0;
     }
-    syncWeeklyScheduleMode(programId > 0 ? program.Mode : 0);
+    syncWeeklyScheduleMode(mode);
     if (programChanged) {
       SUPLA_LOG_INFO("AT[%d] weekly schedule active program=%d, mode=%s(%u)",
           owner_->getChannelNumber(), programId,
@@ -196,8 +197,8 @@ class ActionTriggerWeeklySchedule : public NativeWeeklyScheduleController {
 namespace {
 // Recognize an actual directional pair, not arbitrary conditional handlers.
 bool isDirectionalHandler(const Supla::ActionHandlerClient *handler) {
-  int press = -1;
-  int release = -1;
+  uint16_t press = 0;
+  uint16_t release = 0;
   switch (handler->action) {
     case Supla::MOVE_UP:
     case Supla::UP_STOP:
@@ -243,21 +244,18 @@ bool isDirectionalHandler(const Supla::ActionHandlerClient *handler) {
 }
 }  // namespace
 
-Supla::Control::ActionTrigger::ActionTrigger() {
-  channel.setType(SUPLA_CHANNELTYPE_ACTIONTRIGGER);
-  channel.setFlag(SUPLA_CHANNEL_FLAG_BUTTON_TEMPORARY_UNLOCK_SUPPORTED);
-  channel.setDefaultFunction(SUPLA_CHANNELFNC_ACTIONTRIGGER);
-  channel.setFlag(SUPLA_CHANNEL_FLAG_BUTTON_MODE_SUPPORTED);
-  channel.setFlag(SUPLA_CHANNEL_FLAG_RUNTIME_CHANNEL_CONFIG_UPDATE);
-  usedConfigTypes.set(SUPLA_CONFIG_TYPE_DEFAULT);
-}
-
 Supla::Control::ActionTrigger::~ActionTrigger() {
+#ifndef ARDUINO_ARCH_AVR
+  destroying = true;
+#endif
+  attach(nullptr);
+  releaseChannelConsumer(unlockSensorConsumer());
   delete temporaryUnlock;
   temporaryUnlock = nullptr;
 }
 
 void Supla::Control::ActionTrigger::attach(Supla::Control::Button *button) {
+  const bool changed = attachedButton != button;
   if (button != nullptr) {
     for (auto element = Supla::Element::begin(); element;
          element = element->next()) {
@@ -271,10 +269,42 @@ void Supla::Control::ActionTrigger::attach(Supla::Control::Button *button) {
     }
   }
   if (attachedButton != nullptr && attachedButton != button) {
+    if (buttonBindingsInitialized) {
+      // Restore local actions using the existing configuration path before
+      // removing the handlers installed for this button.
+      const auto actions = activeActionsFromServer;
+      const auto handling = actionHandlingType;
+      const bool alwaysClick = runtimeFlags.alwaysUseOnClick1;
+      activeActionsFromServer = 0;
+      actionHandlingType = ActionHandlingType_RelayOnSuplaServer;
+      runtimeFlags.alwaysUseOnClick1 = false;
+      parseActiveActionsFromServer();
+      activeActionsFromServer = actions;
+      actionHandlingType = handling;
+      runtimeFlags.alwaysUseOnClick1 = alwaysClick;
+      if (runtimeFlags.localHandlerSwitchConfigured && localHandlerClient) {
+        Supla::LocalAction::DeleteAction(attachedButton, localHandlerClient,
+                                        Supla::ON_CLICK_1, localHandlerAction);
+      }
+      Supla::LocalAction::DeleteActionsBetween(attachedButton, this);
+      localHandlerForEnabledAt = nullptr;
+      localHandlerForDisabledAt = nullptr;
+      localHandlerClient = nullptr;
+      localHandlerAction = 0;
+      runtimeFlags.localHandlerSwitchConfigured = false;
+      attachedButton->setConditionalActionsOnClick1(false);
+      attachedButton->runtimeFlags.actionTriggerRawEdges = false;
+      attachedButton->enableRepeatOnHold();
+    }
     attachedButton->setTemporaryUnlockDeadline(0, 0);
     attachedButton->setActionTriggerModeLocked(false, false, false);
   }
   attachedButton = button;
+  if (attachedButton != nullptr && !runtimeFlags.buttonModeExplicit) {
+    // Attaching a Button enables button modes permanently (also after a later
+    // detach), unless they were explicitly disabled.
+    runtimeFlags.buttonModeEnabled = true;
+  }
   if (attachedButton != nullptr) {
     attachedButton->setTemporaryUnlockDeadline(
         temporaryUnlock ? temporaryUnlock->startMs : 0,
@@ -283,7 +313,9 @@ void Supla::Control::ActionTrigger::attach(Supla::Control::Button *button) {
         isEffectivelyLocked(),
         runtimeFlags.localUnlockAllowed,
         runtimeFlags.keepConfigButtonTriggerAlwaysAvailable);
+    if (changed && buttonBindingsInitialized) rebuildForAttachedButton();
   }
+  updateButtonModeCapabilities();
 }
 
 void Supla::Control::ActionTrigger::attach(Supla::Control::Button &button) {
@@ -292,6 +324,12 @@ void Supla::Control::ActionTrigger::attach(Supla::Control::Button &button) {
 
 void Supla::Control::ActionTrigger::handleAction(int, int action) {
   if (!runtimeFlags.enabled) {
+    return;
+  }
+
+  if ((action == Supla::LOCK || action == Supla::UNLOCK ||
+       action == Supla::TOGGLE_LOCK) &&
+      !isButtonModeSupported()) {
     return;
   }
 
@@ -322,10 +360,8 @@ void Supla::Control::ActionTrigger::handleAction(int, int action) {
   }
   uint32_t actionCap = getActionTriggerCap(action);
 
-  if (actionCap & activeActionsFromServer ||
-      actionHandlingType != ActionHandlingType_RelayOnSuplaServer) {
-    channel.pushAction(actionCap);
-  }
+  channel.emitAction(actionCap, (actionCap & activeActionsFromServer) ||
+      actionHandlingType != ActionHandlingType_RelayOnSuplaServer);
 }
 
 Supla::Channel *Supla::Control::ActionTrigger::getChannel() {
@@ -486,6 +522,84 @@ void Supla::Control::ActionTrigger::onRegistered(
   }
 
   channel.enableValueUpdates();
+  {
+    // RuntimeFlags share one word with flags changed from the timer thread.
+    Supla::AutoLock lock(SuplaDevice.getTimerAccessMutex());
+    runtimeFlags.timerReportForced = true;
+    runtimeFlags.canUploadExtendedConfig =
+        suplaSrpc && suplaSrpc->supportsExtendedActionTriggerConfig();
+  }
+}
+
+bool Supla::Control::ActionTrigger::iterateConnected() {
+  if (!Supla::ElementWithChannelActions::iterateConnected()) {
+    return false;
+  }
+
+  uint32_t remainingMs = 0;
+  int32_t senderId = 0;
+  uint8_t targetValue[SUPLA_CHANNELVALUE_SIZE] = {};
+  {
+    // Temporary unlock state is also changed by Button actions from the timer
+    // thread. Take a consistent snapshot, but send it without the lock.
+    Supla::AutoLock lock(SuplaDevice.getTimerAccessMutex());
+    const bool forced = runtimeFlags.timerReportForced;
+    const bool pending = runtimeFlags.timerReportPending;
+    runtimeFlags.timerReportForced = false;
+    runtimeFlags.timerReportPending = false;
+    const bool active = getTemporaryUnlockRemainingMs(&remainingMs);
+    // Pending covers every (re)start; a reported timer which is no longer
+    // active covers expiry and all cancel paths.
+    const bool stopped = runtimeFlags.timerReportedActive && !active;
+    if (!pending && !stopped && !(forced && isTemporaryUnlockSupported())) {
+      return true;
+    }
+    runtimeFlags.timerReportedActive = active;
+
+    if (active) {
+      senderId = temporaryUnlock->senderId;
+    }
+    // Target value: channel properties after the timer ends (still in the
+    // same mode, but without the temporary unlock flag).
+    TActionTriggerProperties target = channel.getActionTriggerProperties();
+    target.Flags &= static_cast<uint8_t>(
+        ~SUPLA_ACTION_TRIGGER_FLAG_TEMPORARY_UNLOCK_ACTIVE);
+    memcpy(targetValue, &target, sizeof(target));
+  }
+
+  sendTimerValue(remainingMs, targetValue, senderId);
+  return false;
+}
+
+bool Supla::Control::ActionTrigger::getTemporaryUnlockRemainingMs(
+    uint32_t *remainingMs) const {
+  *remainingMs = 0;
+  if (!temporaryUnlock || temporaryUnlock->durationMs == 0) {
+    return false;
+  }
+  // Single time read: activity check and remaining time must agree, even
+  // if the timer expires meanwhile (same condition as
+  // isTemporaryUnlockActive()).
+  const uint32_t elapsedMs = millis() - temporaryUnlock->startMs;
+  if (elapsedMs >= temporaryUnlock->durationMs) {
+    return false;
+  }
+  *remainingMs = temporaryUnlock->durationMs - elapsedMs;
+  return true;
+}
+
+void Supla::Control::ActionTrigger::sendTimerValue(uint32_t remainingMs,
+                                                   uint8_t *targetValue,
+                                                   int32_t senderId) {
+  SUPLA_LOG_DEBUG("AT[%d] temporary unlock timer=%" PRIu32 " ms",
+                  getChannelNumber(),
+                  remainingMs);
+
+  for (auto proto = Supla::Protocol::ProtocolLayer::first(); proto != nullptr;
+       proto = proto->next()) {
+    proto->sendRemainingTimeValue(
+        getChannelNumber(), remainingMs, targetValue, senderId, false);
+  }
 }
 
 void Supla::Control::ActionTrigger::parseActiveActionsFromServer() {
@@ -532,7 +646,9 @@ void Supla::Control::ActionTrigger::parseActiveActionsFromServer() {
       if (eventId == -1 || actionId == -1) {
         continue;
       }
-      if ((actionCap & activeActionsFromServer) ||
+      if ((suplanRecognitionActive &&
+           (actionCap & channel.getActionTriggerCaps())) ||
+          (actionCap & activeActionsFromServer) ||
           actionHandlingType == ActionHandlingType_PublishAllDisableNone) {
         attachedButton->enableAction(actionId, this, eventId);
       } else {
@@ -667,6 +783,35 @@ void Supla::Control::ActionTrigger::synchronizeDirectionalButtonModes() {
       }
     }
     at->attachedButton->setConditionalActionsOnClick1(useClicks);
+    // SupLAN-only observers may count higher clicks, while an input with no
+    // legacy click consumers must keep its original raw local edge/HOLD policy.
+    bool rawEdges = !useClicks;
+    bool observer = false;
+    for (auto candidate = Supla::Element::begin(); candidate;
+         candidate = candidate->next()) {
+      auto peer = candidate->getActionTrigger();
+      if (!peer || peer->attachedButton != at->attachedButton) continue;
+      observer |= peer->suplanRecognitionActive;
+      if (peer->requiresClickMode()) rawEdges = false;
+    }
+    rawEdges = rawEdges && observer;
+    for (auto handler = Supla::ActionHandlerClient::begin;
+         rawEdges && handler; handler = handler->next) {
+      if (handler->trigger != at->attachedButton || !handler->isEnabled())
+        continue;
+      const auto event = handler->onEvent;
+      const bool click = (event >= Supla::ON_CLICK_1 &&
+                          event <= Supla::ON_CLICK_10) ||
+          (event >= Supla::ON_LONG_CLICK_1 &&
+           event <= Supla::ON_LONG_CLICK_10) ||
+          event == Supla::ON_CRAZY_CLICKER;
+      const bool atObserver = handler->action >= Supla::SEND_AT_TURN_ON &&
+          handler->action <= Supla::SEND_AT_SHORT_PRESS_x5;
+      if (click && !atObserver) rawEdges = false;
+    }
+    if (at->attachedButton->runtimeFlags.actionTriggerRawEdges && !rawEdges)
+      at->attachedButton->clickCounter = 0;  // Discard observer-only counting.
+    at->attachedButton->runtimeFlags.actionTriggerRawEdges = rawEdges;
   }
 }
 
@@ -676,7 +821,7 @@ Supla::ApplyConfigResult Supla::Control::ActionTrigger::applyChannelConfig(
     return Supla::ApplyConfigResult::DataError;
   }
   if (result->ConfigType == SUPLA_CONFIG_TYPE_WEEKLY_SCHEDULE) {
-    if (!runtimeFlags.weeklyScheduleAvailable) {
+    if (!isWeeklyScheduleSupported()) {
       return Supla::ApplyConfigResult::NotSupported;
     }
     ensureNativeWeeklyScheduleController();
@@ -698,8 +843,17 @@ Supla::ApplyConfigResult Supla::Control::ActionTrigger::applyChannelConfig(
   Supla::AutoLock lock(SuplaDevice.getTimerAccessMutex());
   uint32_t activeActions = 0;
   memcpy(&activeActions, result->Config, sizeof(activeActions));
-  auto candidate = currentTemporaryUnlockConfig();
-  if (result->ConfigSize == sizeof(TChannelConfig_ActionTrigger)) {
+  const bool extended =
+      result->ConfigSize == sizeof(TChannelConfig_ActionTrigger) &&
+      isTemporaryUnlockSupported();
+  auto currentConfig = currentTemporaryUnlockConfig();
+  if (!temporaryUnlock) {
+    currentConfig.version = TemporaryUnlockConfig::ActionsOnly;
+  }
+  auto candidate = currentConfig;
+  // Without temporary unlock support its settings are not used: ignore them.
+  if (extended) {
+    candidate.version = TemporaryUnlockConfig::WithSettings;
     TChannelConfig_ActionTrigger wire = {};
     memcpy(&wire, result->Config, sizeof(wire));
     if (wire.TemporaryUnlockDurationSec > kMaximumTemporaryUnlockDurationS ||
@@ -708,13 +862,30 @@ Supla::ApplyConfigResult Supla::Control::ActionTrigger::applyChannelConfig(
     }
     candidate.duration = wire.TemporaryUnlockDurationSec;
     candidate.edge = wire.TemporaryUnlockSensorEdge;
-    if (wire.TemporaryUnlockSensorIsSet > 1 ||
-        (wire.TemporaryUnlockSensorIsSet &&
-         wire.TemporaryUnlockSensorChannelNo == 255)) {
+    if (!local && usesServerReferences()) {
+      candidate.sensor.assign(wire.TemporaryUnlockSensorChannelId
+          ? ChannelReference::server(wire.TemporaryUnlockSensorChannelId)
+          : ChannelReference{});
+    } else {
+      const auto old = currentConfig.sensor.reference();
+      const bool preserve = local && wire.TemporaryUnlockSensorIsSet == 255 &&
+          wire.TemporaryUnlockSensorChannelNo == 0;
+      if ((!preserve && wire.TemporaryUnlockSensorIsSet > 1) ||
+          (wire.TemporaryUnlockSensorIsSet &&
+           wire.TemporaryUnlockSensorChannelNo == 255)) {
+        return Supla::ApplyConfigResult::DataError;
+      }
+      if (preserve) {
+        candidate.sensor.assign(old);
+      } else {
+        candidate.sensor.assign(wire.TemporaryUnlockSensorIsSet
+            ? ChannelReference::local(wire.TemporaryUnlockSensorChannelNo)
+            : ChannelReference{});
+      }
+    }
+    if (!candidate.sensor.reference().valid()) {
       return Supla::ApplyConfigResult::DataError;
     }
-    candidate.sensor = wire.TemporaryUnlockSensorIsSet
-        ? wire.TemporaryUnlockSensorChannelNo : 255;
   }
   const uint32_t effectiveActions =
       actionHandlingType == ActionHandlingType_PublishAllDisableAll
@@ -725,7 +896,6 @@ Supla::ApplyConfigResult Supla::Control::ActionTrigger::applyChannelConfig(
         (effectiveActions & ~kActionTriggerStateModeMask) == 0x3FFFFFFFUL
             ? effectiveActions : 0;
   }
-  const auto currentConfig = currentTemporaryUnlockConfig();
   const bool configChanged =
       memcmp(&candidate, &currentConfig, sizeof(candidate)) != 0;
   const bool activeActionsChanged = !runtimeFlags.channelConfigReceived ||
@@ -737,14 +907,10 @@ Supla::ApplyConfigResult Supla::Control::ActionTrigger::applyChannelConfig(
   if (configChanged && !ensureTemporaryUnlockState()) {
     return Supla::ApplyConfigResult::DataError;
   }
-  if ((configChanged || localChange || storeActiveActions ||
-       (temporaryUnlock && temporaryUnlock->persistenceUncertain)) &&
-      !persistTemporaryUnlockConfig(candidate, localChange, &activeActions)) {
-    return Supla::ApplyConfigResult::DataError;
-  }
   if (configChanged) {
     temporaryUnlock->config = candidate;
     temporaryUnlock->baselineKnown = false;
+    reconcileChannelDependencies();
   }
   if (localChange) {
     triggerSetChannelConfig(SUPLA_CONFIG_TYPE_DEFAULT, true);
@@ -757,12 +923,27 @@ Supla::ApplyConfigResult Supla::Control::ActionTrigger::applyChannelConfig(
     // Schedule save in 2 s after state change
     scheduleStateSave(2000, 0);
   }
+  if ((configChanged || localChange || storeActiveActions) &&
+      !persistTemporaryUnlockConfig(candidate, localChange, &activeActions))
+    SUPLA_LOG_WARNING("AT[%d]: config staging failed", getChannelNumber());
+  [[maybe_unused]] const auto sensor = candidate.sensor.reference();
   SUPLA_LOG_INFO(
       "AT[%d] config applied (%s): actions=0x%08" PRIX32
-      ", temporary_unlock=%" PRIu32 " s, sensor=%d, edge=%u",
+      ", temporary_unlock=%" PRIu32 " s, sensor=%s:%" PRIu32 ", edge=%u",
       getChannelNumber(), local ? "local" : "server", activeActions,
-      candidate.duration, candidate.sensor == 255 ? -1 : candidate.sensor,
-      candidate.edge);
+      candidate.duration,
+      sensor.kind == ChannelReferenceKind::LOCAL_CHANNEL_NUMBER ? "local" :
+          sensor.kind == ChannelReferenceKind::SERVER_CHANNEL ? "server" :
+          "none",
+      sensor.id, candidate.edge);
+  // On v29+ an actions-only config means the server lacks extended settings.
+  // The shared exchange waits for config end and handles rejected writes.
+  if (!local && result->ConfigSize == sizeof(activeActions) &&
+      runtimeFlags.canUploadExtendedConfig && isTemporaryUnlockSupported() &&
+      temporaryUnlock && candidate.hasConfig() &&
+      getChannelConfigState() != ChannelConfigState::SetChannelConfigSend) {
+    return Supla::ApplyConfigResult::SetChannelConfigNeeded;
+  }
   return Supla::ApplyConfigResult::Success;
 }
 
@@ -793,10 +974,14 @@ void Supla::Control::ActionTrigger::setRelatedChannel(Channel &relatedChannel) {
 }
 
 void Supla::Control::ActionTrigger::onInit() {
+  // Final decision: Button may be attached after construction, before init.
+  // Also normalizes a mode restored from state.
+  updateButtonModeCapabilities();
   rebuildForAttachedButton();
 }
 
 void Supla::Control::ActionTrigger::rebuildForAttachedButton() {
+  buttonBindingsInitialized = true;
   if (!attachedButton) {
     parseActiveActionsFromServer();
     return;
@@ -809,12 +994,11 @@ void Supla::Control::ActionTrigger::rebuildForAttachedButton() {
     attachedButton->holdSend = 0;
   }
 
-  if (attachedButton && runtimeFlags.localHandlerSwitchConfigured &&
-      localHandlerClient) {
+  if (runtimeFlags.localHandlerSwitchConfigured && localHandlerClient) {
     Supla::LocalAction::DeleteAction(attachedButton,
-                                     localHandlerClient,
-                                     Supla::ON_CLICK_1,
-                                     localHandlerAction);
+                                    localHandlerClient,
+                                    Supla::ON_CLICK_1,
+                                    localHandlerAction);
   }
   Supla::LocalAction::DeleteActionsHandledByExcept(
       this, {Supla::LOCK, Supla::UNLOCK, Supla::TOGGLE_LOCK});
@@ -826,221 +1010,137 @@ void Supla::Control::ActionTrigger::rebuildForAttachedButton() {
   disablesLocalOperation = 0;
   channel.setActionTriggerCaps(0);
 
-  // handle automatic switch from on_press, on_release, on_change
-  // events to on_click_1 for local actions on relays, roller shutters, etc.
-  if (attachedButton) {
-    if (attachedButton->isBistable()) {
-      bool isOnChangeUsed = attachedButton->isEventAlreadyUsed(
-          Supla::ON_CHANGE, false);
-      bool isConditionlOnChangeUsed = attachedButton->isEventAlreadyUsed(
-          Supla::CONDITIONAL_ON_CHANGE, false);
+  const bool bistable = attachedButton->isBistable();
+  const bool monostable = attachedButton->isMonostable();
 
-      if (isOnChangeUsed != isConditionlOnChangeUsed) {
-        // for bistable button use on_change <-> on_click_1
-        localHandlerForDisabledAt = attachedButton->getHandlerForFirstClient(
-            isOnChangeUsed ? Supla::ON_CHANGE : Supla::CONDITIONAL_ON_CHANGE);
-      }
-    } else if (attachedButton->isMonostable()) {
-      // for monostable button use on_press/on_release <-> on_click_1
-      bool isOnPressUsed =
-          attachedButton->isEventAlreadyUsed(Supla::ON_PRESS, false);
-      bool isOnReleaseUsed =
-          attachedButton->isEventAlreadyUsed(Supla::ON_RELEASE, false);
-
-      bool isConditionalOnPressUsed = attachedButton->isEventAlreadyUsed(
-          Supla::CONDITIONAL_ON_PRESS, false);
-      bool isConditionalOnReleaseUsed = attachedButton->isEventAlreadyUsed(
-          Supla::CONDITIONAL_ON_RELEASE, false);
-      // check if only one of those bool values are set to true:
-      if (isOnPressUsed && !isOnReleaseUsed && !isConditionalOnPressUsed &&
-          !isConditionalOnReleaseUsed) {
-        localHandlerForDisabledAt =
-            attachedButton->getHandlerForFirstClient(Supla::ON_PRESS);
-      } else if (isOnReleaseUsed && !isOnPressUsed &&
-                 !isConditionalOnPressUsed && !isConditionalOnReleaseUsed) {
-        localHandlerForDisabledAt =
-            attachedButton->getHandlerForFirstClient(Supla::ON_RELEASE);
-      } else if (isConditionalOnPressUsed && !isOnPressUsed &&
-                 !isOnReleaseUsed && !isConditionalOnReleaseUsed) {
-        localHandlerForDisabledAt = attachedButton->getHandlerForFirstClient(
-            Supla::CONDITIONAL_ON_PRESS);
-      } else if (isConditionalOnReleaseUsed && !isOnPressUsed &&
-                 !isOnReleaseUsed && !isConditionalOnPressUsed) {
-        localHandlerForDisabledAt = attachedButton->getHandlerForFirstClient(
-            Supla::CONDITIONAL_ON_RELEASE);
-      }
-    } else if (attachedButton->isMotionSensor() ||
-               attachedButton->isCentral()) {
-      // Nothing to do here. For motion sensor and central we always use
-      // reaction to on press and on release events. Even if AT is enabled and
-      // used. So no localHandlerFor* is configured here.
+  // A single local edge action can also run on click 1 when AT is enabled.
+  if (bistable) {
+    bool onChangeUsed = attachedButton->isEventAlreadyUsed(ON_CHANGE, false);
+    bool conditionalChangeUsed =
+        attachedButton->isEventAlreadyUsed(CONDITIONAL_ON_CHANGE, false);
+    if (onChangeUsed != conditionalChangeUsed) {
+      localHandlerForDisabledAt = attachedButton->getHandlerForFirstClient(
+          onChangeUsed ? ON_CHANGE : CONDITIONAL_ON_CHANGE);
     }
-
-    if (localHandlerForDisabledAt) {
-      localHandlerClient = localHandlerForDisabledAt->client;
-      localHandlerAction = localHandlerForDisabledAt->action;
-      attachedButton->addAction(localHandlerForDisabledAt->action,
-                                localHandlerForDisabledAt->client,
-                                Supla::ON_CLICK_1);
-      localHandlerForEnabledAt = attachedButton->getHandlerForClient(
-          localHandlerForDisabledAt->client, Supla::ON_CLICK_1);
-      if (localHandlerForEnabledAt) {
-        localHandlerForEnabledAt->disable();
-        runtimeFlags.localHandlerSwitchConfigured = true;
-      } else {
-        localHandlerClient = nullptr;
-        localHandlerAction = 0;
+  } else if (monostable) {
+    int localEvent = -1;
+    constexpr uint16_t edgeEvents[] = {
+        ON_PRESS, ON_RELEASE, CONDITIONAL_ON_PRESS, CONDITIONAL_ON_RELEASE};
+    for (auto event : edgeEvents) {
+      if (attachedButton->isEventAlreadyUsed(event, false)) {
+        if (localEvent != -1) {
+          localEvent = -1;
+          break;
+        }
+        localEvent = event;
       }
+    }
+    if (localEvent != -1) {
+      localHandlerForDisabledAt =
+          attachedButton->getHandlerForFirstClient(localEvent);
     }
   }
 
-  if (attachedButton) {
-    // Configure default actions for bistable button
-    if (attachedButton->isBistable()) {
-      for (auto handler = Supla::ActionHandlerClient::begin; handler;
-           handler = handler->next) {
-        if (handler->trigger != attachedButton || handler->isAlwaysEnabled()) {
-          continue;
-        }
-        if (isDirectionalHandler(handler)) {
-          disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x1;
-        } else if (handler->onEvent == Supla::ON_PRESS ||
-                   handler->onEvent == Supla::CONDITIONAL_ON_PRESS) {
-          disablesLocalOperation |= SUPLA_ACTION_CAP_TURN_ON;
-        } else if (handler->onEvent == Supla::ON_RELEASE ||
-                   handler->onEvent == Supla::CONDITIONAL_ON_RELEASE) {
-          disablesLocalOperation |= SUPLA_ACTION_CAP_TURN_OFF;
-        }
+  if (localHandlerForDisabledAt) {
+    localHandlerClient = localHandlerForDisabledAt->client;
+    localHandlerAction = localHandlerForDisabledAt->action;
+    attachedButton->addAction(localHandlerAction, localHandlerClient,
+                              ON_CLICK_1);
+    localHandlerForEnabledAt =
+        attachedButton->getHandlerForClient(localHandlerClient, ON_CLICK_1);
+    if (localHandlerForEnabledAt) {
+      localHandlerForEnabledAt->disable();
+      runtimeFlags.localHandlerSwitchConfigured = true;
+    } else {
+      localHandlerClient = nullptr;
+      localHandlerAction = 0;
+    }
+  }
+
+  if (bistable) {
+    for (auto handler = Supla::ActionHandlerClient::begin; handler;
+         handler = handler->next) {
+      if (handler->trigger != attachedButton || handler->isAlwaysEnabled()) {
+        continue;
       }
-      // Bistable roller shutters use conditional press/release for one
-      // directional local action pair. Preserve the old bistable behavior:
-      // TOGGLE_x1 must disable both local edges as one local operation.
-      if (attachedButton->isEventAlreadyUsed(
-              Supla::CONDITIONAL_ON_PRESS, true) &&
-          attachedButton->isEventAlreadyUsed(
-              Supla::CONDITIONAL_ON_RELEASE, true)) {
+
+      auto event = handler->onEvent;
+      if (isDirectionalHandler(handler)) {
         disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x1;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_1, true) ||
-          attachedButton->isEventAlreadyUsed(Supla::ON_CHANGE, true) ||
-          attachedButton->isEventAlreadyUsed(Supla::CONDITIONAL_ON_CHANGE,
-                                             true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x1;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_2, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x2;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_3, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x3;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_4, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x4;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_5, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x5;
-      }
-
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_ON)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TURN_ON, Supla::ON_PRESS);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_OFF)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TURN_OFF,
-                                      Supla::ON_RELEASE);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TOGGLE_x1)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TOGGLE_x1,
-                                      Supla::ON_CLICK_1);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TOGGLE_x2)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TOGGLE_x2,
-                                      Supla::ON_CLICK_2);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TOGGLE_x3)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TOGGLE_x3,
-                                      Supla::ON_CLICK_3);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TOGGLE_x4)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TOGGLE_x4,
-                                      Supla::ON_CLICK_4);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TOGGLE_x5)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TOGGLE_x5,
-                                      Supla::ON_CLICK_5);
-      }
-
-    } else if (attachedButton->isMonostable()) {
-      // Configure default actions for monostable button
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_ON)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TURN_ON, Supla::ON_PRESS);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_OFF)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TURN_OFF,
-                                      Supla::ON_RELEASE);
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_HOLD, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_HOLD;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_1, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_SHORT_PRESS_x1;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_2, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_SHORT_PRESS_x2;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_3, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_SHORT_PRESS_x3;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_4, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_SHORT_PRESS_x4;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_CLICK_5, true)) {
-        disablesLocalOperation |= SUPLA_ACTION_CAP_SHORT_PRESS_x5;
-      }
-
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_HOLD)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_HOLD, Supla::ON_HOLD);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_SHORT_PRESS_x1)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_SHORT_PRESS_x1,
-                                      Supla::ON_CLICK_1);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_SHORT_PRESS_x2)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_SHORT_PRESS_x2,
-                                      Supla::ON_CLICK_2);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_SHORT_PRESS_x3)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_SHORT_PRESS_x3,
-                                      Supla::ON_CLICK_3);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_SHORT_PRESS_x4)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_SHORT_PRESS_x4,
-                                      Supla::ON_CLICK_4);
-      }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_SHORT_PRESS_x5)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_SHORT_PRESS_x5,
-                                      Supla::ON_CLICK_5);
-      }
-
-    } else if (attachedButton->isMotionSensor() ||
-               attachedButton->isCentral()) {
-      // Configure default actions for motion sensor and central buttons
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_PRESS, true)) {
+      } else if (event == ON_PRESS || event == CONDITIONAL_ON_PRESS) {
         disablesLocalOperation |= SUPLA_ACTION_CAP_TURN_ON;
-      }
-      if (attachedButton->isEventAlreadyUsed(Supla::ON_RELEASE, true)) {
+      } else if (event == ON_RELEASE || event == CONDITIONAL_ON_RELEASE) {
         disablesLocalOperation |= SUPLA_ACTION_CAP_TURN_OFF;
       }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_ON)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TURN_ON, Supla::ON_PRESS);
+    }
+    // A bistable shutter can bind both conditional edges to one operation.
+    if ((attachedButton->isEventAlreadyUsed(CONDITIONAL_ON_PRESS, true) &&
+         attachedButton->isEventAlreadyUsed(CONDITIONAL_ON_RELEASE, true)) ||
+        attachedButton->isEventAlreadyUsed(ON_CHANGE, true) ||
+        attachedButton->isEventAlreadyUsed(CONDITIONAL_ON_CHANGE, true)) {
+      disablesLocalOperation |= SUPLA_ACTION_CAP_TOGGLE_x1;
+    }
+  }
+
+  const bool edgeOnly =
+      attachedButton->isMotionSensor() || attachedButton->isCentral();
+  if (edgeOnly) {
+    if (attachedButton->isEventAlreadyUsed(ON_PRESS, true)) {
+      disablesLocalOperation |= SUPLA_ACTION_CAP_TURN_ON;
+    }
+    if (attachedButton->isEventAlreadyUsed(ON_RELEASE, true)) {
+      disablesLocalOperation |= SUPLA_ACTION_CAP_TURN_OFF;
+    }
+  }
+
+  // Detect existing click actions before adding the AT bindings.
+  static_assert(ON_CLICK_5 - ON_CLICK_1 == 4 &&
+                SEND_AT_TOGGLE_x5 - SEND_AT_TOGGLE_x1 == 4 &&
+                SEND_AT_SHORT_PRESS_x5 - SEND_AT_SHORT_PRESS_x1 == 4 &&
+                SUPLA_ACTION_CAP_TOGGLE_x5 ==
+                    (SUPLA_ACTION_CAP_TOGGLE_x1 << 4) &&
+                SUPLA_ACTION_CAP_SHORT_PRESS_x5 ==
+                    (SUPLA_ACTION_CAP_SHORT_PRESS_x1 << 4),
+                "Click bindings must be consecutive");
+  const auto firstClickCap = bistable ? SUPLA_ACTION_CAP_TOGGLE_x1
+                                      : SUPLA_ACTION_CAP_SHORT_PRESS_x1;
+  if (bistable || monostable) {
+    for (int event = ON_CLICK_1; event <= ON_CLICK_5; ++event) {
+      if (attachedButton->isEventAlreadyUsed(event, true)) {
+        disablesLocalOperation |= firstClickCap << (event - ON_CLICK_1);
       }
-      if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_OFF)) {
-        addActionToButtonAndDisableIt(Supla::SEND_AT_TURN_OFF,
-                                      Supla::ON_RELEASE);
+    }
+  }
+  if (monostable && attachedButton->isEventAlreadyUsed(ON_HOLD, true)) {
+    disablesLocalOperation |= SUPLA_ACTION_CAP_HOLD;
+  }
+
+  if (bistable || monostable || edgeOnly) {
+    if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_ON)) {
+      addActionToButtonAndDisableIt(SEND_AT_TURN_ON, ON_PRESS);
+    }
+    if (!(disabledCapabilities & SUPLA_ACTION_CAP_TURN_OFF)) {
+      addActionToButtonAndDisableIt(SEND_AT_TURN_OFF, ON_RELEASE);
+    }
+  }
+  if (monostable && !(disabledCapabilities & SUPLA_ACTION_CAP_HOLD)) {
+    addActionToButtonAndDisableIt(SEND_AT_HOLD, ON_HOLD);
+  }
+  if (bistable || monostable) {
+    // The click events, actions and capability bits are consecutive.
+    int action = bistable ? SEND_AT_TOGGLE_x1 : SEND_AT_SHORT_PRESS_x1;
+    for (int event = ON_CLICK_1; event <= ON_CLICK_5; ++event) {
+      const auto capability = firstClickCap << (event - ON_CLICK_1);
+      if (!(disabledCapabilities & capability)) {
+        addActionToButtonAndDisableIt(action, event);
       }
+      ++action;
     }
   }
 
   channel.setDisablesLocalOperation(disablesLocalOperation);
   parseActiveActionsFromServer();
+  refreshSupLanRecognition();
 }
 
 void Supla::Control::ActionTrigger::disableATCapability(uint32_t capToDisable) {
@@ -1098,14 +1198,7 @@ void Supla::Control::ActionTrigger::onLoadConfig(SuplaDeviceClass *sdc) {
     TemporaryUnlockConfig stored;
     if (cfg->getBlobSize(key) == sizeof(stored) &&
         cfg->getBlob(key, reinterpret_cast<char *>(&stored), sizeof(stored)) &&
-        stored.version == 1 &&
-        stored.function == SUPLA_CHANNELFNC_ACTIONTRIGGER &&
-        stored.duration <= kMaximumTemporaryUnlockDurationS &&
-        stored.edge <= SUPLA_AT_SENSOR_EDGE_BOTH &&
-        (stored.escapedActions == 0 ||
-         (stored.escapedActions & ~kActionTriggerStateModeMask) ==
-             0x3FFFFFFFUL) &&
-        ensureTemporaryUnlockState()) {
+        stored.valid() && ensureTemporaryUnlockState()) {
       temporaryUnlock->config = stored;
       generateKey(key, "at_actions");
       if (cfg->getUInt32(key, &lastReceivedActiveActions)) {
@@ -1115,6 +1208,7 @@ void Supla::Control::ActionTrigger::onLoadConfig(SuplaDeviceClass *sdc) {
     }
   }
   syncEffectiveButtonLock();
+  reconcileChannelDependencies();
 
   ensureNativeWeeklyScheduleController();
   if (weeklyScheduleComponents.isAssigned()) {
@@ -1235,8 +1329,9 @@ void Supla::Control::ActionTrigger::onLoadState() {
         activeActionsFromServer);
   }
 
+  // Button mode support is resolved in onInit(), so restore as stored here.
   auto *weeklySchedule = weeklyScheduleComponents.getController();
-  if (weeklySchedule != nullptr && isWeeklyScheduleSupported()) {
+  if (weeklySchedule != nullptr && runtimeFlags.weeklyScheduleAvailable) {
     weeklySchedule->restoreWeeklyScheduleMode(flags.flags.weeklySchedule);
     if (weeklySchedule->isExternallyManaged()) {
       channel.setWeeklyScheduleEnabled(weeklySchedule->isActive());
@@ -1341,11 +1436,10 @@ bool Supla::Control::ActionTrigger::ensureNativeWeeklyScheduleController() {
 }
 
 void Supla::Control::ActionTrigger::updateWeeklyScheduleCapabilities() {
-  channel.setFlag(SUPLA_CHANNEL_FLAG_BUTTON_MODE_SUPPORTED);
   auto *controller = weeklyScheduleComponents.getController();
   auto *configHandler = weeklyScheduleComponents.getConfigHandler();
   bool configurable =
-      runtimeFlags.weeklyScheduleAvailable && configHandler != nullptr &&
+      isWeeklyScheduleSupported() && configHandler != nullptr &&
       configHandler->supportsConfigType(SUPLA_CONFIG_TYPE_WEEKLY_SCHEDULE);
   if (configurable) {
     channel.setFlag(SUPLA_CHANNEL_FLAG_WEEKLY_SCHEDULE);
@@ -1354,13 +1448,64 @@ void Supla::Control::ActionTrigger::updateWeeklyScheduleCapabilities() {
     channel.unsetFlag(SUPLA_CHANNEL_FLAG_WEEKLY_SCHEDULE);
     usedConfigTypes.clear(SUPLA_CONFIG_TYPE_WEEKLY_SCHEDULE);
   }
-  if (!runtimeFlags.weeklyScheduleAvailable && controller != nullptr) {
+  if (!isWeeklyScheduleSupported() && controller != nullptr &&
+      controller->isActive()) {
     controller->switchToManualMode();
   }
 }
 
+void Supla::Control::ActionTrigger::updateButtonModeCapabilities() {
+  if (isButtonModeSupported()) {
+    channel.setFlag(SUPLA_CHANNEL_FLAG_BUTTON_MODE_SUPPORTED);
+  } else {
+    channel.unsetFlag(SUPLA_CHANNEL_FLAG_BUTTON_MODE_SUPPORTED);
+  }
+  if (isTemporaryUnlockSupported()) {
+    channel.setFlag(SUPLA_CHANNEL_FLAG_BUTTON_TEMPORARY_UNLOCK_SUPPORTED);
+  } else {
+    channel.unsetFlag(SUPLA_CHANNEL_FLAG_BUTTON_TEMPORARY_UNLOCK_SUPPORTED);
+  }
+  updateWeeklyScheduleCapabilities();
+  // Keep the current mode consistent with the supported ones (the storage
+  // format stays unchanged), so a disabled option can't leave AT locked.
+  if (!isButtonModeSupported()) {
+    channel.setWeeklyScheduleEnabled(false);
+    if (channel.getButtonMode() != SUPLA_BUTTON_MODE_NOT_SET) {
+      applyButtonMode(SUPLA_BUTTON_MODE_NOT_SET);
+    }
+  } else if (!isTemporaryUnlockSupported() &&
+             channel.getButtonMode() ==
+                 SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED) {
+    // Fail closed: mode 6 without temporary unlock is plain lock.
+    applyButtonMode(SUPLA_BUTTON_MODE_LOCKED);
+  }
+}
+
+Supla::Control::ActionTrigger &
+Supla::Control::ActionTrigger::setTemporaryUnlockSupported(bool supported) {
+  runtimeFlags.temporaryUnlockDisabled = !supported;
+  updateButtonModeCapabilities();
+  return *this;
+}
+
+bool Supla::Control::ActionTrigger::isTemporaryUnlockSupported() const {
+  return isButtonModeSupported() && !runtimeFlags.temporaryUnlockDisabled;
+}
+
+Supla::Control::ActionTrigger &
+Supla::Control::ActionTrigger::setButtonModeSupported(bool supported) {
+  runtimeFlags.buttonModeExplicit = true;
+  runtimeFlags.buttonModeEnabled = supported;
+  updateButtonModeCapabilities();
+  return *this;
+}
+
+bool Supla::Control::ActionTrigger::isButtonModeSupported() const {
+  return runtimeFlags.buttonModeEnabled;
+}
+
 bool Supla::Control::ActionTrigger::isWeeklyScheduleSupported() const {
-  return runtimeFlags.weeklyScheduleAvailable;
+  return runtimeFlags.weeklyScheduleAvailable && isButtonModeSupported();
 }
 
 Supla::Control::ActionTrigger &
@@ -1385,21 +1530,55 @@ void Supla::Control::ActionTrigger::fillDefaultWeeklySchedule(
 
 bool Supla::Control::ActionTrigger::isWeeklyScheduleProgramModeSupported(
     uint8_t mode) const {
+  // Mode 6 requires temporary unlock support. A stored schedule with mode 6
+  // is then rejected on load, which (as for any invalid schedule) disables
+  // the schedule and leaves mode 0.
   return mode == SUPLA_BUTTON_MODE_NOT_SET ||
          mode == SUPLA_BUTTON_MODE_LOCKED ||
-         mode == SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED;
+         (mode == SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED &&
+          isTemporaryUnlockSupported());
+}
+
+void Supla::Control::ActionTrigger::refreshSupLanRecognition() {
+#ifndef ARDUINO_ARCH_AVR
+  bool active = false;
+  for (auto proto = Supla::Protocol::ProtocolLayer::first(); proto;
+       proto = proto->next())
+    active |= proto->hasSupLanActionPeer(getChannelNumber());
+  if (active != suplanRecognitionActive) {
+    suplanRecognitionActive = active;
+    parseActiveActionsFromServer();
+  }
+#endif
 }
 
 void Supla::Control::ActionTrigger::iterateAlways() {
-  Supla::AutoLock lock(SuplaDevice.getTimerAccessMutex());
-  auto *weeklySchedule = weeklyScheduleComponents.getController();
-  if (weeklySchedule != nullptr && isWeeklyScheduleSupported()) {
-    weeklySchedule->processWeeklySchedule();
+  bool reportLock = false;
+  {
+    Supla::AutoLock lock(SuplaDevice.getTimerAccessMutex());
+    refreshSupLanRecognition();
+    auto *weeklySchedule = weeklyScheduleComponents.getController();
+    if (weeklySchedule != nullptr && isWeeklyScheduleSupported()) {
+      weeklySchedule->processWeeklySchedule();
+    }
+    // Sample edges before retiring an expired timer. An edge that arrived
+    // between timer iterations must not revive the just-expired unlock.
+    updateUnlockSensor();
+    updateTemporaryUnlock();
+    // Mode switches pass through intermediate modes. Report only the settled
+    // effective lock. runtimeFlags share a word written under this lock.
+    const bool locked = isEffectivelyLocked();
+    if (locked != runtimeFlags.lockReported) {
+      runtimeFlags.lockReported = locked;
+      reportLock = true;
+    }
   }
-  // Sample edges before retiring an expired timer. An edge that arrived
-  // between timer iterations must not revive the just-expired unlock.
-  updateUnlockSensor();
-  updateTemporaryUnlock();
+  // Run local actions outside of the timer lock. Only this method writes
+  // lockReported, so reading it here is safe.
+  if (reportLock) {
+    channel.runAction(runtimeFlags.lockReported ? Supla::ON_LOCK
+                                                : Supla::ON_UNLOCK);
+  }
 }
 
 int32_t Supla::Control::ActionTrigger::handleNewValueFromServer(
@@ -1407,40 +1586,112 @@ int32_t Supla::Control::ActionTrigger::handleNewValueFromServer(
   if (newValue == nullptr) {
     return -1;
   }
-  Supla::AutoLock lock(SuplaDevice.getTimerAccessMutex());
   auto *properties =
       reinterpret_cast<TActionTriggerProperties *>(newValue->value);
+  if (properties->ButtonMode > SUPLA_BUTTON_MODE_CMD_TEMPORARY_UNLOCK ||
+      properties->ButtonMode == 2 || properties->ButtonMode == 3) {
+    // Unknown (or no longer used) mode: invalid regardless of support.
+    return -1;
+  }
+  if (!isButtonModeSupported()) {
+    SUPLA_LOG_DEBUG("AT[%d] button mode not supported, command rejected",
+                    getChannelNumber());
+    return 0;
+  }
+  Supla::AutoLock lock(SuplaDevice.getTimerAccessMutex());
   auto *weeklySchedule = weeklyScheduleComponents.getController();
+  if (!isTemporaryUnlockSupported() &&
+      (properties->ButtonMode == SUPLA_BUTTON_MODE_CMD_TEMPORARY_UNLOCK ||
+       properties->ButtonMode ==
+           SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED)) {
+    return 0;
+  }
   switch (properties->ButtonMode) {
     case SUPLA_BUTTON_MODE_CMD_TEMPORARY_UNLOCK:
-      return startTemporaryUnlock(newValue->DurationSec) ? 1 : 0;
-    case SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED:
+      return startTemporaryUnlock(newValue->DurationSec, newValue->SenderID)
+                 ? 1
+                 : 0;
+    case SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED: {
+      // Weekly -> manual keeps a running timer. Mode 6 sent while already
+      // in manual mode 6 is an explicit "lock now" and ends the timer.
+      const bool explicitRelock = !channel.isWeeklyScheduleEnabled() &&
+          channel.getButtonMode() ==
+              SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED;
       if (!prepareTemporaryUnlockState()) return 0;
+      if (explicitRelock && isTemporaryUnlockActive()) {
+        temporaryUnlock->durationMs = 0;
+        // As on expiry: an edge from the unlock period that was not sampled
+        // yet must not restart the timer right after "lock now".
+        temporaryUnlock->baselineKnown = false;
+        SUPLA_LOG_INFO("AT[%d] temporary unlock cancelled by mode command",
+            getChannelNumber());
+      }
       applyManualButtonMode(properties->ButtonMode);
       return 1;
+    }
     case SUPLA_BUTTON_MODE_LOCKED:
     case SUPLA_BUTTON_MODE_NOT_SET: {
       applyManualButtonMode(properties->ButtonMode);
       return 1;
     }
     case SUPLA_BUTTON_MODE_CMD_SWITCH_TO_MANUAL: {
-      applyManualButtonMode(SUPLA_BUTTON_MODE_NOT_SET);
+      // Only leave the weekly schedule: keep the mode resolved from the
+      // current program and a running temporary unlock (as Relay does).
+      applyManualButtonMode(channel.getButtonMode());
       return 1;
     }
     case SUPLA_BUTTON_MODE_CMD_WEEKLY_SCHEDULE: {
-      if (weeklySchedule != nullptr && isWeeklyScheduleSupported() &&
-          weeklySchedule->switchToWeeklySchedule()) {
-        if (weeklySchedule->isExternallyManaged()) {
-          channel.setWeeklyScheduleEnabled(weeklySchedule->isActive());
-          applyButtonMode(SUPLA_BUTTON_MODE_NOT_SET);
-        }
-        scheduleStateSave();
-        return 1;
+      if (weeklySchedule == nullptr || !isWeeklyScheduleSupported()) {
+        return 0;
       }
-      return 0;
+      // The controller passes through mode 0 while switching. Keep a running
+      // timer during the switch, so the effective lock (and an attached
+      // Button's press handling) doesn't flip when the program is mode 6.
+      const bool keepUnlock = isTemporaryUnlockActive();
+      if (keepUnlock) temporaryUnlock->keepTimerOnModeChange = true;
+      const bool switched = weeklySchedule->switchToWeeklySchedule();
+      if (switched && weeklySchedule->isExternallyManaged()) {
+        channel.setWeeklyScheduleEnabled(weeklySchedule->isActive());
+        applyButtonMode(SUPLA_BUTTON_MODE_NOT_SET);
+      }
+      if (keepUnlock) {
+        temporaryUnlock->keepTimerOnModeChange = false;
+        if (channel.getButtonMode() !=
+            SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED) {
+          temporaryUnlock->durationMs = 0;
+        }
+        syncEffectiveButtonLock();
+      }
+      if (!switched) {
+        return 0;
+      }
+      scheduleStateSave();
+      return 1;
     }
     default: {
       return -1;
+    }
+  }
+}
+
+void Supla::Control::ActionTrigger::fillLocalChannelConfig(
+    TChannelConfig_ActionTrigger *config) {
+  if (!config) return;
+  *config = {};
+  config->ActiveActions = (runtimeFlags.channelConfigReceived ||
+      (temporaryUnlock && temporaryUnlock->hasStoredActiveActions))
+      ? lastReceivedActiveActions : activeActionsFromServer;
+  const auto current = currentTemporaryUnlockConfig();
+  config->TemporaryUnlockDurationSec = current.duration;
+  config->TemporaryUnlockSensorEdge = current.edge;
+  const auto ref = current.sensor.reference();
+  if (ref.kind == ChannelReferenceKind::SERVER_CHANNEL) {
+    config->TemporaryUnlockSensorIsSet = 255;
+  } else if (ref.kind != ChannelReferenceKind::NONE) {
+    const int number = localReferenceNumber(ref);
+    if (number >= 0) {
+      config->TemporaryUnlockSensorIsSet = 1;
+      config->TemporaryUnlockSensorChannelNo = number;
     }
   }
 }
@@ -1457,12 +1708,19 @@ void Supla::Control::ActionTrigger::fillChannelConfig(
     wire.ActiveActions = (runtimeFlags.channelConfigReceived ||
         (temporaryUnlock && temporaryUnlock->hasStoredActiveActions))
         ? lastReceivedActiveActions : activeActionsFromServer;
-    const auto config = currentTemporaryUnlockConfig();
+    const auto config = isTemporaryUnlockSupported()
+        ? currentTemporaryUnlockConfig() : TemporaryUnlockConfig{};
     wire.TemporaryUnlockDurationSec = config.duration;
     wire.TemporaryUnlockSensorEdge = config.edge;
-    wire.TemporaryUnlockSensorIsSet = config.sensor != 255;
-    wire.TemporaryUnlockSensorChannelNo = config.sensor != 255
-        ? config.sensor : 0;
+    const auto ref = config.sensor.reference();
+    uint32_t id = 0;
+    if (!referenceWireId(ref, &id)) return;
+    if (usesServerReferences()) {
+      wire.TemporaryUnlockSensorChannelId = id;
+    } else {
+      wire.TemporaryUnlockSensorIsSet = ref.kind != ChannelReferenceKind::NONE;
+      wire.TemporaryUnlockSensorChannelNo = id;
+    }
     memcpy(channelConfig, &wire, sizeof(wire));
     *size = sizeof(wire);
     return;
@@ -1489,6 +1747,7 @@ void Supla::Control::ActionTrigger::purgeConfig() {
   }
   delete temporaryUnlock;
   temporaryUnlock = nullptr;
+  reconcileChannelDependencies();
   syncEffectiveButtonLock();
   ElementWithChannelActions::purgeConfig();
   auto *configHandler = weeklyScheduleComponents.getConfigHandler();
@@ -1501,7 +1760,8 @@ void Supla::Control::ActionTrigger::applyButtonMode(uint8_t mode) {
   [[maybe_unused]] const uint8_t previousMode = channel.getButtonMode();
   if (temporaryUnlock) {
     if (mode != channel.getButtonMode()) temporaryUnlock->baselineKnown = false;
-    if (mode != SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED) {
+    if (mode != SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED &&
+        !temporaryUnlock->keepTimerOnModeChange) {
       temporaryUnlock->durationMs = 0;
     }
   }
@@ -1538,7 +1798,6 @@ void Supla::Control::ActionTrigger::scheduleStateSave(uint32_t delayMsMax,
   }
 }
 
-
 bool Supla::Control::ActionTrigger::ensureTemporaryUnlockState() {
   if (temporaryUnlock) return true;
 #ifndef ARDUINO_ARCH_AVR
@@ -1552,89 +1811,32 @@ bool Supla::Control::ActionTrigger::ensureTemporaryUnlockState() {
 bool Supla::Control::ActionTrigger::persistTemporaryUnlockConfig(
     const TemporaryUnlockConfig &config, bool localChange,
     const uint32_t *activeActions) {
-  if (!ensureTemporaryUnlockState()) return false;
+  if (!temporaryUnlock) {
+    if (!ensureTemporaryUnlockState()) return false;
+    temporaryUnlock->config = config;
+  }
   auto cfg = Supla::Storage::ConfigInstance();
   if (!cfg) return true;
   char key[SUPLA_CONFIG_MAX_KEY_SIZE] = {};
   generateKey(key, "at_tmp");
-  TemporaryUnlockConfig previous;
-  const bool existed = cfg->getBlobSize(key) == sizeof(previous) &&
-      cfg->getBlob(key, reinterpret_cast<char *>(&previous), sizeof(previous));
-  const bool recordChanged = !existed ||
-      memcmp(&config, &previous, sizeof(config)) != 0;
-  char changedTypesKey[SUPLA_CONFIG_MAX_KEY_SIZE] = {};
-  uint32_t previousTypes = 0;
-  uint32_t pendingTypes = 0;
-  bool typesExisted = false;
-  bool typesChanged = false;
-  char actionsKey[SUPLA_CONFIG_MAX_KEY_SIZE] = {};
-  uint32_t previousActions = 0;
-  bool actionsExisted = false;
-  bool actionsChanged = false;
-  if (activeActions) {
-    generateKey(actionsKey, "at_actions");
-    actionsExisted = cfg->getUInt32(actionsKey, &previousActions);
-    actionsChanged = !actionsExisted || previousActions != *activeActions;
-  }
+  cfg->saveWithDelay(5000);
   if (localChange) {
+    char changedTypesKey[SUPLA_CONFIG_MAX_KEY_SIZE] = {};
     generateKey(changedTypesKey,
                 Supla::ConfigTag::ChannelConfigChangedTypesTag);
-    typesExisted = cfg->getUInt32(changedTypesKey, &previousTypes);
     auto types = locallyChangedConfigTypes;
     types.set(SUPLA_CONFIG_TYPE_DEFAULT);
-    pendingTypes = types.getAll();
-    typesChanged = !typesExisted || previousTypes != pendingTypes;
+    if (!cfg->setUInt32(changedTypesKey, types.getAll())) return false;
   }
-  if (!temporaryUnlock->persistenceUncertain &&
-      !recordChanged && !typesChanged && !actionsChanged) {
-    if (activeActions) temporaryUnlock->hasStoredActiveActions = true;
-    return true;
+  if (activeActions) {
+    char actionsKey[SUPLA_CONFIG_MAX_KEY_SIZE] = {};
+    generateKey(actionsKey, "at_actions");
+    if (!cfg->setUInt32(actionsKey, *activeActions)) return false;
   }
-  // Persist settings, original actions and the pending marker together.
-  // Only then may the caller publish either change to the running element.
-  if ((!typesChanged || cfg->setUInt32(changedTypesKey, pendingTypes)) &&
-      (!actionsChanged || cfg->setUInt32(actionsKey, *activeActions)) &&
-      (!recordChanged || cfg->setBlob(key,
-          reinterpret_cast<const char *>(&config), sizeof(config))) &&
-      cfg->commitWithResult()) {
-    TemporaryUnlockConfig confirmed;
-    uint32_t confirmedTypes = 0;
-    uint32_t confirmedActions = 0;
-    if (cfg->getBlobSize(key) == sizeof(confirmed) &&
-        cfg->getBlob(key, reinterpret_cast<char *>(&confirmed),
-                     sizeof(confirmed)) &&
-        !memcmp(&config, &confirmed, sizeof(config)) &&
-        (!activeActions || (cfg->getUInt32(actionsKey, &confirmedActions) &&
-                            confirmedActions == *activeActions)) &&
-        (!localChange || (cfg->getUInt32(changedTypesKey, &confirmedTypes) &&
-                         confirmedTypes == pendingTypes))) {
-      temporaryUnlock->persistenceUncertain = false;
-      if (activeActions) temporaryUnlock->hasStoredActiveActions = true;
-      return true;
-    }
-  }
-  temporaryUnlock->persistenceUncertain = true;
-  if (actionsChanged) {
-    if (actionsExisted) {
-      cfg->setUInt32(actionsKey, previousActions);
-    } else {
-      cfg->eraseKey(actionsKey);
-    }
-  }
-  if (typesChanged) {
-    if (typesExisted) {
-      cfg->setUInt32(changedTypesKey, previousTypes);
-    } else {
-      cfg->eraseKey(changedTypesKey);
-    }
-  }
-  if (existed) {
-    cfg->setBlob(key, reinterpret_cast<const char *>(&previous),
-                 sizeof(previous));
-  } else {
-    cfg->eraseKey(key);
-  }
-  return false;
+  if (!cfg->setBlob(key, reinterpret_cast<const char *>(&config),
+                    sizeof(config))) return false;
+  if (activeActions) temporaryUnlock->hasStoredActiveActions = true;
+  return true;
 }
 
 bool Supla::Control::ActionTrigger::prepareTemporaryUnlockState() {
@@ -1643,8 +1845,7 @@ bool Supla::Control::ActionTrigger::prepareTemporaryUnlockState() {
   config.escapedActions =
       (activeActionsFromServer & ~kActionTriggerStateModeMask) == 0x3FFFFFFFUL
           ? activeActionsFromServer : 0;
-  if (config.escapedActions != temporaryUnlock->config.escapedActions ||
-      temporaryUnlock->persistenceUncertain) {
+  if (config.escapedActions != temporaryUnlock->config.escapedActions) {
     if (!persistTemporaryUnlockConfig(config)) return false;
     temporaryUnlock->config = config;
   }
@@ -1654,6 +1855,39 @@ bool Supla::Control::ActionTrigger::prepareTemporaryUnlockState() {
 Supla::Control::ActionTrigger::TemporaryUnlockConfig
 Supla::Control::ActionTrigger::currentTemporaryUnlockConfig() const {
   return temporaryUnlock ? temporaryUnlock->config : TemporaryUnlockConfig{};
+}
+
+uint32_t Supla::Control::ActionTrigger::unlockSensorConsumer() const {
+  return 0x50000 + getChannelNumber() + 1;
+}
+
+void Supla::Control::ActionTrigger::onServerIdentityTransition() {
+  if (temporaryUnlock) temporaryUnlock->baselineKnown = false;
+}
+
+#ifndef ARDUINO_ARCH_AVR
+void Supla::Control::ActionTrigger::onServerScopeMigration() {
+  if (destroying) return;
+  auto cfg = Supla::Storage::ConfigInstance();
+  if (!cfg) return;
+  char key[SUPLA_CONFIG_MAX_KEY_SIZE] = {};
+  generateKey(key, "at_tmp");
+  TemporaryUnlockConfig stored;
+  if (cfg->getBlobSize(key) != sizeof(stored) ||
+      !cfg->getBlob(key, reinterpret_cast<char *>(&stored), sizeof(stored)) ||
+      !stored.valid() || !ensureTemporaryUnlockState()) return;
+  if (memcmp(&temporaryUnlock->config, &stored, sizeof(stored))) {
+    temporaryUnlock->config = stored;
+    temporaryUnlock->baselineKnown = false;
+    reconcileChannelDependencies();
+  }
+}
+#endif
+
+void Supla::Control::ActionTrigger::reconcileChannelDependencies() {
+  const auto config = currentTemporaryUnlockConfig();
+  consumeChannelState(config.edge != SUPLA_AT_SENSOR_EDGE_NONE
+      ? config.sensor.reference() : ChannelReference{}, unlockSensorConsumer());
 }
 
 bool Supla::Control::ActionTrigger::isTemporaryUnlockActive() const {
@@ -1681,7 +1915,8 @@ void Supla::Control::ActionTrigger::syncEffectiveButtonLock() {
   }
 }
 
-bool Supla::Control::ActionTrigger::startTemporaryUnlock(uint32_t seconds) {
+bool Supla::Control::ActionTrigger::startTemporaryUnlock(uint32_t seconds,
+                                                         int32_t senderId) {
   if (channel.getButtonMode() !=
       SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED ||
       seconds > kMaximumTemporaryUnlockDurationS ||
@@ -1692,6 +1927,8 @@ bool Supla::Control::ActionTrigger::startTemporaryUnlock(uint32_t seconds) {
   [[maybe_unused]] const bool restart = isTemporaryUnlockActive();
   temporaryUnlock->startMs = millis();
   temporaryUnlock->durationMs = seconds * 1000;
+  temporaryUnlock->senderId = senderId;
+  runtimeFlags.timerReportPending = true;
   syncEffectiveButtonLock();
   SUPLA_LOG_INFO("AT[%d] temporary unlock %s, duration=%" PRIu32 " s",
       getChannelNumber(), restart ? "restarted" : "started", seconds);
@@ -1711,18 +1948,16 @@ void Supla::Control::ActionTrigger::updateTemporaryUnlock() {
 }
 
 void Supla::Control::ActionTrigger::updateUnlockSensor() {
-  if (!temporaryUnlock ||
+  if (!temporaryUnlock || !isTemporaryUnlockSupported() ||
       temporaryUnlock->config.edge == SUPLA_AT_SENSOR_EDGE_NONE) return;
-  const auto sensor = Supla::Channel::GetByChannelNumber(
-      temporaryUnlock->config.sensor);
-  if (!sensor || !sensor->isStateOnline() ||
-      sensor->isStateOnlineAndNotAvailable() ||
-      sensor->isStateFirmwareUpdateOngoing() ||
-      sensor->getChannelType() != SUPLA_CHANNELTYPE_BINARYSENSOR) {
+  const auto state = consumeChannelState(
+      temporaryUnlock->config.sensor.reference(), unlockSensorConsumer());
+  bool value = false;
+  if (!state.availableFor(ChannelCapability::BinaryState) ||
+      !state.binary(&value)) {
     temporaryUnlock->baselineKnown = false;
     return;
   }
-  const bool value = sensor->getValueBool();
   const bool edge = temporaryUnlock->baselineKnown &&
       value != temporaryUnlock->baseline &&
       (temporaryUnlock->config.edge == SUPLA_AT_SENSOR_EDGE_BOTH ||

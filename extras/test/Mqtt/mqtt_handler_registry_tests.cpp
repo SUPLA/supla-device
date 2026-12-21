@@ -3,9 +3,9 @@
 
 #include <SuplaDevice.h>
 #include <gtest/gtest.h>
+#include <network_with_mac_mock.h>
 #include <supla/control/hvac_base.h>
 #include <supla/protocol/mqtt.h>
-#include <supla/protocol/mqtt/hvac_mqtt.h>
 #include <supla/protocol/mqtt_handler_registry.h>
 
 #include <array>
@@ -40,23 +40,9 @@ class TestHandler : public Supla::Protocol::MqttChannelHandler {
     return channelType;
   }
 
-  void mqttPublishChannelState(Supla::Protocol::Mqtt *,
-                               Supla::Element *) override {
-  }
-  void mqttSubscribeChannel(Supla::Protocol::Mqtt *,
-                            Supla::Element *) override {
-  }
-  void mqttUnsubscribeChannel(Supla::Protocol::Mqtt *,
-                              Supla::Element *) override {
-  }
-  bool mqttProcessData(Supla::Protocol::Mqtt *,
-                       const char *,
-                       const char *,
-                       Supla::Element *) override {
-    return false;
-  }
   void mqttPublishHADiscovery(Supla::Protocol::Mqtt *,
-                              Supla::Element *) override {
+                              Supla::Element *,
+                              Supla::Channel *) override {
   }
 
  private:
@@ -74,29 +60,37 @@ class MqttHandlerRegistryTests : public ::testing::Test {
   }
 };
 
-TEST_F(MqttHandlerRegistryTests, HvacCreatedBeforeMqttIsVisibleToMqtt) {
+TEST_F(MqttHandlerRegistryTests, MqttInitRegistersLinkedHandlers) {
   Supla::Control::HvacBase hvac;
   SuplaDeviceClass device;
-  InspectableMqtt mqtt(&device);
-
-  EXPECT_NE(nullptr, mqtt.handlerFor(SUPLA_CHANNELTYPE_HVAC));
-}
-
-TEST_F(MqttHandlerRegistryTests, HvacCreatedAfterMqttIsVisibleToMqtt) {
-  SuplaDeviceClass device;
+  testing::NiceMock<NetworkMockWithMac> network;
   InspectableMqtt mqtt(&device);
   EXPECT_EQ(nullptr, mqtt.handlerFor(SUPLA_CHANNELTYPE_HVAC));
 
-  Supla::Control::HvacBase hvac;
+  mqtt.onInit();
 
-  EXPECT_NE(nullptr, mqtt.handlerFor(SUPLA_CHANNELTYPE_HVAC));
+  for (const int type : {SUPLA_CHANNELTYPE_HVAC,
+                         SUPLA_CHANNELTYPE_RELAY,
+                         SUPLA_CHANNELTYPE_THERMOMETER,
+                         SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR,
+                         SUPLA_CHANNELTYPE_ACTIONTRIGGER,
+                         SUPLA_CHANNELTYPE_BINARYSENSOR,
+                         SUPLA_CHANNELTYPE_ELECTRICITY_METER,
+                         SUPLA_CHANNELTYPE_IMPULSE_COUNTER,
+                         SUPLA_CHANNELTYPE_DIMMER,
+                         SUPLA_CHANNELTYPE_RGBLEDCONTROLLER,
+                         SUPLA_CHANNELTYPE_DIMMERANDRGBLED}) {
+    EXPECT_NE(nullptr, mqtt.handlerFor(type)) << type;
+  }
 }
 
 TEST_F(MqttHandlerRegistryTests, TwoMqttInstancesUseSameGlobalHvacHandler) {
-  Supla::Protocol::RegisterHvacMqttHandler();
   SuplaDeviceClass device;
+  testing::NiceMock<NetworkMockWithMac> network;
   InspectableMqtt first(&device);
   InspectableMqtt second(&device);
+  first.onInit();
+  second.onInit();
 
   EXPECT_NE(nullptr, first.handlerFor(SUPLA_CHANNELTYPE_HVAC));
   EXPECT_EQ(first.handlerFor(SUPLA_CHANNELTYPE_HVAC),

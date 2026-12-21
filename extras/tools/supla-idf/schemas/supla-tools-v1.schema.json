@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://supla.org/schemas/supla-tools-v1.schema.json",
+  "title": "SUPLA ESP-IDF producer tools manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format_version", "repository", "toolkit", "supla_device", "idf", "defaults", "products"],
+  "properties": {
+    "format_version": {"const": 1},
+    "repository": {"$ref": "#/$defs/name"},
+    "toolkit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {"version": {"type": "string", "minLength": 1}}
+    },
+    "supla_device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref"],
+      "properties": {
+        "ref": {"type": "string", "minLength": 1},
+        "source": {"type": "string", "minLength": 1}
+      }
+    },
+    "idf": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {"version": {"type": "string", "minLength": 1}}
+    },
+    "defaults": {"$ref": "#/$defs/defaults"},
+    "package_artifacts": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/relative_path"}},
+    "products": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {"$ref": "#/$defs/product"}
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+    },
+    "relative_path": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))(?!.*\\\\).+$"
+    },
+    "profiles": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"enum": ["debug", "release", "release_logs"]}
+    },
+    "sdkconfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["defaults", "production"],
+      "properties": {
+        "defaults": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/relative_path"}},
+        "production": {"type": "array", "items": {"$ref": "#/$defs/relative_path"}},
+        "production_omit_symbols": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^CONFIG_[A-Z0-9_]+$"}}
+      }
+    },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profiles", "flash_encryption", "sdkconfig", "partitions", "version_file", "extra_artifacts"],
+      "properties": {
+        "profiles": {"$ref": "#/$defs/profiles"},
+        "flash_encryption": {"type": "boolean"},
+        "sdkconfig": {"$ref": "#/$defs/sdkconfig"},
+        "partitions": {"$ref": "#/$defs/relative_path"},
+        "version_file": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/relative_path"}]},
+        "extra_artifacts": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/relative_path"}}
+      }
+    },
+    "product": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["directory", "binary", "target"],
+      "properties": {
+        "directory": {"$ref": "#/$defs/relative_path"},
+        "binary": {"$ref": "#/$defs/name"},
+        "target": {"enum": ["esp32", "esp32c2", "esp32c3", "esp32c6"]},
+        "profiles": {"$ref": "#/$defs/profiles"},
+        "flash_encryption": {"type": "boolean"},
+        "sdkconfig": {"$ref": "#/$defs/sdkconfig"},
+        "partitions": {"$ref": "#/$defs/relative_path"},
+        "version_file": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/relative_path"}]},
+        "extra_artifacts": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/relative_path"}},
+        "notes": {"type": "string"},
+        "certificate_bundle": {"type": "boolean", "default": false},
+        "supla_device_commit": {"anyOf": [{"type": "null"}, {"type": "string", "pattern": "^[0-9a-f]{40}$"}]},
+        "ota": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["manufacturer_id", "product_id", "product_name"],
+          "properties": {
+            "manufacturer_id": {"type": "integer", "minimum": 0, "maximum": 32767},
+            "product_id": {"type": "integer", "minimum": 0, "maximum": 32767},
+            "product_name": {"type": "string", "pattern": "\\S"}
+          }
+        },
+        "factory_inputs": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/name"},
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false,
+            "required": ["source", "partition"],
+            "properties": {
+              "source": {"$ref": "#/$defs/relative_path"},
+              "partition": {"$ref": "#/$defs/name"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

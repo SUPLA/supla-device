@@ -19,8 +19,8 @@
 name: Device name
 # log_level - optional, values: info (default), debug, verbose, warning, error
 log_level: debug
-# proto_verbose_log - optional, defaults to false; enables insecure low-level
-# protocol dumps that may expose secrets
+# proto_verbose_log - optional, defaults to false; enables protocol diagnostics
+# decoded SRPC logs; credential-bearing calls are redacted
 proto_verbose_log: false
 
 supla:
@@ -48,6 +48,7 @@ channels:
 #define EXTRAS_PORTING_LINUX_LINUX_YAML_CONFIG_H_
 
 #include <supla/channel_element.h>
+#include <supla/channels/remote_channel_manager.h>
 #include <supla/control/control_payload.h>
 #include <supla/output/output.h>
 #include <supla/parser/parser.h>
@@ -60,16 +61,34 @@ channels:
 #include <yaml-cpp/exceptions.h>
 #include <yaml-cpp/yaml.h>
 
+#include <cstdint>
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace Supla {
 
 namespace Control {
 class ActionTrigger;
+class Button;
+class LinuxLighting;
 class Relay;
 }
+
+struct LinuxRemoteConfig {
+  std::string name;
+  RemoteChannelKey key;
+  Output::Output* output = nullptr;  // Owned by LinuxYamlConfig.
+  bool mqtt = false;
+};
+
+struct LinuxSupLanConfig {
+  std::vector<LinuxRemoteConfig> remotes;
+  bool enabled = false;
+  uint16_t unicastPort = 2016;
+  std::string bindAddress = "0.0.0.0";
+};
 
 class LinuxYamlConfig : public KeyValue {
  public:
@@ -94,8 +113,7 @@ class LinuxYamlConfig : public KeyValue {
   // this method. It may be extended to other parameters in future (if needed).
   bool getUInt8(const char* key, uint8_t* result) override;
 
-  void commit() override;
-  bool commitWithResult() override;
+  bool commit() override;
 
   // Device generic config
   bool setGUID(const char* guid) override;
@@ -117,6 +135,7 @@ class LinuxYamlConfig : public KeyValue {
   bool getEmail(char* result) override;
 
   int getProtoVersion();
+  bool getSupLanConfig(LinuxSupLanConfig* result) const;
 
   std::string getStateFilesPath();
 
@@ -132,6 +151,7 @@ class LinuxYamlConfig : public KeyValue {
   bool getMqttClientVerifyCA() const;
   bool getMqttClientFileCA(char* result) const;
 
+  void iterateChannelAvailability();
   void markChannelParameterUsed();
   YAML::Node getAndMarkChannelParameter(const YAML::Node& channel,
                                          const char* parameter);
@@ -140,8 +160,21 @@ class LinuxYamlConfig : public KeyValue {
 
  protected:
   bool loadTopLevelSources(const YAML::Node& sourcesNode);
+  std::vector<LinuxRemoteConfig> remoteChannels;
+  bool loadRemoteChannels();
   bool loadTopLevelParsers(const YAML::Node& parsersNode);
   bool parseChannel(const YAML::Node& ch, int channelNumber);
+  bool addSourceAndParser(const YAML::Node& node,
+                          Supla::Source::Source** source,
+                          Supla::Parser::Parser** parser);
+  bool checkUnrecognizedParameters(const YAML::Node& node,
+                                   const char* kind,
+                                   int index);
+  bool loadButtons(const YAML::Node& buttonsNode);
+  bool parseButton(const YAML::Node& btn, int buttonIndex);
+  bool attachButton(const YAML::Node& attachNode,
+                    Supla::Control::Button* button,
+                    int buttonIndex);
   Supla::Source::Source* findSource(const std::string& name);
   Supla::Parser::Parser* findParser(const std::string& name);
   Supla::Source::Source* addSourceWithName(const YAML::Node& source,
@@ -162,10 +195,16 @@ class LinuxYamlConfig : public KeyValue {
                    Supla::Parser::Parser*);
   bool addCmdRollerShutter(const YAML::Node& ch,
                            int channelNumber,
-                           Supla::Parser::Parser*);
+                           Supla::Parser::Parser*,
+                           Supla::Payload::Payload* payload = nullptr);
+  bool configureLighting(const YAML::Node &ch, int channelNumber,
+                         Control::LinuxLighting *lighting);
+  bool addRgbCctRemote(const YAML::Node &ch, int channelNumber,
+                       Parser::Parser *parser, Payload::Payload *payload);
   bool addRgbCctParsed(const YAML::Node& ch,
                        int channelNumber,
-                       Supla::Parser::Parser*);
+                       Supla::Parser::Parser*,
+                       Supla::Payload::Payload* payload = nullptr);
   bool addCustomRelay(const YAML::Node& ch,
                       int channelNumber,
                       Parser::Parser* parser,
@@ -177,6 +216,11 @@ class LinuxYamlConfig : public KeyValue {
   bool addSolarEdge(const YAML::Node& ch, int channelNumber);
   bool addAfore(const YAML::Node& ch, int channelNumber);
   bool addHvac(const YAML::Node& ch, int channelNumber);
+  bool addHvacRemote(const YAML::Node& ch,
+                     int channelNumber,
+                     Supla::Parser::Parser *parser,
+                     Supla::Output::Output *output);
+  bool addAvailability(const YAML::Node& ch, Supla::Element *element);
   bool addCustomHvac(const YAML::Node& ch,
                      int channelNumber,
                      Payload::Payload* payload);
@@ -265,6 +309,7 @@ class LinuxYamlConfig : public KeyValue {
   std::string guid;
   std::string authkey;
   std::map<std::string, int> channelNames;
+  std::set<int> lightingButtonChannels;
   std::map<std::string, int> parserNames;
   std::map<std::string, int> sourceNames;
   std::map<std::string, int> payloadNames;
@@ -273,6 +318,20 @@ class LinuxYamlConfig : public KeyValue {
   std::map<int, Supla::Source::Source*> sources;
   std::map<int, Supla::Payload::Payload*> payloads;
   std::map<int, Supla::Output::Output*> outputs;
+
+  struct ChannelAvailability {
+    Supla::Element *element;
+    Supla::Parser::Parser *parser;
+    std::string key;
+    Supla::Sensor::SensorParsedBase *sensor;
+    uint64_t readRevision = 0;
+    int parsedCode = -1;
+    bool overridden = false;
+    int primaryState = SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE;
+    int secondaryState = SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE;
+  };
+  std::vector<ChannelAvailability> channelAvailability;
+  Supla::Parser::Parser *currentChannelParser = nullptr;
 
   std::set<std::string> usedChannelParameters;
   std::size_t untrackedChannelParameterCount = 0;

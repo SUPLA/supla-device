@@ -43,6 +43,7 @@ TEST(ShutdownTests, SavesStateAfterCallbacksAndCommitsLegacyConfig) {
     element.stateValue = 0;
     Supla::Storage::LoadStateStorage();
     EXPECT_EQ(element.stateValue, 123456);
+    return true;
   });
   EXPECT_TRUE(device.prepareForShutdown());
   EXPECT_EQ(element.resets, 1);

@@ -21,6 +21,7 @@
 #include <linux_file_state_logger.h>
 #include <linux_file_storage.h>
 #include <linux_mqtt_client.h>
+#include <linux_timers.h>
 #include <linux_yaml_config.h>
 #include <supla/IEEE754tools.h>
 #include <supla/action_handler.h>
@@ -39,6 +40,7 @@
 #include <supla/io.h>
 #include <supla/local_action.h>
 #include <supla/parser/simple.h>
+#include <supla/protocol/supla_srpc.h>
 #include <supla/pv/afore.h>
 #include <supla/pv/fronius.h>
 #include <supla/rsa_verificator.h>
@@ -75,6 +77,8 @@
 #include <string>
 
 #include "debug_socket.h"
+#include "sleepy_thermometer.h"
+#include "suplan_runtime_linux.h"
 
 // reguired by linux_log.c
 int logLevel = LOG_INFO;
@@ -98,6 +102,24 @@ int main(int argc, char *argv[]) {
         "debug-log-port",
         "Stream SUPLA logs over insecure TCP port, 0 disables",
         cxxopts::value<uint16_t>()->default_value("0"))(
+        "sleepy-cycle",
+        "One cold-boot thermometer cycle (positive ID)",
+        cxxopts::value<uint64_t>())(
+        "sleepy-validity-sec",
+        "SERVER validity for a sleeping thermometer",
+        cxxopts::value<uint32_t>()->default_value("75"))(
+        "sleepy-ready-ms",
+        "Maximum wait for UDP and Source READ grant",
+        cxxopts::value<uint32_t>()->default_value("15000"))(
+        "sleepy-awake-ms",
+        "Advertised wake window in milliseconds",
+        cxxopts::value<uint16_t>()->default_value("10000"))(
+        "sleepy-tail-ms",
+        "Sleep announcement processing time in milliseconds",
+        cxxopts::value<uint32_t>()->default_value("1000"))(
+        "sleepy-next-ms",
+        "Next planned start (CLOCK_BOOTTIME milliseconds)",
+        cxxopts::value<uint64_t>()->default_value("0"))(
         "d,daemon", "Run in daemon mode (run in background and log to syslog)")(
         "s,service", "Run as a service (log to syslog but don't fork)")(
         "h,help", "Show this help")("v,version", "Show version");
@@ -112,6 +134,23 @@ int main(int argc, char *argv[]) {
     if (result.count("version")) {
       std::cout << argv[0] << " version: " << SUPLA_SHORT_VERSION << std::endl;
       exit(0);
+    }
+
+    std::unique_ptr<Supla::SleepyThermometer> sleepy;
+    if (result.count("sleepy-cycle")) {
+      const auto cycle = result["sleepy-cycle"].as<uint64_t>();
+      const auto ready = result["sleepy-ready-ms"].as<uint32_t>();
+      const auto awake = result["sleepy-awake-ms"].as<uint16_t>();
+      const auto tail = result["sleepy-tail-ms"].as<uint32_t>();
+      const auto next = result["sleepy-next-ms"].as<uint64_t>();
+      if (!cycle || !ready || ready > 3600000 || !awake || !tail ||
+          tail > 30000 || !next || result.count("daemon") ||
+          result.count("service")) {
+        SUPLA_LOG_ERROR("Invalid foreground sleepy cycle options");
+        return 1;
+      }
+      sleepy = std::make_unique<Supla::SleepyThermometer>(
+          cycle, ready, awake, tail, next);
     }
 
     if (result.count("daemon")) {
@@ -141,11 +180,16 @@ int main(int argc, char *argv[]) {
 
     std::string cfgFile = result["config"].as<std::string>();
     auto config = std::make_unique<Supla::LinuxYamlConfig>(cfgFile);
+    SUPLA_LOG_INFO("Startup: sd4linux config");
     // we init it earlier than in SuplaDevice.begin, because it is needed
     // earlier
-    if (!config->init()) {
-      SUPLA_LOG_ERROR("Configuration initialization failed. Exit");
-      exit(1);
+    {
+      Supla::LogIndent configIndent;
+      SUPLA_LOG_INFO("Config file: %s", cfgFile.c_str());
+      if (!config->init()) {
+        SUPLA_LOG_ERROR("Configuration initialization failed. Exit");
+        exit(1);
+      }
     }
 
     if (result.count("debug") || config->isDebug()) {
@@ -165,17 +209,54 @@ int main(int argc, char *argv[]) {
     }
     SuplaDevice.setLogLevel(logLevel);
 
-    SUPLA_LOG_INFO(" *** Starting supla-device ***");
-    SUPLA_LOG_INFO("Using config file %s", cfgFile.c_str());
-
     st_hook_signals();
 
-    auto clock = std::make_unique<Supla::LinuxClock>();
-    (void)(clock);
+    SUPLA_LOG_INFO("Startup: clock");
+    std::unique_ptr<Supla::LinuxClock> clock;
+    {
+      Supla::LogIndent clockIndent;
+      clock = std::make_unique<Supla::LinuxClock>();
+    }
 
-    if (!config->loadChannels()) {
-      SUPLA_LOG_ERROR("Loading channels failed. Exit");
+    SUPLA_LOG_INFO("Startup: channel setup");
+    {
+      Supla::LogIndent channelsIndent;
+      if (!config->loadChannels()) {
+        SUPLA_LOG_ERROR("Loading channels failed. Exit");
+        exit(1);
+      }
+    }
+
+    Supla::LinuxSupLanConfig suplanConfig;
+    if (!config->getSupLanConfig(&suplanConfig)) {
+      SUPLA_LOG_ERROR("SupLAN YAML configuration is invalid. Exit");
       exit(1);
+    }
+
+    const bool sleepyRegistration =
+        sleepy || result.count("sleepy-validity-sec");
+    if (sleepyRegistration && !suplanConfig.enabled) {
+      SUPLA_LOG_ERROR("Sleepy thermometer requires SupLAN");
+      return 1;
+    }
+    Supla::Channel *sleepyChannel = nullptr;
+    uint32_t refreshValidityMs = 0;
+    if (sleepyRegistration) {
+      const auto validity = result["sleepy-validity-sec"].as<uint32_t>();
+      sleepyChannel = Supla::Channel::Begin();
+      if (!validity || validity > INT32_MAX / 1000 || !sleepyChannel ||
+          sleepyChannel->next() ||
+          sleepyChannel->getChannelType() != SUPLA_CHANNELTYPE_THERMOMETER) {
+        SUPLA_LOG_ERROR(
+            "Sleep registration requires one thermometer and a "
+            "positive SERVER validity");
+        return 1;
+      }
+      SuplaDevice.addFlags(SUPLA_DEVICE_FLAG_SLEEP_MODE_ENABLED);
+      sleepyChannel->setValidityTimeSec(validity);
+      refreshValidityMs = validity * 500;
+      SUPLA_LOG_INFO("Sleepy thermometer: SERVER sleep enabled, validity=%u s",
+                     static_cast<unsigned>(validity));
     }
 
     Supla::LinuxFileStorage storage(config->getStateFilesPath());
@@ -184,40 +265,87 @@ int main(int argc, char *argv[]) {
         new Supla::Device::FileStateLogger(config->getStateFilesPath()));
     Supla::LinuxNetwork network;
 
-    if (!setupLinuxSupletRuntime(config.get())) {
-      SUPLA_LOG_ERROR("Suplet runtime setup failed. Exit");
-      exit(1);
+    const auto protoVersion = config->getProtoVersion();
+    std::unique_ptr<Supla::LinuxSupLanRuntime> suplanRuntime;
+    if (suplanConfig.enabled) {
+      suplanRuntime.reset(new Supla::LinuxSupLanRuntime(suplanConfig));
+      if (!suplanRuntime->initialize(protoVersion)) {
+        SUPLA_LOG_ERROR("SupLAN runtime initialization failed. Exit");
+        exit(1);
+      }
+      SUPLA_LOG_INFO("SupLAN enabled port=%u", suplanConfig.unicastPort);
+    }
+
+    SUPLA_LOG_INFO("Startup: suplet setup");
+    {
+      Supla::LogIndent supletsIndent;
+      if (!setupLinuxSupletRuntime(config.get())) {
+        SUPLA_LOG_ERROR("Suplet runtime setup failed. Exit");
+        exit(1);
+      }
     }
 
     SuplaDevice.setProtoVerboseLog(config->isProtoVerboseLog());
-    SuplaDevice.begin(config->getProtoVersion());
+    SuplaDevice.begin(protoVersion);
 
     if (SuplaDevice.getCurrentStatus() != STATUS_INITIALIZED) {
       SUPLA_LOG_INFO("Incomplete configuration. Please fix it and try again");
       exit(1);
     }
 
-    if (!initLinuxDebugSocket(result["debug-socket"].as<std::string>())) {
-      SUPLA_LOG_ERROR("Debug socket init failed. Exit");
-      exit(1);
+    if (sleepy && !sleepy->initialize()) {
+      return sleepy->finish(SuplaDevice.prepareForShutdown(), false);
+    }
+
+    SUPLA_LOG_INFO("Startup: debug interfaces");
+    {
+      Supla::LogIndent debugIndent;
+      if (!initLinuxDebugSocket(result["debug-socket"].as<std::string>(),
+                                suplanRuntime.get())) {
+        SUPLA_LOG_ERROR("Debug socket init failed. Exit");
+        exit(1);
+      }
     }
     Supla::Debug::DebugLogTcpServer debugLogServer(
         result["debug-log-port"].as<uint16_t>());
-    debugLogServer.begin();
+    {
+      Supla::LogIndent debugIndent;
+      debugLogServer.begin();
+    }
 
-    Supla::LinuxMqttClient::start();
+    SUPLA_LOG_INFO("Startup: MQTT");
+    {
+      Supla::LogIndent mqttIndent;
+      Supla::LinuxMqttClient::start();
+    }
+    SUPLA_LOG_INFO("Startup: sd4linux ready");
 
+    uint32_t lastValidityRefreshMs = millis();
     while (st_app_terminate == 0) {
       iterateLinuxDebugSocket();
       debugLogServer.iterate();
+      if (sleepyChannel && !sleepy) {
+        const uint32_t now = millis();
+        if (now - lastValidityRefreshMs >= refreshValidityMs &&
+            SuplaDevice.getSrpcLayer()->isRegisteredAndReady()) {
+          // Reuse the sleeping channel's initial publication in continuous
+          // provisioning while the user configures the Box.
+          sleepyChannel->onRegistered();
+          lastValidityRefreshMs = now;
+        }
+      }
       SuplaDevice.iterate();
+      if (suplanRuntime) suplanRuntime->iterateRemotes(millis());
+      if (sleepy && !sleepy->iterate(*suplanRuntime)) break;
       delay(10);
     }
     SUPLA_LOG_INFO("Exit");
+    Supla::Linux::Timers::stop();
     bool saved = SuplaDevice.prepareForShutdown();
     if (!saved) {
       SUPLA_LOG_ERROR("Configuration save failed during shutdown");
     }
+    if (sleepy) exit(sleepy->finish(saved, st_app_terminate != 0));
     exit(saved ? 0 : 1);
   } catch (const cxxopts::exceptions::exception &e) {
     std::cout << "error parsing options: " << e.what() << std::endl;

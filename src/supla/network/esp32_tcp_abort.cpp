@@ -3,7 +3,8 @@
 
 #include "esp32_tcp_abort.h"
 
-#if defined(ARDUINO_ARCH_ESP32) || defined(SUPLA_DEVICE_ESP32)
+#if defined(ARDUINO_ARCH_ESP32) || defined(SUPLA_DEVICE_ESP32) || \
+    defined(ESP_PLATFORM)
 
 #include <inttypes.h>
 #include <supla/log_wrapper.h>
@@ -69,4 +70,4 @@ void Supla::abortTcpConnection(int fd) {
   }
 }
 
-#endif  // ARDUINO_ARCH_ESP32 || SUPLA_DEVICE_ESP32
+#endif  // ESP32 Arduino / ESP-IDF

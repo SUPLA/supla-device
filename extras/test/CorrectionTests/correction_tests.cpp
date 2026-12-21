@@ -30,9 +30,10 @@ class PersistenceConfigSimulator : public ConfigSimulator {
     Supla::Config::saveWithDelay(delayMs);
   }
 
-  void commit() override {
+  bool commit() override {
     ++commitCalls;
     snapshotSize = serializeToMemory(snapshot.data(), snapshot.size());
+    return snapshotSize != SIZE_MAX;
   }
 
   void resetPersistenceCounters() {

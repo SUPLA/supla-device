@@ -7,8 +7,8 @@
  */
 
 #include "relay.h"
-
-#include <inttypes.h>
+#include <supla/protocol/mqtt/relay_mqtt.h>
+#include <supla/control/remote_action.h>
 
 #include <supla/actions.h>
 #include <supla/condition.h>
@@ -26,6 +26,18 @@
 #include <supla/tools.h>
 
 #include "relay_weekly_schedule.h"
+
+#ifndef ARDUINO_ARCH_AVR
+namespace Supla {
+namespace Protocol {
+
+void RegisterRelayMqttIfLinked() {
+  RegisterRelayMqttHandler();
+}
+
+}  // namespace Protocol
+}  // namespace Supla
+#endif
 
 using Supla::Control::Relay;
 
@@ -333,14 +345,6 @@ void Relay::onRegistered(Supla::Protocol::SuplaSrpc *suplaSrpc) {
 
 Supla::ApplyConfigResult Relay::applyChannelConfig(TSD_ChannelConfig *result,
                                                    bool local) {
-  SUPLA_LOG_VERBOSE(
-      "Relay[%d] applyChannelConfig, func %d, configtype %d, configsize "
-      "%d",
-      getChannelNumber(),
-      result->Func,
-      result->ConfigType,
-      result->ConfigSize);
-
   updateRelayHvacAggregator();
 
   auto *configHandler = weeklyScheduleComponents.getConfigHandler();
@@ -681,39 +685,74 @@ bool Relay::iterateConnected() {
   return ChannelElement::iterateConnected();
 }
 
+uint8_t Relay::handleRemoteAction(uint32_t actionId, const uint8_t *params,
+                                  size_t length) {
+  const auto function = channel.getDefaultFunction();
+  const bool impulse = isImpulseFunction();
+  const bool ordinary = function == SUPLA_CHANNELFNC_POWERSWITCH ||
+      function == SUPLA_CHANNELFNC_LIGHTSWITCH ||
+      function == SUPLA_CHANNELFNC_STAIRCASETIMER;
+  if (!ordinary && !impulse) return SUPLA_RESULTCODE_ACTION_UNSUPPORTED;
+  TSD_SuplaChannelNewValue command = {};
+  command.ChannelNumber = getChannelNumber();
+  switch (actionId) {
+    case ACTION_SET_RELAY_PARAMETERS:
+      if (length != 16 || !params || !actionReservedZero(params + 1, 15) ||
+          params[0] > SUPLA_RELAY_MODE_CMD_SWITCH_TO_MANUAL ||
+          params[0] == SUPLA_RELAY_MODE_START_ON ||
+          params[0] == SUPLA_RELAY_MODE_START_OFF)
+        return SUPLA_RESULTCODE_INCORRECT_PARAMETERS;
+      command.value[0] = isOn() ? 1 : 0;
+      reinterpret_cast<TRelayChannel_Value *>(command.value)->RelayMode =
+          params[0];
+      break;
+    case ACTION_OPEN_CLOSE:
+      if (!impulse) return SUPLA_RESULTCODE_ACTION_UNSUPPORTED;
+      if (length) return SUPLA_RESULTCODE_INCORRECT_PARAMETERS;
+      command.value[0] = 1;
+      break;
+    case ACTION_TURN_ON:
+    case ACTION_TURN_OFF:
+    case ACTION_TOGGLE:
+      if (!ordinary) return SUPLA_RESULTCODE_ACTION_UNSUPPORTED;
+      if (length) return SUPLA_RESULTCODE_INCORRECT_PARAMETERS;
+      command.value[0] = actionId == ACTION_TOGGLE ? !isOn()
+          : actionId == ACTION_TURN_ON;
+      break;
+    case ACTION_TURN_ON_WITH_DURATION:
+    case ACTION_TURN_OFF_WITH_DURATION:
+      if (length != 4 || !params) return SUPLA_RESULTCODE_INCORRECT_PARAMETERS;
+      command.DurationMS = actionUint32(params);
+      if (actionId == ACTION_TURN_OFF_WITH_DURATION &&
+          command.DurationMS && !isCyclicMode())
+        return SUPLA_RESULTCODE_ACTION_UNSUPPORTED;
+      command.value[0] = actionId == ACTION_TURN_ON_WITH_DURATION;
+      break;
+    default: return SUPLA_RESULTCODE_ACTION_UNSUPPORTED;
+  }
+  return actionValueResult(handleRemoteNewValue(&command));
+}
+
 int32_t Relay::handleNewValueFromServer(TSD_SuplaChannelNewValue *newValue) {
   auto channelFunction = getChannel()->getDefaultFunction();
   bool zeroDurationAllowed = false;
   auto *relayValue = reinterpret_cast<TRelayChannel_Value *>(newValue->value);
   auto *weeklySchedule = weeklyScheduleComponents.getController();
-  SUPLA_LOG_INFO(
-      "Relay[%d] server command: sender=%d value=%u mode=%s(%u) "
-      "flags=0x%04X duration=%" PRIu32 " ms function=%d; "
-      "current mode=%s(%u) weekly=%d",
-      getChannelNumber(), newValue->SenderID,
-      static_cast<unsigned char>(relayValue->hi),
-      relayModeName(relayValue->RelayMode), relayValue->RelayMode,
-      relayValue->flags, newValue->DurationMS, channelFunction,
-      relayModeName(channel.getRelayMode()), channel.getRelayMode(),
-      weeklySchedule != nullptr && weeklySchedule->isActive());
-  const auto finish = [this, weeklySchedule](int32_t result,
-                                            const char *reason) {
-    SUPLA_LOG_INFO(
-        "Relay[%d] server command result=%d: %s; mode=%s(%u) weekly=%d "
-        "channel_state=%s initialized=%d overcurrent_cutoff=%d",
-        getChannelNumber(), result, reason,
-        relayModeName(channel.getRelayMode()), channel.getRelayMode(),
-        weeklySchedule != nullptr && weeklySchedule->isActive(),
-        channel.getValueBool() ? "ON" : "OFF", runtimeFlags.initDone,
-        channel.isRelayOvercurrentCutOff());
-    return result;
+  const auto finishModeCommand = []() {
+    Supla::Storage::ScheduleSave(relayStorageSaveDelay, 2000);
+    return 1;
+  };
+  const auto reject = [this]([[maybe_unused]] const char *request,
+                             [[maybe_unused]] const char *reason) {
+    SUPLA_LOG_WARNING("Relay[%d] %s rejected: %s (mode %s)",
+                      getChannelNumber(), request, reason,
+                      relayModeName(channel.getRelayMode()));
+    return 0;
   };
   switch (channelFunction) {
     case SUPLA_CHANNELFNC_PUMPSWITCH:
     case SUPLA_CHANNELFNC_HEATORCOLDSOURCESWITCH: {
-      SUPLA_LOG_WARNING("Relay[%d] ignoring server request (pump/heatorcold)",
-                        getChannelNumber());
-      return finish(0, "server control disabled for pump/heat source");
+      return reject("server command", "pump/heat source function");
     }
     case SUPLA_CHANNELFNC_POWERSWITCH:
     case SUPLA_CHANNELFNC_LIGHTSWITCH: {
@@ -726,10 +765,9 @@ int32_t Relay::handleNewValueFromServer(TSD_SuplaChannelNewValue *newValue) {
 
   if (relayValue->RelayMode == SUPLA_RELAY_MODE_AUTOMATIC) {
     if (!setAutomaticMode(true)) {
-      return finish(0, "automatic mode unsupported");
+      return reject("automatic mode", "unsupported");
     }
-    Supla::Storage::ScheduleSave(relayStorageSaveDelay, 2000);
-    return finish(1, "automatic mode activated");
+    return finishModeCommand();
   }
 
   const bool forcedModeCommand =
@@ -742,66 +780,37 @@ int32_t Relay::handleNewValueFromServer(TSD_SuplaChannelNewValue *newValue) {
       relayValue->RelayMode == channel.getRelayMode();
   if (forcedModeCommand && !repeatsActiveWeeklyMode) {
     if (!setManualForcedMode(relayValue->RelayMode)) {
-      return finish(0, "manual forced mode unsupported");
+      return reject("forced mode", "unsupported");
     }
-    Supla::Storage::ScheduleSave(relayStorageSaveDelay, 2000);
-    return finish(1, "manual forced mode activated");
+    return finishModeCommand();
   }
 
   if (relayValue->RelayMode == SUPLA_RELAY_MODE_CMD_SWITCH_TO_MANUAL) {
     disableWeeklySchedule();
     channel.setRelayMode(SUPLA_RELAY_MODE_NOT_SET);
-    Supla::Storage::ScheduleSave(relayStorageSaveDelay, 2000);
-    return finish(1, "switched to manual mode");
+    return finishModeCommand();
   }
 
-  if (weeklySchedule != nullptr && isWeeklyScheduleSupported()) {
-    switch (relayValue->RelayMode) {
-      case SUPLA_RELAY_MODE_CMD_WEEKLY_SCHEDULE: {
-        if (weeklySchedule->switchToWeeklySchedule()) {
-          if (weeklySchedule->isExternallyManaged()) {
-            channel.setRelayWeeklyScheduleEnabled(
-                weeklySchedule->isActive());
-            channel.setRelayMode(weeklySchedule->isActive()
-                                     ? SUPLA_RELAY_MODE_AUTOMATIC
-                                     : SUPLA_RELAY_MODE_NOT_SET);
-          }
-          Supla::Storage::ScheduleSave(relayStorageSaveDelay, 2000);
-          return finish(1, "weekly schedule activated");
-        }
-        return finish(0, "weekly schedule cannot activate (config/function)");
-      }
-      default: {
-      }
+  if (weeklySchedule != nullptr && isWeeklyScheduleSupported() &&
+      relayValue->RelayMode == SUPLA_RELAY_MODE_CMD_WEEKLY_SCHEDULE) {
+    if (!weeklySchedule->switchToWeeklySchedule()) {
+      return reject("weekly schedule", "invalid configuration or function");
     }
+    if (weeklySchedule->isExternallyManaged()) {
+      channel.setRelayWeeklyScheduleEnabled(weeklySchedule->isActive());
+      channel.setRelayMode(weeklySchedule->isActive()
+                               ? SUPLA_RELAY_MODE_AUTOMATIC
+                               : SUPLA_RELAY_MODE_NOT_SET);
+    }
+    return finishModeCommand();
   }
 
-  if (repeatsActiveWeeklyMode) {
-    SUPLA_LOG_INFO(
-        "Relay[%d] server repeats active weekly forced mode; "
-        "keeping weekly schedule, checking requested ON/OFF",
-        getChannelNumber());
-  } else if (relayValue->RelayMode == SUPLA_RELAY_MODE_CMD_WEEKLY_SCHEDULE) {
-    SUPLA_LOG_INFO(
-        "Relay[%d] weekly schedule unavailable; checking requested ON/OFF",
-        getChannelNumber());
-  }
-
-  int result = -1;
   if (newValue->value[0] == 1) {
     if (!isManualActionAllowed(true)) {
-      SUPLA_LOG_DEBUG(
-          "Relay[%d] ignoring server turn ON due to operating mode",
-          channel.getChannelNumber());
-      return finish(0, "ON blocked by operating mode");
+      return reject("ON", "operation locked");
     }
     if (!zeroDurationAllowed &&
         newValue->DurationMS < minimumAllowedDurationMs) {
-      SUPLA_LOG_INFO(
-          "Relay[%d] server ON duration raised from %" PRIu32 " to "
-          "%" PRIu32 " ms (function minimum)",
-          getChannelNumber(), newValue->DurationMS,
-          static_cast<uint32_t>(minimumAllowedDurationMs));
       newValue->DurationMS = minimumAllowedDurationMs;
     }
     if ((isImpulseFunction() || isCyclicMode()) && newValue->DurationMS > 0) {
@@ -818,13 +827,9 @@ int32_t Relay::handleNewValueFromServer(TSD_SuplaChannelNewValue *newValue) {
     notifyWeeklyScheduleManualAction();
     turnOn(isCyclicMode() ? storedTurnOnDurationMs : newValue->DurationMS);
     storedTurnOnDurationMs = copyDurationMs;
-    result = 1;
   } else if (newValue->value[0] == 0) {
     if (!isManualActionAllowed(false)) {
-      SUPLA_LOG_DEBUG(
-          "Relay[%d] ignoring server turn OFF due to operating mode",
-          channel.getChannelNumber());
-      return finish(0, "OFF blocked by operating mode");
+      return reject("OFF", "operation locked");
     }
     notifyWeeklyScheduleManualAction();
     if (runtimeFlags.keepTurnOnDurationMs || isStaircaseFunction() ||
@@ -844,11 +849,14 @@ int32_t Relay::handleNewValueFromServer(TSD_SuplaChannelNewValue *newValue) {
       // Do not replace this with turnOff(0) for all cyclic-mode OFF commands.
       turnOff(newValue->DurationMS);
     }
-    result = 1;
+  } else {
+    SUPLA_LOG_WARNING("Relay[%d] value %u rejected: expected ON or OFF",
+                      getChannelNumber(),
+                      static_cast<unsigned char>(newValue->value[0]));
+    return -1;
   }
 
-  return finish(result, result == 1 ? "ON/OFF dispatched"
-                                    : "unsupported ON/OFF value");
+  return 1;
 }
 
 void Relay::fillSuplaChannelNewValue(TSD_SuplaChannelNewValue *value) {

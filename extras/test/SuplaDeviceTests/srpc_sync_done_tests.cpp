@@ -7,6 +7,7 @@
 #include <network_client_mock.h>
 #include <simple_time.h>
 #include <srpc_mock.h>
+#include <supla/control/hvac_base.h>
 #include <supla/device/register_device.h>
 #include <supla/element.h>
 #include <supla/protocol/supla_srpc.h>
@@ -36,6 +37,8 @@ class TestSrpc : public Supla::Protocol::SuplaSrpc {
     registered = value ? 1 : 0;
   }
 
+  bool syncDoneReceived() const { return deviceSyncDoneReceived; }
+
   void setDeviceConfigReceivedForTest(bool value) {
     setDeviceConfigReceivedAfterRegistration = value;
   }
@@ -50,10 +53,12 @@ class PendingElement : public Supla::Element {
   bool pending = true;
 };
 
-uint32_t captureRegistrationFlags(int version, bool sleeping) {
+uint32_t captureRegistrationFlags(int version, bool sleeping,
+                                  uint32_t initialFlags = 0) {
   Supla::RegisterDevice::resetToDefaults();
   Supla::RegisterDevice::setServerName("supla.example");
   Supla::RegisterDevice::setEmail("user@example.com");
+  Supla::RegisterDevice::addFlags(initialFlags);
   if (sleeping) {
     Supla::RegisterDevice::addFlags(SUPLA_DEVICE_FLAG_SLEEP_MODE_ENABLED);
   }
@@ -119,6 +124,14 @@ TEST_F(SuplaSrpcSyncDoneTests,
             0U);
 }
 
+TEST_F(SuplaSrpcSyncDoneTests, LegacyRegistrationClearsUnsupportedFlags) {
+  constexpr uint32_t flags = SUPLA_DEVICE_FLAG_SUPLAN_SUPPORTED |
+                             SUPLA_DEVICE_FLAG_SYNC_DONE_SUPPORTED;
+  EXPECT_EQ(captureRegistrationFlags(28, true, flags) & flags, 0u);
+  EXPECT_EQ(captureRegistrationFlags(29, true, flags) & flags,
+            SUPLA_DEVICE_FLAG_SYNC_DONE_SUPPORTED);
+}
+
 TEST_F(SuplaSrpcSyncDoneTests, SleepingV29WaitsForSyncDone) {
   SuplaDeviceClass device;
   TestSrpc protocol(&device);
@@ -127,6 +140,36 @@ TEST_F(SuplaSrpcSyncDoneTests, SleepingV29WaitsForSyncDone) {
   EXPECT_TRUE(protocol.isUpdatePending());
   protocol.onDeviceSyncDone();
   EXPECT_FALSE(protocol.isUpdatePending());
+}
+
+TEST_F(SuplaSrpcSyncDoneTests, HvacUploadDoesNotDiscardServerSyncDone) {
+  for (bool empty : {true, false}) {
+    SCOPED_TRACE(empty);
+    SuplaDeviceClass device;
+    TestSrpc protocol(&device);
+    configureSleepingV29(&protocol);
+    Supla::Control::HvacBase hvac;
+    hvac.setHeatingAndCoolingSupported(true);
+    hvac.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_HVAC_THERMOSTAT);
+    hvac.onRegistered(nullptr);
+    TSD_ChannelConfig config = {};
+    config.Func = SUPLA_CHANNELFNC_HVAC_THERMOSTAT;
+    if (!empty) {
+      TChannelConfig_HVAC invalid = {};
+      invalid.AntiFreezeAndOverheatProtectionEnabled = 2;
+      config.ConfigSize = sizeof(invalid);
+      std::memcpy(config.Config, &invalid, sizeof(invalid));
+    }
+    ASSERT_EQ(hvac.handleChannelConfig(&config),
+              empty ? SUPLA_CONFIG_RESULT_TRUE
+                    : SUPLA_CONFIG_RESULT_DATA_ERROR);
+    protocol.onDeviceSyncDone();
+    EXPECT_TRUE(protocol.syncDoneReceived());
+    TSDS_SetChannelConfigResult result = {};
+    result.Result = SUPLA_CONFIG_RESULT_TRUE;
+    hvac.handleSetChannelConfigResult(&result);
+    EXPECT_TRUE(protocol.syncDoneReceived());
+  }
 }
 
 TEST_F(SuplaSrpcSyncDoneTests, OlderProtocolDoesNotRequireSyncDone) {
@@ -151,21 +194,26 @@ TEST_F(SuplaSrpcSyncDoneTests, SyncDoneIsIgnoredBeforeRegistration) {
 }
 
 TEST_F(SuplaSrpcSyncDoneTests,
-       SyncDoneReceivedThroughMessageClearsInitialGate) {
+       SyncDoneReceivedThroughMessageRequiresLocalVersion29) {
   NiceMock<SrpcMock> srpc;
   SuplaDeviceClass device;
   TestSrpc protocol(&device);
   configureSleepingV29(&protocol);
 
   EXPECT_CALL(srpc, srpc_getdata(_, _, _))
-      .WillOnce([](void *, TsrpcReceivedData *rd, unsigned _supla_int_t) {
+      .Times(2)
+      .WillRepeatedly([](void *, TsrpcReceivedData *rd, unsigned _supla_int_t) {
         memset(rd, 0, sizeof(TsrpcReceivedData));
         rd->call_id = SUPLA_SD_CALL_DEVICE_SYNC_DONE;
         return SUPLA_RESULT_TRUE;
       });
-  EXPECT_CALL(srpc, srpc_rd_free(_));
+  EXPECT_CALL(srpc, srpc_rd_free(_)).Times(2);
 
-  Supla::messageReceived(nullptr, 0, 0, &protocol, 29);
+  protocol.setVersion(28);
+  Supla::messageReceived(nullptr, 0, 0, &protocol, SUPLA_PROTO_VERSION);
+  protocol.setVersion(29);
+  EXPECT_TRUE(protocol.isUpdatePending());
+  Supla::messageReceived(nullptr, 0, 0, &protocol, SUPLA_PROTO_VERSION);
   EXPECT_FALSE(protocol.isUpdatePending());
 #if SUPLA_SRPC_PACKET_LOG_ENABLED && !defined(SUPLA_DISABLE_LOGS)
   EXPECT_STREQ(TestSrpc::callIdToName(SUPLA_SD_CALL_DEVICE_SYNC_DONE),

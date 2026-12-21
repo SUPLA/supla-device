@@ -63,7 +63,7 @@ TEST_F(ChannelTestsFixture, ShadingValuesDoNotProduceRelayDiagnostics) {
   }
 }
 
-TEST_F(ChannelTestsFixture, PlainRelayKeepsValueAndUpdateDiagnostics) {
+TEST_F(ChannelTestsFixture, PlainRelayLogsValueOnceOnUpdate) {
   Supla::Channel channel;
   channel.setType(SUPLA_CHANNELTYPE_RELAY);
   channel.setFuncList(SUPLA_BIT_FUNC_POWERSWITCH);
@@ -74,12 +74,10 @@ TEST_F(ChannelTestsFixture, PlainRelayKeepsValueAndUpdateDiagnostics) {
   relay->flags = SUPLA_RELAY_FLAG_WEEKLY_SCHEDULE_ENABLED;
   supla_test_clear_last_log();
   ASSERT_TRUE(channel.setNewValue(rawValue));
-  EXPECT_THAT(supla_test_get_last_log(), testing::HasSubstr(
-      "relay value changed: value=1 mode=3"));
-  supla_test_clear_last_log();
+  EXPECT_STREQ(supla_test_get_last_log(), "");
   channel.sendUpdate();
   EXPECT_THAT(supla_test_get_last_log(), testing::HasSubstr(
-      "relay sending update: value=1 mode=3"));
+      "relay update: value=1 mode=3"));
 }
 
 TEST_F(ChannelTestsFixture, ClearValueClearsPayloadAndValidity) {
@@ -569,6 +567,22 @@ TEST_F(ChannelTestsFixture, BoolChannelWithLocalActions) {
   ch1.setNewValue(true);  // nothing should be called on mocks
 }
 
+TEST_F(ChannelTestsFixture, RelayWeeklyScheduleFlagRunsLocalActionsOnChange) {
+  Supla::Channel channel;
+  channel.setType(SUPLA_CHANNELTYPE_RELAY);
+  ActionHandlerMock mock;
+  ::testing::InSequence seq;
+  EXPECT_CALL(mock, handleAction(Supla::ON_WEEKLY_SCHEDULE_ENABLED, 1));
+  EXPECT_CALL(mock, handleAction(Supla::ON_WEEKLY_SCHEDULE_DISABLED, 2));
+  channel.addAction(1, mock, Supla::ON_WEEKLY_SCHEDULE_ENABLED);
+  channel.addAction(2, mock, Supla::ON_WEEKLY_SCHEDULE_DISABLED);
+
+  channel.setRelayWeeklyScheduleEnabled(true);
+  channel.setRelayWeeklyScheduleEnabled(true);  // no change, no event
+  channel.setRelayWeeklyScheduleEnabled(false);
+  channel.setRelayWeeklyScheduleEnabled(false);  // no change, no event
+}
+
 TEST_F(ChannelTestsFixture, Int32ChannelWithLocalActions) {
   Supla::Channel ch1;
 
@@ -670,17 +684,17 @@ TEST_F(ChannelTestsFixture, DoubleValueLogPreservesNegativeFractionSign) {
   supla_test_clear_last_log();
   channel.setNewValue(-0.23);
   EXPECT_STREQ(supla_test_get_last_log(),
-               "Channel(0) value changed to -0.23");
+               "Channel[0] value changed to -0.23");
 
   supla_test_clear_last_log();
   channel.setNewValue(0.23);
   EXPECT_STREQ(supla_test_get_last_log(),
-               "Channel(0) value changed to 0.23");
+               "Channel[0] value changed to 0.23");
 
   supla_test_clear_last_log();
   channel.setNewValue(-12.34);
   EXPECT_STREQ(supla_test_get_last_log(),
-               "Channel(0) value changed to -12.34");
+               "Channel[0] value changed to -12.34");
 
   supla_log_set_level(oldLogLevel);
 }

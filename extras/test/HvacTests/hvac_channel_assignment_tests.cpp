@@ -44,6 +44,7 @@ class HvacChannelAssignmentTests : public ::testing::Test {
 };
 
 TEST_F(HvacChannelAssignmentTests, binarySensorAsChannelZero) {
+  cfg.expectLegacyHvacBlobSizes(1);
   EXPECT_CALL(cfg, init());
 
   Supla::Sensor::VirtualBinary s1;
@@ -93,8 +94,8 @@ TEST_F(HvacChannelAssignmentTests, binarySensorAsChannelZero) {
       getBlob(StrEq("1_hvac_weekly"), _, sizeof(TChannelConfig_WeeklySchedule)))
       .Times(0);
   EXPECT_CALL(cfg, setInt32(StrEq("1_fnc"), SUPLA_CHANNELFNC_HVAC_THERMOSTAT))
-      .Times(1)
-      .WillOnce(Return(true));
+      .Times(testing::AtLeast(1))
+      .WillRepeatedly(Return(true));
 
   EXPECT_CALL(cfg, setBlob(StrEq("1_hvac_weekly"), _, _))
       .WillRepeatedly(Return(true));
@@ -144,6 +145,8 @@ TEST_F(HvacChannelAssignmentTests, binarySensorAsChannelZero) {
     time.advance(100);
   }
 
+  EXPECT_CALL(proto,
+              sendRemainingTimeValue(hvac.getChannelNumber(), 0, _, 0, true));
   hvac.onRegistered(nullptr);
 
   for (int i = 0; i < 50; ++i) {

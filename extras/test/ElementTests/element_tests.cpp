@@ -299,5 +299,4 @@ TEST(ElementCaptionTests, InitialCaptionTest) {
 
   el1.onRegistered(&srpc);
   el1.iterateConnected();
-  Supla::Channel::resetToDefaults();
 }

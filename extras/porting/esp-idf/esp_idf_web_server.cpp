@@ -6,6 +6,7 @@
 #include <esp_tls.h>
 #include <esp_netif.h>
 #include <limits.h>
+#include <mbedtls/oid.h>
 #include <mbedtls/pk.h>
 #include <mbedtls/x509_crt.h>
 #include <netinet/in.h>
@@ -175,12 +176,6 @@ static bool validateHost(httpd_req_t *req) {
   return true;
 }
 
-#ifndef SUPLA_CSRF_LOGIN_SETUP_PROTECTION
-// Temporary workaround for missing CSRF protection handling in mobile
-// client for login and setup pages.
-#define SUPLA_CSRF_LOGIN_SETUP_PROTECTION 0
-#endif
-
 static bool readCsrfTokenFromBody(httpd_req_t *req,
                                   char *csrfToken,
                                   size_t csrfTokenLen) {
@@ -279,10 +274,54 @@ static bool startsWith(const uint8_t *buffer,
              0;
 }
 
+static bool makeCertificateCommonName(char *output, size_t capacity) {
+  const char *name = Supla::RegisterDevice::getName();
+  output[0] = '\0';
+  if (name == nullptr) {
+    return false;
+  }
+
+  size_t length = 0;
+  for (; name[length] != '\0'; ++length) {
+    const char c = name[length] == '/' ? ' ' : name[length];
+    if (length == capacity - 1 ||
+        !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+          (c >= '0' && c <= '9') || c == ' ' || c == '-' || c == '_' ||
+          c == '.')) {
+      output[0] = '\0';
+      return false;
+    }
+    output[length] = c;
+  }
+  // HTTP clients can trim spaces at the edges of a header value.
+  if (length == 0 || output[0] == ' ' || output[length - 1] == ' ') {
+    output[0] = '\0';
+    return false;
+  }
+  output[length] = '\0';
+  return true;
+}
+
+static bool matchesCertificateCommonName(const mbedtls_x509_name &subject,
+                                         const char *expected) {
+  const mbedtls_x509_buf *commonName = nullptr;
+  for (auto *name = &subject; name != nullptr; name = name->next) {
+    if (MBEDTLS_OID_CMP(MBEDTLS_OID_AT_CN, &name->oid) == 0) {
+      if (commonName != nullptr) {
+        return false;
+      }
+      commonName = &name->val;
+    }
+  }
+  return commonName != nullptr && commonName->len == strlen(expected) &&
+         memcmp(commonName->p, expected, commonName->len) == 0;
+}
+
 static bool validateHttpsCertificates(const uint8_t *serverCert,
                                       size_t serverCertLen,
                                       const uint8_t *prvtKey,
-                                      size_t prvtKeyLen) {
+                                      size_t prvtKeyLen,
+                                      const char *expectedCommonName) {
   if (serverCert == nullptr || prvtKey == nullptr || serverCertLen == 0 ||
       prvtKeyLen == 0) {
     return false;
@@ -297,6 +336,14 @@ static bool validateHttpsCertificates(const uint8_t *serverCert,
   if (result != 0) {
     SUPLA_LOG_ERROR("SERVER: failed to parse server certificate: -0x%04X",
                     -result);
+    mbedtls_x509_crt_free(&cert);
+    return false;
+  }
+
+  if (expectedCommonName != nullptr &&
+      !matchesCertificateCommonName(cert.subject, expectedCommonName)) {
+    SUPLA_LOG_ERROR("SERVER: expected a single HTTPS certificate CN \"%s\"",
+                    expectedCommonName);
     mbedtls_x509_crt_free(&cert);
     return false;
   }
@@ -333,7 +380,9 @@ static bool validateHttpsCertificates(const uint8_t *serverCert,
 static bool validatePemHttpsCertificates(const uint8_t *serverCert,
                                          size_t serverCertLen,
                                          const uint8_t *prvtKey,
-                                         size_t prvtKeyLen) {
+                                         size_t prvtKeyLen,
+                                         const char *expectedCommonName =
+                                             nullptr) {
   if (serverCert == nullptr || prvtKey == nullptr || serverCertLen == 0 ||
       prvtKeyLen == 0) {
     return false;
@@ -373,7 +422,7 @@ static bool validatePemHttpsCertificates(const uint8_t *serverCert,
   }
 
   return validateHttpsCertificates(
-      serverCert, serverCertLen, prvtKey, prvtKeyLen);
+      serverCert, serverCertLen, prvtKey, prvtKeyLen, expectedCommonName);
 }
 
 static bool looksLikePemPrivateKey(const uint8_t *prvtKey, size_t prvtKeyLen) {
@@ -388,7 +437,8 @@ static bool looksLikePemPrivateKey(const uint8_t *prvtKey, size_t prvtKeyLen) {
 static bool generateHttpsCertificates(char *serverCert,
                                       size_t serverCertLen,
                                       char *prvtKey,
-                                      size_t prvtKeyLen) {
+                                      size_t prvtKeyLen,
+                                      const char *commonName) {
 #if defined(MBEDTLS_X509_CRT_WRITE_C) && defined(MBEDTLS_PK_WRITE_C) && \
     defined(MBEDTLS_PSA_CRYPTO_C)
   if (serverCert == nullptr || prvtKey == nullptr) {
@@ -462,12 +512,8 @@ static bool generateHttpsCertificates(char *serverCert,
     return false;
   }
 
-  const char *deviceName = Supla::RegisterDevice::getName();
   char subjectName[128] = {};
-  if (deviceName == nullptr || deviceName[0] == '\0') {
-    deviceName = "SUPLA Local Web Server";
-  }
-  snprintf(subjectName, sizeof(subjectName), "C=PL,O=SUPLA,CN=%s", deviceName);
+  snprintf(subjectName, sizeof(subjectName), "C=PL,O=SUPLA,CN=%s", commonName);
   result = mbedtls_x509write_crt_set_subject_name(&crt, subjectName);
   if (result != 0) {
     SUPLA_LOG_ERROR("SERVER: failed to set subject name: -0x%04X", -result);
@@ -504,6 +550,7 @@ static bool generateHttpsCertificates(char *serverCert,
   (void)(serverCertLen);
   (void)(prvtKey);
   (void)(prvtKeyLen);
+  (void)(commonName);
   SUPLA_LOG_ERROR("SERVER: HTTPS certificate generation is not available");
   return false;
 #endif
@@ -520,8 +567,8 @@ esp_err_t getFavicon(httpd_req_t *req) {
   SUPLA_LOG_DEBUG("SERVER: get favicon.ico");
   if (srvInst) {
     srvInst->notifyClientConnected();
+    srvInst->setCertificateCommonNameHeader(req);
   }
-  httpd_resp_set_hdr(req, "CN", Supla::RegisterDevice::getName());
   httpd_resp_set_type(req, "image/x-icon");
   httpd_resp_send(req, (const char *)(Supla::favico), sizeof(Supla::favico));
   return ESP_OK;
@@ -534,7 +581,7 @@ esp_err_t rootHandler(httpd_req_t *req) {
     return ESP_OK;
   }
   setFrameProtectionHeaders(req);
-  httpd_resp_set_hdr(req, "CN", Supla::RegisterDevice::getName());
+  srvInst->setCertificateCommonNameHeader(req);
   srvInst->reloadSaltPassword();
   char sessionCookie[256] = {};
   if (req->method == HTTP_GET) {
@@ -546,7 +593,7 @@ esp_err_t rootHandler(httpd_req_t *req) {
       } else {
         Supla::EspIdfSender sender(req,
                                    srvInst->getSendBufPtr(),
-                                   Supla::SUPLA_HTML_OUTPUT_BUFFER_SIZE);
+                                   Supla::EspIdfSender::kBufferSize);
         srvInst->htmlGenerator->sendPage(
             &sender, srvInst->dataSaved, srvInst->isHttpsEnalbled());
       }
@@ -594,7 +641,7 @@ esp_err_t loginHandler(httpd_req_t *req) {
     return ESP_OK;
   }
   setFrameProtectionHeaders(req);
-  httpd_resp_set_hdr(req, "CN", Supla::RegisterDevice::getName());
+  srvInst->setCertificateCommonNameHeader(req);
   srvInst->reloadSaltPassword();
 
   srvInst->notifyClientConnected();
@@ -615,7 +662,7 @@ esp_err_t loginHandler(httpd_req_t *req) {
       }
       SUPLA_LOG_DEBUG("SERVER: not authorized, send login page");
       Supla::EspIdfSender sender(
-          req, srvInst->getSendBufPtr(), Supla::SUPLA_HTML_OUTPUT_BUFFER_SIZE);
+          req, srvInst->getSendBufPtr(), Supla::EspIdfSender::kBufferSize);
       srvInst->htmlGenerator->sendLoginPage(&sender);
     }
     return ESP_OK;
@@ -637,7 +684,7 @@ esp_err_t loginHandler(httpd_req_t *req) {
         SUPLA_LOG_DEBUG("SERVER: login failed, send login page");
         Supla::EspIdfSender sender(req,
                                    srvInst->getSendBufPtr(),
-                                   Supla::SUPLA_HTML_OUTPUT_BUFFER_SIZE);
+                                   Supla::EspIdfSender::kBufferSize);
         if (loginBlocked) {
           srvInst->htmlGenerator->sendLoginBlockedPage(&sender);
         } else {
@@ -664,7 +711,7 @@ esp_err_t logoutHandler(httpd_req_t *req) {
   setFrameProtectionHeaders(req);
   SUPLA_LOG_DEBUG("SERVER: post logout request");
   srvInst->reloadSaltPassword();
-  httpd_resp_set_hdr(req, "CN", Supla::RegisterDevice::getName());
+  srvInst->setCertificateCommonNameHeader(req);
 
   char csrfToken[65] = {};
   if (!readCsrfTokenFromBody(req, csrfToken, sizeof(csrfToken)) ||
@@ -694,14 +741,14 @@ esp_err_t setupHandler(httpd_req_t *req) {
   }
   setFrameProtectionHeaders(req);
   srvInst->reloadSaltPassword();
-  httpd_resp_set_hdr(req, "CN", Supla::RegisterDevice::getName());
+  srvInst->setCertificateCommonNameHeader(req);
 
   char sessionCookie[256] = {};
   if (req->method == HTTP_GET) {
     SUPLA_LOG_DEBUG("SERVER: GET setup request");
     if (srvInst->htmlGenerator) {
       Supla::EspIdfSender sender(
-          req, srvInst->getSendBufPtr(), Supla::SUPLA_HTML_OUTPUT_BUFFER_SIZE);
+          req, srvInst->getSendBufPtr(), Supla::EspIdfSender::kBufferSize);
       if (!srvInst->isPasswordConfigured()) {
         srvInst->htmlGenerator->sendSetupPage(&sender, false);
       } else if (srvInst->ensureAuthorized(
@@ -723,7 +770,7 @@ esp_err_t setupHandler(httpd_req_t *req) {
         if (setupResult != Supla::SetupRequestResult::OK) {
           Supla::EspIdfSender sender(req,
                                      srvInst->getSendBufPtr(),
-                                     Supla::SUPLA_HTML_OUTPUT_BUFFER_SIZE);
+                                     Supla::EspIdfSender::kBufferSize);
           srvInst->htmlGenerator->sendSetupPage(
               &sender, srvInst->isPasswordConfigured(), setupResult);
         } else {
@@ -743,7 +790,7 @@ esp_err_t logsHandler(httpd_req_t *req) {
     return ESP_OK;
   }
   setFrameProtectionHeaders(req);
-  httpd_resp_set_hdr(req, "CN", Supla::RegisterDevice::getName());
+  srvInst->setCertificateCommonNameHeader(req);
   srvInst->reloadSaltPassword();
   char sessionCookie[256] = {};
   if (req->method == HTTP_GET) {
@@ -755,7 +802,7 @@ esp_err_t logsHandler(httpd_req_t *req) {
       } else {
         Supla::EspIdfSender sender(req,
                                    srvInst->getSendBufPtr(),
-                                   Supla::SUPLA_HTML_OUTPUT_BUFFER_SIZE);
+                                   Supla::EspIdfSender::kBufferSize);
         srvInst->htmlGenerator->sendLogsPage(&sender,
                                              srvInst->isHttpsEnalbled());
       }
@@ -774,7 +821,7 @@ esp_err_t betaHandler(httpd_req_t *req) {
   }
   setFrameProtectionHeaders(req);
   srvInst->reloadSaltPassword();
-  httpd_resp_set_hdr(req, "CN", Supla::RegisterDevice::getName());
+  srvInst->setCertificateCommonNameHeader(req);
 
   char sessionCookie[256] = {};
   if (req->method == HTTP_GET) {
@@ -786,7 +833,7 @@ esp_err_t betaHandler(httpd_req_t *req) {
       } else {
         Supla::EspIdfSender sender(req,
                                    srvInst->getSendBufPtr(),
-                                   Supla::SUPLA_HTML_OUTPUT_BUFFER_SIZE);
+                                   Supla::EspIdfSender::kBufferSize);
         srvInst->htmlGenerator->sendBetaPage(
             &sender, srvInst->dataSaved, srvInst->isHttpsEnalbled());
       }
@@ -961,7 +1008,7 @@ esp_err_t redirectHandler(httpd_req_t *req) {
 
   httpd_resp_set_status(req, "301 Moved Permanently");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-  httpd_resp_set_hdr(req, "CN", Supla::RegisterDevice::getName());
+  srvInst->setCertificateCommonNameHeader(req);
   httpd_resp_set_hdr(req, "Location", httpsUrl);
   httpd_resp_send(req, NULL, 0);
   return ESP_OK;
@@ -976,6 +1023,13 @@ Supla::EspIdfWebServer::EspIdfWebServer(Supla::HtmlGenerator *generator,
 Supla::EspIdfWebServer::~EspIdfWebServer() {
   srvInst = nullptr;
   cleanupCerts();
+}
+
+void Supla::EspIdfWebServer::setCertificateCommonNameHeader(
+    httpd_req_t *req) const {
+  if (certificateCommonName[0] != '\0') {
+    httpd_resp_set_hdr(req, "CN", certificateCommonName);
+  }
 }
 
 bool Supla::EspIdfWebServer::CustomPostRequest::getValue(
@@ -1246,7 +1300,7 @@ esp_err_t Supla::EspIdfWebServer::handleCustomPage(
     return ESP_OK;
   }
 
-  httpd_resp_set_hdr(req, "CN", Supla::RegisterDevice::getName());
+  setCertificateCommonNameHeader(req);
   const bool httpOnly = resolveWebServerMode() == WebServerMode::HttpOnly;
   reloadSaltPassword();
 
@@ -1564,15 +1618,19 @@ bool Supla::EspIdfWebServer::loadEmbeddedHttpsCertificates(bool storeActive) {
     return false;
   }
 
+  char expectedCommonName[MAX_CERTIFICATE_COMMON_NAME_LENGTH + 1];
+  if (!storeActive && !makeCertificateCommonName(expectedCommonName,
+                                                sizeof(expectedCommonName))) {
+    SUPLA_LOG_ERROR("SERVER: device name cannot be used as an HTTPS CN");
+    return false;
+  }
+  const char *commonName = storeActive ? nullptr : expectedCommonName;
   if (looksLikePemPrivateKey(embeddedPrvtKey, embeddedPrvtKeyLen)) {
-    if (!validatePemHttpsCertificates(embeddedServerCert,
-                                      embeddedServerCertLen,
-                                      embeddedPrvtKey,
-                                      embeddedPrvtKeyLen)) {
-      return false;
-    }
-    (void)(storeActive);
-    return true;
+    return validatePemHttpsCertificates(embeddedServerCert,
+                                        embeddedServerCertLen,
+                                        embeddedPrvtKey,
+                                        embeddedPrvtKeyLen,
+                                        commonName);
   }
 
   auto cfg = Supla::Storage::ConfigInstance();
@@ -1625,7 +1683,8 @@ bool Supla::EspIdfWebServer::loadEmbeddedHttpsCertificates(bool storeActive) {
   if (!validatePemHttpsCertificates(embeddedServerCert,
                                     embeddedServerCertLen,
                                     decryptedKey,
-                                    encryptedLen + 1)) {
+                                    encryptedLen + 1,
+                                    commonName)) {
     SUPLA_LOG_WARNING("SERVER: embedded HTTPS certificates are invalid");
     delete[] decryptedKey;
     return false;
@@ -1721,6 +1780,9 @@ bool Supla::EspIdfWebServer::loadHttpsCertificatesFromStorage() {
 }
 
 bool Supla::EspIdfWebServer::generateHttpsCertificates() {
+  if (certificateCommonName[0] == '\0') {
+    return false;
+  }
   uint8_t *serverCertBuf = new uint8_t[HTTPS_CERT_BUFFER_SIZE];
   uint8_t *prvtKeyBuf = new uint8_t[HTTPS_KEY_BUFFER_SIZE];
   if (serverCertBuf == nullptr || prvtKeyBuf == nullptr) {
@@ -1736,7 +1798,8 @@ bool Supla::EspIdfWebServer::generateHttpsCertificates() {
       ::generateHttpsCertificates(reinterpret_cast<char *>(serverCertBuf),
                                   HTTPS_CERT_BUFFER_SIZE,
                                   reinterpret_cast<char *>(prvtKeyBuf),
-                                  HTTPS_KEY_BUFFER_SIZE);
+                                 HTTPS_KEY_BUFFER_SIZE,
+                                 certificateCommonName);
   if (!result) {
     delete[] serverCertBuf;
     delete[] prvtKeyBuf;
@@ -1803,6 +1866,10 @@ void Supla::EspIdfWebServer::start() {
   }
 
   SUPLA_LOG_INFO("Starting local web server");
+  if (!makeCertificateCommonName(certificateCommonName,
+                                 sizeof(certificateCommonName))) {
+    SUPLA_LOG_ERROR("SERVER: device name cannot be used as an HTTPS CN");
+  }
 
   WebServerMode activeMode = resolveWebServerMode();
 
@@ -1858,6 +1925,10 @@ void Supla::EspIdfWebServer::start() {
         configHttps.httpd.max_resp_headers = WEB_RESPONSE_HEADER_COUNT;
         configHttps.httpd.lru_purge_enable = true;
         configHttps.httpd.max_open_sockets = 5;
+#ifdef CONFIG_ESP_TLS_SERVER_SESSION_TICKETS
+        // Resumed sessions skip the RSA and ECDHE work of a full handshake.
+        configHttps.session_tickets = true;
+#endif
         configHttps.httpd.max_uri_handlers = static_cast<uint16_t>(
             HTTPS_STANDARD_URI_HANDLER_COUNT + customPageHandlerCount());
 
@@ -1906,7 +1977,7 @@ void Supla::EspIdfWebServer::start() {
   }
 
   if (!sendBuf) {
-    sendBuf = new char[Supla::SUPLA_HTML_OUTPUT_BUFFER_SIZE];
+    sendBuf = new char[Supla::EspIdfSender::kBufferSize];
   }
 }
 
@@ -1920,16 +1991,20 @@ void Supla::EspIdfWebServer::stop() {
     httpd_stop(serverHttps);
     serverHttps = nullptr;
   }
-  if (sendBuf) {
-    delete[] sendBuf;
-    sendBuf = nullptr;
-  }
+  delete[] sendBuf;
+  sendBuf = nullptr;
 }
 
 Supla::EspIdfSender::EspIdfSender(httpd_req_t *req,
                                   char *sendBuf,
                                   int sendBufLen)
-    : reqHandler(req), outputBuffer(sendBuf, sendBufLen) {
+    : reqHandler(req) {
+  if (sendBuf != nullptr &&
+      sendBufLen > kChunkHeadRoom + kChunkTailRoom + 1) {
+    payload = sendBuf + kChunkHeadRoom;
+    outputBuffer.setBuffer(payload,
+                           sendBufLen - kChunkHeadRoom - kChunkTailRoom);
+  }
 }
 
 bool Supla::EspIdfWebServer::isHttpsEnalbled() const {
@@ -1937,9 +2012,13 @@ bool Supla::EspIdfWebServer::isHttpsEnalbled() const {
 }
 
 Supla::EspIdfSender::~EspIdfSender() {
-  if (reqHandler && !outputBuffer.error()) {
-    outputBuffer.flush(reqHandler, &EspIdfSender::flushChunk);
-    httpd_resp_send_chunk(reqHandler, nullptr, 0);
+  if (reqHandler == nullptr || outputBuffer.error()) {
+    return;
+  }
+  // The last buffered chunk carries the terminating zero chunk.
+  finishing = true;
+  if (outputBuffer.flush(this, &EspIdfSender::flushChunk) && !finished) {
+    finish();
   }
 }
 
@@ -1947,24 +2026,76 @@ bool Supla::EspIdfSender::flushChunk(void *context, const char *buf, int size) {
   if (context == nullptr || buf == nullptr || size < 0) {
     return false;
   }
-  auto *req = reinterpret_cast<httpd_req_t *>(context);
-  return httpd_resp_send_chunk(req, buf, size) == ESP_OK;
+  return static_cast<EspIdfSender *>(context)->sendChunk(buf, size);
+}
+
+bool Supla::EspIdfSender::sendRaw(const char *buf, int size) {
+  while (size > 0) {
+    const int sent = httpd_send(reqHandler, buf, size);
+    if (sent <= 0) {
+      return false;
+    }
+    buf += sent;
+    size -= sent;
+  }
+  return true;
+}
+
+bool Supla::EspIdfSender::finish() {
+  finished = true;
+  if (!headersSent) {
+    headersSent = true;
+    return httpd_resp_send(reqHandler, "", 0) == ESP_OK;
+  }
+  return sendRaw("0\r\n\r\n", 5);
+}
+
+bool Supla::EspIdfSender::sendChunk(const char *buf, int size) {
+  if (size == 0) {
+    return true;
+  }
+  const bool last = finishing;
+  if (!headersSent) {
+    // httpd builds the status line and headers; it needs its own API once.
+    headersSent = true;
+    if (last) {
+      // The whole response fits the buffer: send it with Content-Length.
+      finished = true;
+      return httpd_resp_send(reqHandler, buf, size) == ESP_OK;
+    }
+    return httpd_resp_send_chunk(reqHandler, buf, size) == ESP_OK;
+  }
+
+  char sizeLine[12] = {};
+  const int sizeLen = snprintf(sizeLine, sizeof(sizeLine), "%x\r\n",
+                               static_cast<unsigned>(size));
+  static const char kTail[] = "\r\n0\r\n\r\n";
+  const int tailLen = last ? kChunkTailRoom : 2;
+  if (last) {
+    finished = true;
+  }
+  if (buf == payload && sizeLen <= kChunkHeadRoom) {
+    // Frame the buffered data in place and send the chunk in one write.
+    char *frame = payload - sizeLen;
+    memcpy(frame, sizeLine, sizeLen);
+    memcpy(payload + size, kTail, tailLen);
+    return sendRaw(frame, sizeLen + size + tailLen);
+  }
+  // Data larger than the buffer is passed through without copying.
+  return sendRaw(sizeLine, sizeLen) && sendRaw(buf, size) &&
+         sendRaw(kTail, tailLen);
 }
 
 void Supla::EspIdfSender::send(const char *buf, int size) {
   if (!buf || !reqHandler) {
     return;
   }
-  outputBuffer.send(reqHandler, &EspIdfSender::flushChunk, buf, size);
+  outputBuffer.send(this, &EspIdfSender::flushChunk, buf, size);
 }
 
 void Supla::EspIdfWebServer::cleanupCerts() {
-  if (this->serverCert) {
-    delete[] this->serverCert;
-  }
-  if (this->prvtKey) {
-    delete[] this->prvtKey;
-  }
+  delete[] this->serverCert;
+  delete[] this->prvtKey;
   serverCert = nullptr;
   prvtKey = nullptr;
   serverCertLen = 0;
@@ -2094,14 +2225,13 @@ bool Supla::EspIdfWebServer::login(httpd_req_t *req,
       }
 
       buf[offset] = '\0';
-#if SUPLA_CSRF_LOGIN_SETUP_PROTECTION
       char csrfToken[65] = {};
-      httpd_query_key_value(buf, "csrf", csrfToken, sizeof(csrfToken));
-      if (!isCsrfTokenValid(csrfToken)) {
+      if (httpd_query_key_value(buf, "csrf", csrfToken, sizeof(csrfToken)) !=
+              ESP_OK ||
+          !isCsrfTokenValid(csrfToken)) {
         SUPLA_LOG_WARNING("Invalid CSRF token on login request");
         return false;
       }
-#endif
       char formPassword[64] = {};
       httpd_query_key_value(buf, "cfg_pwd", formPassword, sizeof(formPassword));
       urlDecodeInplace(formPassword, sizeof(formPassword));
@@ -2165,7 +2295,8 @@ void Supla::EspIdfWebServer::handleLogout(httpd_req_t *req) {
 
 Supla::SetupRequestResult Supla::EspIdfWebServer::handleSetup(
     httpd_req_t *req, char *sessionCookie, int sessionCookieLen) {
-  char buf[256] = {};
+  // Keep the existing password form capacity plus the CSRF field.
+  char buf[256 + sizeof("&csrf=") - 1 + 32] = {};
   int ret = 0;
   size_t remaining = req->content_len;
 
@@ -2190,14 +2321,13 @@ Supla::SetupRequestResult Supla::EspIdfWebServer::handleSetup(
     return SetupRequestResult::INVALID_REQUEST;
   }
 
-#if SUPLA_CSRF_LOGIN_SETUP_PROTECTION
   char csrfToken[65] = {};
-  httpd_query_key_value(buf, "csrf", csrfToken, sizeof(csrfToken));
-  if (!isCsrfTokenValid(csrfToken)) {
+  if (httpd_query_key_value(buf, "csrf", csrfToken, sizeof(csrfToken)) !=
+          ESP_OK ||
+      !isCsrfTokenValid(csrfToken)) {
     SUPLA_LOG_WARNING("Invalid CSRF token on setup request");
     return SetupRequestResult::INVALID_REQUEST;
   }
-#endif
 
   char oldPassword[64] = {};
   char password[64] = {};

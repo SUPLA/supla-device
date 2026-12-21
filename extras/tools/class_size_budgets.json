@@ -15,19 +15,20 @@
       "header": "supla/channels/channel.h",
       "limits": {
         "host": 72,
-        "avr": 44,
-        "esp8266": 56,
-        "esp32": 56
-      }
+        "avr": 48,
+        "esp8266": 64,
+        "esp32": 64
+      },
+      "reason": "ADR-017: independent per-Channel D2D validity; actual target ABI includes padding. Host uses existing padding."
     },
     {
       "name": "Supla::ChannelElement",
       "header": "supla/channel_element.h",
       "limits": {
         "host": 128,
-        "avr": 59,
-        "esp8266": 88,
-        "esp32": 88
+        "avr": 63,
+        "esp8266": 96,
+        "esp32": 96
       }
     },
     {
@@ -55,20 +56,20 @@
       "header": "supla/control/action_trigger.h",
       "limits": {
         "host": 200,
-        "avr": 96,
-        "esp8266": 136,
-        "esp32": 136
+        "avr": 101,
+        "esp8266": 152,
+        "esp32": 152
       },
-      "reason": "Temporary unlock adds one pointer to lazily allocated state: +8 B on host, +2 B on AVR; ESP targets use existing padding."
+      "reason": "Temporary unlock keeps a pointer to lazily allocated state. Button mode support widens RuntimeFlags, adding one byte on AVR."
     },
     {
       "name": "Supla::Control::Relay",
       "header": "supla/control/relay.h",
       "limits": {
         "host": 224,
-        "avr": 125,
-        "esp8266": 168,
-        "esp32": 168
+        "avr": 129,
+        "esp8266": 176,
+        "esp32": 176
       }
     },
     {
@@ -76,9 +77,9 @@
       "header": "supla/control/bistable_relay.h",
       "limits": {
         "host": 256,
-        "avr": 140,
-        "esp8266": 184,
-        "esp32": 184
+        "avr": 144,
+        "esp8266": 192,
+        "esp32": 192
       }
     },
     {
@@ -86,19 +87,19 @@
       "header": "supla/control/roller_shutter.h",
       "limits": {
         "host": 256,
-        "avr": 137,
-        "esp8266": 184,
-        "esp32": 184
+        "avr": 141,
+        "esp8266": 192,
+        "esp32": 192
       }
     },
     {
       "name": "Supla::Control::HvacBase",
       "header": "supla/control/hvac_base.h",
       "limits": {
-        "host": 1112,
-        "avr": 1010,
-        "esp8266": 1056,
-        "esp32": 1056
+        "host": 408,
+        "avr": 286,
+        "esp8266": 360,
+        "esp32": 360
       }
     },
     {
@@ -106,9 +107,9 @@
       "header": "supla/control/lighting_pwm_base.h",
       "limits": {
         "host": 312,
-        "avr": 208,
-        "esp8266": 248,
-        "esp32": 248
+        "avr": 212,
+        "esp8266": 256,
+        "esp32": 256
       }
     },
     {
@@ -116,9 +117,9 @@
       "header": "supla/control/rgbw_base.h",
       "limits": {
         "host": 312,
-        "avr": 208,
-        "esp8266": 248,
-        "esp32": 248
+        "avr": 212,
+        "esp8266": 256,
+        "esp32": 256
       }
     },
     {
@@ -126,19 +127,19 @@
       "header": "supla/control/dimmer_base.h",
       "limits": {
         "host": 312,
-        "avr": 208,
-        "esp8266": 248,
-        "esp32": 248
+        "avr": 212,
+        "esp8266": 256,
+        "esp32": 256
       }
     },
     {
       "name": "Supla::Control::ValveBase",
       "header": "supla/control/valve_base.h",
       "limits": {
-        "host": 232,
-        "avr": 151,
-        "esp8266": 184,
-        "esp32": 184
+        "host": 312,
+        "avr": 235,
+        "esp8266": 272,
+        "esp32": 272
       }
     },
     {
@@ -146,9 +147,9 @@
       "header": "supla/control/roller_shutter_interface.h",
       "limits": {
         "host": 208,
-        "avr": 112,
-        "esp8266": 152,
-        "esp32": 152
+        "avr": 116,
+        "esp8266": 160,
+        "esp32": 160
       }
     },
     {
@@ -156,9 +157,9 @@
       "header": "supla/sensor/general_purpose_channel_base.h",
       "limits": {
         "host": 256,
-        "avr": 171,
-        "esp8266": 208,
-        "esp32": 208
+        "avr": 175,
+        "esp8266": 216,
+        "esp32": 216
       }
     },
     {
@@ -166,9 +167,9 @@
       "header": "supla/sensor/general_purpose_measurement.h",
       "limits": {
         "host": 256,
-        "avr": 171,
-        "esp8266": 208,
-        "esp32": 208
+        "avr": 175,
+        "esp8266": 216,
+        "esp32": 216
       }
     },
     {
@@ -176,9 +177,9 @@
       "header": "supla/sensor/general_purpose_meter.h",
       "limits": {
         "host": 288,
-        "avr": 186,
-        "esp8266": 232,
-        "esp32": 232
+        "avr": 190,
+        "esp8266": 240,
+        "esp32": 240
       }
     },
     {
@@ -186,9 +187,9 @@
       "header": "supla/sensor/therm_hygro_meter.h",
       "limits": {
         "host": 136,
-        "avr": 70,
-        "esp8266": 104,
-        "esp32": 104
+        "avr": 74,
+        "esp8266": 112,
+        "esp32": 112
       }
     },
     {
@@ -196,9 +197,9 @@
       "header": "supla/sensor/thermometer.h",
       "limits": {
         "host": 144,
-        "avr": 72,
-        "esp8266": 104,
-        "esp32": 104
+        "avr": 76,
+        "esp8266": 112,
+        "esp32": 112
       }
     },
     {
@@ -206,9 +207,9 @@
       "header": "supla/sensor/hygro_meter.h",
       "limits": {
         "host": 136,
-        "avr": 70,
-        "esp8266": 104,
-        "esp32": 104
+        "avr": 74,
+        "esp8266": 112,
+        "esp32": 112
       }
     },
     {
@@ -216,9 +217,9 @@
       "header": "supla/sensor/therm_hygro_press_meter.h",
       "limits": {
         "host": 208,
-        "avr": 114,
-        "esp8266": 160,
-        "esp32": 160
+        "avr": 122,
+        "esp8266": 176,
+        "esp32": 176
       }
     },
     {
@@ -226,79 +227,81 @@
       "header": "supla/sensor/therm_press_meter.h",
       "limits": {
         "host": 208,
-        "avr": 114,
-        "esp8266": 160,
-        "esp32": 160
+        "avr": 122,
+        "esp8266": 176,
+        "esp32": 176
       }
     },
     {
       "name": "Supla::Sensor::ElectricityMeter",
       "header": "supla/sensor/electricity_meter.h",
       "limits": {
-        "host": 728,
-        "avr": 659,
-        "esp8266": 696,
-        "esp32": 696
-      }
+        "host": 744,
+        "avr": 675,
+        "esp8266": 720,
+        "esp32": 720
+      },
+      "reason": "Includes adaptive publication fields and the SupLAN ChannelExtended identity layout."
     },
     {
       "name": "Supla::Sensor::OnePhaseElectricityMeter",
       "header": "supla/sensor/one_phase_electricity_meter.h",
       "limits": {
-        "host": 728,
-        "avr": 659,
-        "esp8266": 696,
-        "esp32": 696
-      }
+        "host": 744,
+        "avr": 675,
+        "esp8266": 720,
+        "esp32": 720
+      },
+      "reason": "Includes adaptive publication fields and the SupLAN ChannelExtended identity layout."
     },
     {
       "name": "Supla::Sensor::BinaryBase",
       "header": "supla/sensor/binary_base.h",
       "limits": {
-        "host": 160,
-        "avr": 105,
-        "esp8266": 128,
-        "esp32": 128
+        "host": 168,
+        "avr": 109,
+        "esp8266": 144,
+        "esp32": 144
       }
     },
     {
       "name": "Supla::Sensor::Binary",
       "header": "supla/sensor/binary.h",
       "limits": {
-        "host": 184,
-        "avr": 117,
-        "esp8266": 144,
-        "esp32": 144
+        "host": 192,
+        "avr": 121,
+        "esp8266": 160,
+        "esp32": 160
       }
     },
     {
       "name": "Supla::Sensor::VirtualBinary",
       "header": "supla/sensor/virtual_binary.h",
       "limits": {
-        "host": 184,
-        "avr": 115,
-        "esp8266": 144,
-        "esp32": 144
+        "host": 192,
+        "avr": 119,
+        "esp8266": 160,
+        "esp32": 160
       }
     },
     {
       "name": "Supla::Sensor::VirtualImpulseCounter",
       "header": "supla/sensor/virtual_impulse_counter.h",
       "limits": {
-        "host": 160,
-        "avr": 78,
-        "esp8266": 120,
-        "esp32": 120
+        "host": 208,
+        "avr": 144,
+        "esp8266": 184,
+        "esp32": 184
       }
     },
     {
       "name": "Supla::Sensor::ImpulseCounter",
       "header": "supla/sensor/impulse_counter.h",
       "limits": {
-        "host": 192,
-        "avr": 98,
-        "esp8266": 144,
-        "esp32": 144
+        "host": 240,
+        "avr": 164,
+        "esp8266": 208,
+        "esp32": 208
       }
     },
     {
@@ -306,9 +309,9 @@
       "header": "supla/sensor/pressure.h",
       "limits": {
         "host": 128,
-        "avr": 63,
-        "esp8266": 96,
-        "esp32": 96
+        "avr": 67,
+        "esp8266": 104,
+        "esp32": 104
       }
     },
     {
@@ -316,9 +319,9 @@
       "header": "supla/sensor/wind.h",
       "limits": {
         "host": 128,
-        "avr": 63,
-        "esp8266": 96,
-        "esp32": 96
+        "avr": 67,
+        "esp8266": 104,
+        "esp32": 104
       }
     },
     {
@@ -326,9 +329,9 @@
       "header": "supla/sensor/rain.h",
       "limits": {
         "host": 128,
-        "avr": 63,
-        "esp8266": 96,
-        "esp32": 96
+        "avr": 67,
+        "esp8266": 104,
+        "esp32": 104
       }
     },
     {
@@ -336,9 +339,9 @@
       "header": "supla/sensor/distance.h",
       "limits": {
         "host": 136,
-        "avr": 67,
-        "esp8266": 96,
-        "esp32": 96
+        "avr": 71,
+        "esp8266": 104,
+        "esp32": 104
       }
     },
     {
@@ -346,9 +349,9 @@
       "header": "supla/sensor/weight.h",
       "limits": {
         "host": 144,
-        "avr": 67,
-        "esp8266": 104,
-        "esp32": 104
+        "avr": 71,
+        "esp8266": 112,
+        "esp32": 112
       }
     },
     {
@@ -366,9 +369,9 @@
       "header": "supla/sensor/virtual_thermometer.h",
       "limits": {
         "host": 152,
-        "avr": 76,
-        "esp8266": 112,
-        "esp32": 112
+        "avr": 80,
+        "esp8266": 120,
+        "esp32": 120
       }
     },
     {
@@ -376,9 +379,9 @@
       "header": "supla/sensor/virtual_therm_hygro_meter.h",
       "limits": {
         "host": 152,
-        "avr": 78,
-        "esp8266": 120,
-        "esp32": 120
+        "avr": 82,
+        "esp8266": 128,
+        "esp32": 128
       }
     },
     {
@@ -386,9 +389,9 @@
       "header": "supla/sensor/virtual_hygromometer.h",
       "limits": {
         "host": 144,
-        "avr": 74,
-        "esp8266": 112,
-        "esp32": 112
+        "avr": 78,
+        "esp8266": 120,
+        "esp32": 120
       }
     },
     {
@@ -396,9 +399,9 @@
       "header": "supla/sensor/multi_ds_sensor.h",
       "limits": {
         "host": 184,
-        "avr": 90,
-        "esp8266": 144,
-        "esp32": 144
+        "avr": 94,
+        "esp8266": 152,
+        "esp32": 152
       }
     },
     {
@@ -415,30 +418,30 @@
       "name": "Supla::Sensor::Container",
       "header": "supla/sensor/container.h",
       "limits": {
-        "host": 176,
-        "avr": 99,
-        "esp8266": 136,
-        "esp32": 136
+        "host": 248,
+        "avr": 175,
+        "esp8266": 216,
+        "esp32": 216
       }
     },
     {
       "name": "Supla::Sensor::TemperatureDropSensor",
       "header": "supla/sensor/temperature_drop_sensor.h",
       "limits": {
-        "host": 368,
-        "avr": 268,
-        "esp8266": 312,
-        "esp32": 312
+        "host": 376,
+        "avr": 272,
+        "esp8266": 328,
+        "esp32": 328
       }
     },
     {
       "name": "Supla::Protocol::Mqtt",
       "header": "supla/protocol/mqtt.h",
       "limits": {
-        "host": 1144,
-        "avr": 1115,
-        "esp8266": 1128,
-        "esp32": 1128
+        "host": 808,
+        "avr": 779,
+        "esp8266": 792,
+        "esp32": 792
       }
     },
     {
@@ -485,10 +488,10 @@
       "name": "Supla::Protocol::SuplaSrpc",
       "header": "supla/protocol/supla_srpc.h",
       "limits": {
-        "host": 144,
-        "avr": 62,
-        "esp8266": 92,
-        "esp32": 92
+        "host": 232,
+        "avr": 58,
+        "esp8266": 160,
+        "esp32": 160
       }
     },
     {
@@ -505,10 +508,172 @@
       "name": "SuplaDeviceClass",
       "header": "SuplaDevice.h",
       "limits": {
-        "host": 224,
-        "avr": 115,
-        "esp8266": 152,
-        "esp32": 152
+        "host": 232,
+        "avr": 118,
+        "esp8266": 156,
+        "esp32": 156
+      }
+    },
+    {
+      "name": "Supla::SupLan::PeerTable",
+      "header": "suplan/suplan_acl.h",
+      "limits": {
+        "host": 1048,
+        "esp8266": 1040,
+        "esp32": 4112
+      }
+    },
+    {
+      "name": "Supla::SupLan::Runtime",
+      "header": "suplan/suplan_runtime.h",
+      "limits": {
+        "host": 4864,
+        "esp8266": 4736,
+        "esp32": 6512
+      },
+      "reason": "Shared ACK history holds 16 results on host and ESP8266, 32 on ESP32. The host probe includes SUPLAN_TESTING hooks."
+    },
+    {
+      "name": "Supla::Protocol::SupLan",
+      "header": "supla/protocol/suplan_protocol.h",
+      "limits": {
+        "host": 112,
+        "esp8266": 64,
+        "esp32": 64
+      }
+    },
+    {
+      "name": "Supla::Device::ServerIdentity",
+      "header": "supla/device/server_identity.h",
+      "limits": {
+        "host": 80,
+        "esp8266": 64,
+        "esp32": 64
+      }
+    },
+    {
+      "name": "Supla::Device::ServerAssociations",
+      "header": "supla/suplan/suplan_server_associations.h",
+      "limits": {
+        "host": 64,
+        "esp8266": 40,
+        "esp32": 64
+      }
+    },
+    {
+      "name": "Supla::Control::HvacReferenceValue",
+      "header": "supla/control/hvac_config.h",
+      "limits": {
+        "host": 4,
+        "avr": 4,
+        "esp8266": 4,
+        "esp32": 4
+      }
+    },
+    {
+      "name": "Supla::Control::HvacStoredConfigV2",
+      "header": "supla/control/hvac_config.h",
+      "limits": {
+        "host": 124,
+        "avr": 124,
+        "esp8266": 124,
+        "esp32": 124
+      }
+    },
+    {
+      "name": "Supla::Control::HvacConfiguration",
+      "header": "supla/control/hvac_config.h",
+      "limits": {
+        "host": 108,
+        "avr": 107,
+        "esp8266": 108,
+        "esp32": 108
+      }
+    },
+    {
+      "name": "Supla::StoredChannelReference",
+      "header": "supla/channels/channel_reference.h",
+      "limits": {
+        "host": 5,
+        "avr": 5,
+        "esp8266": 5,
+        "esp32": 5
+      }
+    },
+    {
+      "name": "Supla::Sensor::ContainerConfiguration",
+      "header": "supla/sensor/container.h",
+      "limits": {
+        "host": 97,
+        "avr": 97,
+        "esp8266": 97,
+        "esp32": 97
+      }
+    },
+    {
+      "name": "Supla::Sensor::ContainerStoredConfigV2",
+      "header": "supla/sensor/container.h",
+      "limits": {
+        "host": 102,
+        "avr": 102,
+        "esp8266": 102,
+        "esp32": 102
+      }
+    },
+    {
+      "name": "Supla::Control::ValveConfiguration",
+      "header": "supla/control/valve_base.h",
+      "limits": {
+        "host": 132,
+        "avr": 132,
+        "esp8266": 132,
+        "esp32": 132
+      }
+    },
+    {
+      "name": "Supla::Control::ValveStoredConfigV2",
+      "header": "supla/control/valve_base.h",
+      "limits": {
+        "host": 137,
+        "avr": 137,
+        "esp8266": 137,
+        "esp32": 137
+      }
+    },
+    {
+      "name": "Supla::Device::RemoteResourceManager",
+      "header": "supla/suplan/remote_resource_manager.h",
+      "limits": {
+        "host": 208,
+        "esp8266": 156,
+        "esp32": 180
+      }
+    },
+    {
+      "name": "Supla::Device::ResourceBindingManager",
+      "header": "supla/suplan/resource_binding_manager.h",
+      "limits": {
+        "host": 72,
+        "esp8266": 52,
+        "esp32": 56
+      }
+    },
+    {
+      "name": "Supla::ServerRemoteChannel",
+      "header": "supla/channels/server_remote_channel.h",
+      "limits": {
+        "host": 80,
+        "esp8266": 56,
+        "esp32": 56
+      }
+    },
+    {
+      "name": "Supla::Device::ServerStreamBackend",
+      "header": "supla/channels/server_stream_backend.h",
+      "limits": {
+        "host": 88,
+        "esp8266": 68,
+        "esp32": 68
       }
     }
   ]

@@ -70,6 +70,15 @@ steps:
   depends_on:
   - tests_compilation
 
+- name: additional_native_tests
+  image: devel/freertos
+  pull: never
+  commands:
+  - cd extras/test/build
+  - ctest --output-on-failure --no-tests=error -E '^(supladevicetests|sd4linuxtests)$'
+  depends_on:
+  - tests_compilation
+
 - name: tests_with_valgrind
   image: devel/freertos
   pull: never
@@ -191,6 +200,7 @@ steps:
   - arduino-cli compile --fqbn esp8266:esp8266:generic --optimize-for-debug --export-binaries --warnings all ./ThermostatBasic/
   - cd ../..
   - python3 extras/tools/check_class_sizes.py --platform esp8266
+  - python3 extras/test/ArduinoTests/run_validation.py --platform esp8266
 
 - name: arduino_esp32_compilation_check_part_1
   image: devel/arduino-cli
@@ -277,6 +287,7 @@ steps:
   - arduino-cli compile --fqbn esp32:esp32:esp32wrover --board-options PartitionScheme=huge_app --optimize-for-debug --build-path /drone/arduino_cache  --export-binaries --warnings all ./RGB_CCT/
   - cd ../..
   - python3 extras/tools/check_class_sizes.py --platform esp32
+  - python3 extras/test/ArduinoTests/run_validation.py --platform esp32
 
 
 - name: arduino_mega_compilation_check
@@ -328,7 +339,7 @@ steps:
     event:
       exclude:
         - pull_request
-  depends_on: [tests, esp_idf_compilation_check,
+  depends_on: [tests, additional_native_tests, esp_idf_compilation_check,
                freertos_linux_compilation_check,
                sd4linux_compilation_check,
                arduino_esp32_compilation_check_part_1,

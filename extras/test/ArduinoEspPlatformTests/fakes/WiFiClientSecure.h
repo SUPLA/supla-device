@@ -169,7 +169,8 @@ class WiFiClientSecure : public WiFiClient {
     WiFiClient::stop();
   }
 
-  int connect(const char *, uint16_t) override {
+  int connect(const char *host, uint16_t port) override {
+    ++connectCalls;
     if (certStore != nullptr) {
       br_x509_minimal_context context;
       certStore->installCertStore(&context);
@@ -197,7 +198,7 @@ class WiFiClientSecure : public WiFiClient {
       }
       context.freeTrustAnchor(context.dynamicContext, dynamicAnchor);
     }
-    return connectResult;
+    return connectResult ? WiFiClient::connect(host, port) : 0;
   }
 
   void setBufferSizes(int, int) {}
@@ -243,6 +244,7 @@ class WiFiClientSecure : public WiFiClient {
   inline static WiFiClientSecure *lastCreated = nullptr;
   inline static int liveCount = 0;
   inline static int connectResult = 1;
+  inline static unsigned connectCalls = 0;
   inline static int lookupIndex = 0;
   inline static std::string lookupDn;
   inline static bool fingerprintValid = true;

@@ -3497,8 +3497,11 @@ typedef TChannelConfig_FacadeBlind TChannelConfig_VerticalBlind;
 
 typedef struct {
   unsigned _supla_int_t ActiveActions;
-  // Fields below: v. >= 29. Config size is always 16 B for v. >= 29
-  // (4 B for v. <= 28). Used only if channel Flag
+  // Fields below: v. >= 29. Config size is 16 B (4 B for v. <= 28).
+  // For v. >= 29 the server may send only ActiveActions (4 B) to the device
+  // when extended configuration is missing. The device then sends its
+  // complete configuration, if available.
+  // Temporary unlock fields are used only if channel flag
   // SUPLA_CHANNEL_FLAG_BUTTON_TEMPORARY_UNLOCK_SUPPORTED is set, otherwise
   // zeroed and ignored.
   // Default temporary unlock duration (0..64800). Used in manual mode and in

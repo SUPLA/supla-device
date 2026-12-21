@@ -70,7 +70,7 @@ void ActionTriggerParsed::onLoadConfig(SuplaDeviceClass *sdc) {
 
   if (factoryTemporaryUnlock) {
     // A valid stored configuration, including explicit zeros, takes priority.
-    if (temporaryUnlock) {
+    if (temporaryUnlock && temporaryUnlock->config.hasConfig()) {
       return;
     }
     if (!ensureTemporaryUnlockState()) {
@@ -79,6 +79,7 @@ void ActionTriggerParsed::onLoadConfig(SuplaDeviceClass *sdc) {
       return;
     }
     auto &config = temporaryUnlock->config;
+    config.version = TemporaryUnlockConfig::WithSettings;
     config.duration = temporaryUnlockDurationSec.value_or(0);
     if (temporaryUnlockSensor.has_value()) {
       config.edge = temporaryUnlockSensor->edge;

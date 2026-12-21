@@ -1900,6 +1900,10 @@ their saved/server values. A YAML override is applied again after each restart. 
 `temporary_unlock_factory_defaults: true` to use these settings only when
 there is no saved temporary unlock configuration. In this mode the values
 initialize the channel without queuing a local configuration upload.
+With protocol 29 or later, if the server sends only the action bitmap,
+the device sends its saved or factory unlock settings back after the
+configuration exchange. A full server configuration takes precedence,
+including an explicit zero duration and a disabled sensor.
 The first sensor reading establishes a baseline and does not trigger an unlock.
 An edge unlocks only in mode 6 (locked with temporary unlock allowed); it does
 not restart or extend an already active timer. Set that mode in SUPLA Cloud.

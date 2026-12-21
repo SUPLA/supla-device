@@ -11,6 +11,7 @@
 #include <supla/control/button.h>
 #include <supla/control/weekly_schedule_buffer.h>
 #include <supla/device/register_device.h>
+#include <supla/protocol/supla_srpc.h>
 #include <supla/sensor/virtual_binary.h>
 #include <supla/storage/key_value.h>
 #include <array>
@@ -339,6 +340,168 @@ TEST_F(TemporaryUnlock, ConfigChangesWithoutActionChangesAndLegacyPrefix) {
     legacy.ConfigSize = invalid;
     EXPECT_EQ(at.handleChannelConfig(&legacy), SUPLA_CONFIG_RESULT_DATA_ERROR);
   }
+}
+
+TEST_F(TemporaryUnlock, ActionsOnlyUploadsStoredSettingsAfterConfigFinished) {
+  using testing::_;
+  MemoryConfig cfg;
+  testing::NiceMock<ProtocolLayerMock> proto;
+  Supla::Protocol::SuplaSrpc srpc(&sd, 29);
+  InspectableTrigger at;
+  at.setButtonModeSupported();
+  ASSERT_EQ(configure(at, 30, SUPLA_AT_SENSOR_EDGE_BOTH, 4),
+            SUPLA_CONFIG_RESULT_TRUE);
+  at.onLoadConfig(&sd);
+  at.onRegistered(&srpc);
+  TSD_ChannelConfig request = {};
+  const uint32_t actions = SUPLA_ACTION_CAP_HOLD;
+  request.ConfigSize = sizeof(actions);
+  memcpy(request.Config, &actions, sizeof(actions));
+  EXPECT_CALL(proto, setChannelConfig(_, _, _, _, _)).Times(0);
+  ASSERT_EQ(at.handleChannelConfig(&request), SUPLA_CONFIG_RESULT_TRUE);
+  EXPECT_FALSE(at.hasPendingLocalConfig());
+  at.iterateConnected();
+  // A repeated action bitmap must not cancel the pending upload.
+  ASSERT_EQ(at.handleChannelConfig(&request), SUPLA_CONFIG_RESULT_TRUE);
+  at.handleChannelConfigFinished();
+  EXPECT_CALL(proto, setChannelConfig(at.getChannelNumber(),
+                                      SUPLA_CHANNELFNC_ACTIONTRIGGER, _,
+                                      sizeof(TChannelConfig_ActionTrigger),
+                                      SUPLA_CONFIG_TYPE_DEFAULT))
+      .WillOnce([](uint8_t, int, void *data, int, uint8_t) {
+        TChannelConfig_ActionTrigger wire = {};
+        memcpy(&wire, data, sizeof(wire));
+        EXPECT_EQ(wire.ActiveActions, SUPLA_ACTION_CAP_HOLD);
+        EXPECT_EQ(wire.TemporaryUnlockDurationSec, 30u);
+        EXPECT_EQ(wire.TemporaryUnlockSensorEdge, SUPLA_AT_SENSOR_EDGE_BOTH);
+        EXPECT_EQ(wire.TemporaryUnlockSensorIsSet, 1);
+        EXPECT_EQ(wire.TemporaryUnlockSensorChannelNo, 4);
+        return true;
+      });
+  at.iterateConnected();
+  TSDS_SetChannelConfigResult rejected = {};
+  rejected.Result = SUPLA_CONFIG_RESULT_FALSE;
+  at.handleSetChannelConfigResult(&rejected);
+  ASSERT_EQ(at.handleChannelConfig(&request), SUPLA_CONFIG_RESULT_TRUE);
+  at.iterateConnected();
+}
+
+TEST_F(TemporaryUnlock, ActionsOnlyStateSurvivesRebootWithoutUnlockSettings) {
+  using testing::_;
+  DurableMemoryConfig cfg;
+  testing::NiceMock<ProtocolLayerMock> proto;
+  Supla::Protocol::SuplaSrpc srpc(&sd, 29);
+  EXPECT_CALL(proto, setChannelConfig(_, _, _, _, _)).Times(0);
+  TSD_ChannelConfig request = {};
+  const uint32_t actions = SUPLA_ACTION_CAP_HOLD;
+  request.ConfigSize = sizeof(actions);
+  memcpy(request.Config, &actions, sizeof(actions));
+  {
+    ActionTrigger at;
+    at.setButtonModeSupported();
+    ASSERT_EQ(command(at, 6), 1);
+    at.onRegistered(&srpc);
+    ASSERT_EQ(at.handleChannelConfig(&request), SUPLA_CONFIG_RESULT_TRUE);
+    at.handleChannelConfigFinished();
+    at.iterateConnected();
+  }
+  ASSERT_TRUE(cfg.commit());
+  cfg.reboot();
+  Supla::Channel::resetToDefaults();
+  ActionTrigger restored;
+  restored.setButtonModeSupported();
+  restored.onLoadConfig(&sd);
+  TChannelConfig_ActionTrigger wire = {};
+  int size = 0;
+  restored.fillChannelConfig(&wire, &size, SUPLA_CONFIG_TYPE_DEFAULT);
+  EXPECT_EQ(wire.ActiveActions, actions);
+  restored.onRegistered(&srpc);
+  ASSERT_EQ(restored.handleChannelConfig(&request), SUPLA_CONFIG_RESULT_TRUE);
+  restored.handleChannelConfigFinished();
+  restored.iterateConnected();
+
+  // The same actions with explicit zero settings must survive another boot.
+  request.ConfigSize = sizeof(wire);
+  ASSERT_EQ(restored.handleChannelConfig(&request), SUPLA_CONFIG_RESULT_TRUE);
+  ASSERT_TRUE(cfg.commit());
+  cfg.reboot();
+  restored.onLoadConfig(&sd);
+  restored.onRegistered(&srpc);
+  request.ConfigSize = sizeof(actions);
+  ASSERT_EQ(restored.handleChannelConfig(&request), SUPLA_CONFIG_RESULT_TRUE);
+  restored.handleChannelConfigFinished();
+  EXPECT_CALL(proto, setChannelConfig(_, _, _, 16, SUPLA_CONFIG_TYPE_DEFAULT))
+      .WillOnce(testing::Return(true));
+  restored.iterateConnected();
+}
+
+TEST_F(TemporaryUnlock, FirstExplicitZeroSettingsSurviveReboot) {
+  using testing::_;
+  DurableMemoryConfig cfg;
+  testing::NiceMock<ProtocolLayerMock> proto;
+  Supla::Protocol::SuplaSrpc srpc(&sd, 29);
+  TSD_ChannelConfig request = {};
+  request.ConfigSize = sizeof(TChannelConfig_ActionTrigger);
+  {
+    ActionTrigger at;
+    at.setButtonModeSupported();
+    at.onRegistered(&srpc);
+    ASSERT_EQ(at.handleChannelConfig(&request), SUPLA_CONFIG_RESULT_TRUE);
+  }
+  ASSERT_TRUE(cfg.commit());
+  cfg.reboot();
+  Supla::Channel::resetToDefaults();
+  ActionTrigger restored;
+  restored.setButtonModeSupported();
+  restored.onLoadConfig(&sd);
+  restored.onRegistered(&srpc);
+  request.ConfigSize = sizeof(uint32_t);
+  ASSERT_EQ(restored.handleChannelConfig(&request), SUPLA_CONFIG_RESULT_TRUE);
+  restored.handleChannelConfigFinished();
+  EXPECT_CALL(proto, setChannelConfig(_, _, _,
+                                      sizeof(TChannelConfig_ActionTrigger),
+                                      SUPLA_CONFIG_TYPE_DEFAULT))
+      .WillOnce([](uint8_t, int, void *data, int, uint8_t) {
+        TChannelConfig_ActionTrigger wire = {};
+        memcpy(&wire, data, sizeof(wire));
+        EXPECT_EQ(wire.TemporaryUnlockDurationSec, 0u);
+        EXPECT_EQ(wire.TemporaryUnlockSensorIsSet, 0u);
+        return true;
+      });
+  restored.iterateConnected();
+}
+
+TEST_F(TemporaryUnlock, ActionsOnlyRequiresV29SupportAndUnlockSettings) {
+  using testing::_;
+  testing::NiceMock<ProtocolLayerMock> proto;
+  Supla::Protocol::SuplaSrpc srpc(&sd, 29);
+  EXPECT_CALL(proto, setChannelConfig(_, _, _, _, _)).Times(0);
+  ActionTrigger at;
+  at.setButtonModeSupported();
+  TSD_ChannelConfig request = {};
+  request.ConfigSize = 4;
+  auto exchange = [&]() {
+    at.onRegistered(&srpc);
+    ASSERT_EQ(at.handleChannelConfig(&request), SUPLA_CONFIG_RESULT_TRUE);
+    at.handleChannelConfigFinished();
+    at.iterateConnected();
+  };
+  exchange();
+  ASSERT_EQ(command(at, 6), 1);  // Timer state alone is not a configuration.
+  exchange();
+  ASSERT_EQ(configure(at, 30), SUPLA_CONFIG_RESULT_TRUE);
+  srpc.setVersion(28);
+  exchange();
+  srpc.setVersion(29);
+  at.setTemporaryUnlockSupported(false);
+  exchange();
+  at.setTemporaryUnlockSupported(true);
+  request.ConfigSize = sizeof(TChannelConfig_ActionTrigger);
+  exchange();  // Explicit zeros from the server take precedence.
+  TChannelConfig_ActionTrigger wire = {};
+  int size = 0;
+  at.fillChannelConfig(&wire, &size, SUPLA_CONFIG_TYPE_DEFAULT);
+  EXPECT_EQ(wire.TemporaryUnlockDurationSec, 0u);
 }
 
 TEST_F(TemporaryUnlock, StoredModeSixScheduleIsRejectedWithoutTempUnlock) {
@@ -712,8 +875,9 @@ TEST_F(TemporaryUnlock, RuntimeAllocationIsDeferredUntilNeeded) {
   InspectableTrigger at;
   at.setButtonModeSupported();
   EXPECT_FALSE(at.hasTemporaryState());
-  ASSERT_EQ(configure(at, 0, SUPLA_AT_SENSOR_EDGE_NONE),
-            SUPLA_CONFIG_RESULT_TRUE);
+  TSD_ChannelConfig request = {};
+  request.ConfigSize = sizeof(uint32_t);
+  ASSERT_EQ(at.handleChannelConfig(&request), SUPLA_CONFIG_RESULT_TRUE);
   EXPECT_FALSE(at.hasTemporaryState());
   ASSERT_EQ(command(at, 6), 1);
   EXPECT_TRUE(at.hasTemporaryState());

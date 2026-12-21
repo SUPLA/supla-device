@@ -1,14 +1,17 @@
 // SPDX-FileCopyrightText: AC SOFTWARE SP. Z. O.O.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <SuplaDevice.h>
 #include <config_key_collector.h>
 #include <gtest/gtest.h>
 #include <linux_remote_channel.h>
+#include <protocol_layer_mock.h>
 #include <simple_time.h>
 #include <config_simulator.h>
 #include <supla-common/proto.h>
 #include <supla/element.h>
 #include <supla/parser/parser.h>
+#include <supla/protocol/supla_srpc.h>
 #include <supla/sensor/electricity_meter_parsed.h>
 #include <supla/output/mqtt.h>
 #include <supla/source/mqtt_src.h>
@@ -968,6 +971,57 @@ TEST_F(Sd4linuxAtDurationTests, OmissionPreservesSavedDuration) {
   seed(at);
   at->onLoadConfig(nullptr);
   EXPECT_EQ(read(at).TemporaryUnlockDurationSec, 7U);
+}
+
+TEST_F(Sd4linuxAtDurationTests, FactoryDurationFillsMissingServerConfig) {
+  using testing::_;
+  SuplaDeviceClass sd;
+  testing::NiceMock<ProtocolLayerMock> proto;
+  Supla::Protocol::SuplaSrpc srpc(&sd, 29);
+  auto at = create("temporary_unlock_factory_defaults: true\n"
+                   "temporary_unlock_duration_sec: 30");
+  ASSERT_NE(at, nullptr);
+  at->onLoadConfig(&sd);
+  at->onRegistered(&srpc);
+  TSD_ChannelConfig request = {};
+  const uint32_t actions = SUPLA_ACTION_CAP_HOLD;
+  request.ConfigSize = sizeof(actions);
+  memcpy(request.Config, &actions, sizeof(actions));
+  ASSERT_EQ(at->handleChannelConfig(&request), SUPLA_CONFIG_RESULT_TRUE);
+  at->handleChannelConfigFinished();
+  EXPECT_CALL(proto, setChannelConfig(_, _, _, 16, SUPLA_CONFIG_TYPE_DEFAULT))
+      .WillOnce([](uint8_t, int, void *data, int, uint8_t) {
+        TChannelConfig_ActionTrigger wire = {};
+        memcpy(&wire, data, sizeof(wire));
+        EXPECT_EQ(wire.ActiveActions, SUPLA_ACTION_CAP_HOLD);
+        EXPECT_EQ(wire.TemporaryUnlockDurationSec, 30u);
+        return true;
+      });
+  at->iterateConnected();
+  TSDS_SetChannelConfigResult ack = {};
+  ack.Result = SUPLA_CONFIG_RESULT_TRUE;
+  at->handleSetChannelConfigResult(&ack);
+
+  // An explicit zero must override the factory duration across restarts.
+  request.ConfigSize = sizeof(TChannelConfig_ActionTrigger);
+  ASSERT_EQ(at->handleChannelConfig(&request), SUPLA_CONFIG_RESULT_TRUE);
+  at->onLoadConfig(&sd);
+  EXPECT_EQ(read(at).TemporaryUnlockDurationSec, 0u);
+}
+
+TEST_F(Sd4linuxAtDurationTests, StoredActionsDoNotBlockFactoryDefaults) {
+  auto at = create("temporary_unlock_factory_defaults: true\n"
+                   "temporary_unlock_duration_sec: 30");
+  ASSERT_NE(at, nullptr);
+  Supla::Control::ActionTriggerStoredConfig stored;
+  stored.version = Supla::Control::ActionTriggerStoredConfig::ActionsOnly;
+  ASSERT_TRUE(config.setBlob("0_at_tmp", reinterpret_cast<char*>(&stored),
+                             sizeof(stored)));
+  ASSERT_TRUE(config.setUInt32("0_at_actions", SUPLA_ACTION_CAP_HOLD));
+  at->onLoadConfig(nullptr);
+  const auto value = read(at);
+  EXPECT_EQ(value.TemporaryUnlockDurationSec, 30u);
+  EXPECT_EQ(value.ActiveActions, SUPLA_ACTION_CAP_HOLD);
 }
 
 TEST_F(Sd4linuxAtDurationTests, ZeroAndMaximumAreAccepted) {

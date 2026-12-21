@@ -32,15 +32,24 @@ class ActionTriggerWeeklySchedule;
 
 #pragma pack(push, 1)
 struct ActionTriggerStoredConfig {
-  uint8_t version = 1;
+  // Keep the original layout. Version 1 includes explicit zero settings.
+  static constexpr uint8_t WithSettings = 1;
+  static constexpr uint8_t ActionsOnly = 2;
+  uint8_t version = WithSettings;
   uint32_t function = SUPLA_CHANNELFNC_ACTIONTRIGGER;
   uint32_t duration = 0;
   uint8_t edge = SUPLA_AT_SENSOR_EDGE_NONE;
   StoredChannelReference sensor;
   // Disambiguates mode 6 from the legacy all-actions state sentinel.
   uint32_t escapedActions = 0;
+  bool hasConfig() const { return version == WithSettings; }
   bool valid() const {
-    return version == 1 && function == SUPLA_CHANNELFNC_ACTIONTRIGGER &&
+    if (version == ActionsOnly) {
+      if (duration || edge || sensor.kind || sensor.id) return false;
+    } else if (version != WithSettings) {
+      return false;
+    }
+    return function == SUPLA_CHANNELFNC_ACTIONTRIGGER &&
         duration <= 64800 && edge <= SUPLA_AT_SENSOR_EDGE_BOTH &&
         (escapedActions == 0 ||
          (escapedActions & 0x3FFFFFFFUL) == 0x3FFFFFFFUL) &&
@@ -194,6 +203,9 @@ class ActionTrigger : public ElementWithChannelActions, public ActionHandler {
 
   using TemporaryUnlockConfig = ActionTriggerStoredConfig;
   struct TemporaryUnlockState {
+    TemporaryUnlockState() {
+      config.version = TemporaryUnlockConfig::ActionsOnly;
+    }
     TemporaryUnlockConfig config;
     uint32_t startMs = 0;
     uint32_t durationMs = 0;
@@ -263,7 +275,8 @@ class ActionTrigger : public ElementWithChannelActions, public ActionHandler {
           timerReportForced(false),
           timerReportPending(false),
           timerReportedActive(false),
-          lockReported(false) {}
+          lockReported(false),
+          canUploadExtendedConfig(false) {}
 
     uint16_t storageEnabled : 1;
     uint16_t alwaysUseOnClick1 : 1;
@@ -291,6 +304,7 @@ class ActionTrigger : public ElementWithChannelActions, public ActionHandler {
     uint16_t timerReportedActive : 1;
     // Effective lock last reported by ON_LOCK/ON_UNLOCK.
     uint16_t lockReported : 1;
+    uint16_t canUploadExtendedConfig : 1;
   };
 
   static_assert(sizeof(RuntimeFlags) == sizeof(uint16_t),

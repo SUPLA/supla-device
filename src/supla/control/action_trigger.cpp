@@ -526,6 +526,8 @@ void Supla::Control::ActionTrigger::onRegistered(
     // RuntimeFlags share one word with flags changed from the timer thread.
     Supla::AutoLock lock(SuplaDevice.getTimerAccessMutex());
     runtimeFlags.timerReportForced = true;
+    runtimeFlags.canUploadExtendedConfig =
+        suplaSrpc && suplaSrpc->supportsExtendedActionTriggerConfig();
   }
 }
 
@@ -841,10 +843,17 @@ Supla::ApplyConfigResult Supla::Control::ActionTrigger::applyChannelConfig(
   Supla::AutoLock lock(SuplaDevice.getTimerAccessMutex());
   uint32_t activeActions = 0;
   memcpy(&activeActions, result->Config, sizeof(activeActions));
-  auto candidate = currentTemporaryUnlockConfig();
+  const bool extended =
+      result->ConfigSize == sizeof(TChannelConfig_ActionTrigger) &&
+      isTemporaryUnlockSupported();
+  auto currentConfig = currentTemporaryUnlockConfig();
+  if (!temporaryUnlock) {
+    currentConfig.version = TemporaryUnlockConfig::ActionsOnly;
+  }
+  auto candidate = currentConfig;
   // Without temporary unlock support its settings are not used: ignore them.
-  if (result->ConfigSize == sizeof(TChannelConfig_ActionTrigger) &&
-      isTemporaryUnlockSupported()) {
+  if (extended) {
+    candidate.version = TemporaryUnlockConfig::WithSettings;
     TChannelConfig_ActionTrigger wire = {};
     memcpy(&wire, result->Config, sizeof(wire));
     if (wire.TemporaryUnlockDurationSec > kMaximumTemporaryUnlockDurationS ||
@@ -858,7 +867,7 @@ Supla::ApplyConfigResult Supla::Control::ActionTrigger::applyChannelConfig(
           ? ChannelReference::server(wire.TemporaryUnlockSensorChannelId)
           : ChannelReference{});
     } else {
-      const auto old = currentTemporaryUnlockConfig().sensor.reference();
+      const auto old = currentConfig.sensor.reference();
       const bool preserve = local && wire.TemporaryUnlockSensorIsSet == 255 &&
           wire.TemporaryUnlockSensorChannelNo == 0;
       if ((!preserve && wire.TemporaryUnlockSensorIsSet > 1) ||
@@ -887,7 +896,6 @@ Supla::ApplyConfigResult Supla::Control::ActionTrigger::applyChannelConfig(
         (effectiveActions & ~kActionTriggerStateModeMask) == 0x3FFFFFFFUL
             ? effectiveActions : 0;
   }
-  const auto currentConfig = currentTemporaryUnlockConfig();
   const bool configChanged =
       memcmp(&candidate, &currentConfig, sizeof(candidate)) != 0;
   const bool activeActionsChanged = !runtimeFlags.channelConfigReceived ||
@@ -928,6 +936,14 @@ Supla::ApplyConfigResult Supla::Control::ActionTrigger::applyChannelConfig(
           sensor.kind == ChannelReferenceKind::SERVER_CHANNEL ? "server" :
           "none",
       sensor.id, candidate.edge);
+  // On v29+ an actions-only config means the server lacks extended settings.
+  // The shared exchange waits for config end and handles rejected writes.
+  if (!local && result->ConfigSize == sizeof(activeActions) &&
+      runtimeFlags.canUploadExtendedConfig && isTemporaryUnlockSupported() &&
+      temporaryUnlock && candidate.hasConfig() &&
+      getChannelConfigState() != ChannelConfigState::SetChannelConfigSend) {
+    return Supla::ApplyConfigResult::SetChannelConfigNeeded;
+  }
   return Supla::ApplyConfigResult::Success;
 }
 
@@ -1182,14 +1198,7 @@ void Supla::Control::ActionTrigger::onLoadConfig(SuplaDeviceClass *sdc) {
     TemporaryUnlockConfig stored;
     if (cfg->getBlobSize(key) == sizeof(stored) &&
         cfg->getBlob(key, reinterpret_cast<char *>(&stored), sizeof(stored)) &&
-        stored.version == 1 &&
-        stored.function == SUPLA_CHANNELFNC_ACTIONTRIGGER &&
-        stored.duration <= kMaximumTemporaryUnlockDurationS &&
-        stored.edge <= SUPLA_AT_SENSOR_EDGE_BOTH &&
-        (stored.escapedActions == 0 ||
-         (stored.escapedActions & ~kActionTriggerStateModeMask) ==
-             0x3FFFFFFFUL) &&
-        stored.sensor.reference().valid() && ensureTemporaryUnlockState()) {
+        stored.valid() && ensureTemporaryUnlockState()) {
       temporaryUnlock->config = stored;
       generateKey(key, "at_actions");
       if (cfg->getUInt32(key, &lastReceivedActiveActions)) {
@@ -1802,7 +1811,10 @@ bool Supla::Control::ActionTrigger::ensureTemporaryUnlockState() {
 bool Supla::Control::ActionTrigger::persistTemporaryUnlockConfig(
     const TemporaryUnlockConfig &config, bool localChange,
     const uint32_t *activeActions) {
-  if (!ensureTemporaryUnlockState()) return false;
+  if (!temporaryUnlock) {
+    if (!ensureTemporaryUnlockState()) return false;
+    temporaryUnlock->config = config;
+  }
   auto cfg = Supla::Storage::ConfigInstance();
   if (!cfg) return true;
   char key[SUPLA_CONFIG_MAX_KEY_SIZE] = {};

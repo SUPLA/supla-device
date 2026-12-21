@@ -85,7 +85,7 @@ void logRawSrpcData(const char *direction, const void *buf, int size) {
 static_assert(sizeof(TAction_HVAC_Parameters) == 11);
 
 constexpr int kSyncDoneMinProtoVersion = 29;
-constexpr int kTemporaryUnlockMinProtoVersion = 29;
+constexpr int kExtendedActionTriggerConfigMinProtoVersion = 29;
 
 bool shouldTrackDeviceCalCfgResult(
     const TDS_DeviceCalCfgResult &result,
@@ -2574,6 +2574,11 @@ void Supla::Protocol::SuplaSrpc::setVersion(int value) {
   }
 }
 
+bool Supla::Protocol::SuplaSrpc::supportsExtendedActionTriggerConfig() const {
+  return effectiveSrpcVersion(version) >=
+      kExtendedActionTriggerConfigMinProtoVersion;
+}
+
 bool Supla::Protocol::SuplaSrpc::supportsSrpcCall(
     unsigned _supla_int_t callId) const {
   // A newer Server packet can carry a call supported by an older Device.
@@ -2834,9 +2839,9 @@ bool Supla::Protocol::SuplaSrpc::setChannelConfig(uint8_t channelNumber,
     return false;
   }
 
-  // Older servers accept only the four-byte AT action bitmap. Never mark a
-  // non-default v29 temporary-unlock configuration as sent to such a server.
-  if (effectiveSrpcVersion(version) < kTemporaryUnlockMinProtoVersion &&
+  // Older servers accept only the four-byte AT action bitmap. Never mark
+  // non-default extended settings as sent to such a server.
+  if (!supportsExtendedActionTriggerConfig() &&
       channelFunction == SUPLA_CHANNELFNC_ACTIONTRIGGER &&
       configType == SUPLA_CONFIG_TYPE_DEFAULT &&
       size == sizeof(TChannelConfig_ActionTrigger)) {

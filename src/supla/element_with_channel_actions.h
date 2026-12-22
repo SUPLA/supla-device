@@ -116,6 +116,9 @@ class ElementWithChannelActions : public Element, public LocalAction {
       const ActionAllowList &allowOnlyActions) const override;
 
   bool isAnyUpdatePending() const override;
+#ifndef ARDUINO_ARCH_AVR
+  bool onlyDefaultConfigPending() const override;
+#endif
 
   // methods to override for channels with runtime config support
   virtual ApplyConfigResult applyChannelConfig(TSD_ChannelConfig *result,

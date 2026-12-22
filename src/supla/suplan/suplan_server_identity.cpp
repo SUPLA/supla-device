@@ -31,6 +31,34 @@ const char kIdentityKey[] = "sl-identity";
 const char kMigrationKey[] = "sl-migration";
 using Supla::Device::ServerMigration;
 const int kRootSize = 39;
+
+// Size queries cannot distinguish missing keys from read errors.
+struct ServerKeys {
+  bool identity = false;
+  bool migration = false;
+  bool service = false;
+  bool damaged = false;
+
+  bool read(Supla::Config *cfg) {
+    return cfg->forEachKey("sl-", visit, this) ==
+           Supla::ConfigIterationResult::COMPLETED;
+  }
+
+  static bool visit(const char *key, Supla::ConfigValueType type, void *ctx) {
+    auto keys = static_cast<ServerKeys *>(ctx);
+    if (!strcmp(key, kIdentityKey)) {
+      keys->identity = true;
+    } else if (!strcmp(key, kMigrationKey)) {
+      keys->migration = true;
+    } else {
+      if (!strcmp(key, "sl-service")) keys->service = true;
+      return true;
+    }
+    if (type != Supla::ConfigValueType::BLOB) keys->damaged = true;
+    return true;
+  }
+};
+
 // v1 was already an explicit ChannelNumber/ChannelId record. v2/v3 preserve
 // its layout and encode synchronized/pending-transition state respectively.
 const uint8_t kIdentityReady = 2;
@@ -244,9 +272,6 @@ void Supla::Device::ServerIdentity::load(Config *cfg) {
   legacyCleanupPending = !cleaned && !unsupported;
   if (unsupported) return;
   if (legacyCleanupPending) return;
-  migrationPending = config->getBlobSize(kMigrationKey) >= 0;
-  // Unknown/damaged fences remain fenced; never infer that migration finished.
-  fullMigration = migrationPending;
   uint8_t rootRecord[kRootSize] = {};
   if (config->getBlobSize(kRootKey) == kRootSize &&
       config->getBlob(kRootKey, reinterpret_cast<char *>(rootRecord),
@@ -260,6 +285,12 @@ void Supla::Device::ServerIdentity::load(Config *cfg) {
       rootValid = rootDurable = true;
     }
   }
+  // Keep SERVER unavailable until the complete stored map is validated.
+  ServerKeys keys;
+  migrationPending = fullMigration = true;
+  if (!keys.read(config)) return;
+  migrationPending = fullMigration = keys.identity || keys.migration;
+  if (!keys.identity || keys.damaged) return;
   int size = config->getBlobSize(kIdentityKey);
   if (size < kIdentityPrefix + 2 || size > kIdentityMaxSize) {
     return;
@@ -311,10 +342,23 @@ void Supla::Device::ServerIdentity::load(Config *cfg) {
   deviceId = storedDeviceId;
   identityGeneration = Supla::Channel::identityGeneration();
   identityValid = true;
+  migrationPending = fullMigration = keys.migration;
   // Existing Channels remain usable; removed associations need cleanup/sync.
   identityDurable = !missing;
   transition = missing || record[0] == kIdentityTransition || migrationPending;
-  if (migrationPending && topologyReady) resumeMigration(false);
+  workspace.reset();
+  if (topologyReady) {
+    // At boot the channel directory exists but element configs have not
+    // loaded yet. Stage the change without calling live element callbacks.
+    topologyReady = false;
+    const bool ready = checkService();
+    topologyReady = true;
+    if (!ready) {
+      migrationPending = fullMigration = transition = true;
+      return;
+    }
+    if (migrationPending) resumeMigration(false);
+  }
   SUPLA_LOG_INFO(
       "SupLAN SERVER identity loaded: device=%" PRId32
       ", channels=%u, rootEpoch=%" PRIu32,
@@ -325,49 +369,24 @@ bool Supla::Device::ServerIdentity::loadForLegacy(Config *cfg) {
   load(cfg);
   if (!cfg || storageUnsupported()) return true;
 
-  const bool hasIdentity = identityValid || cfg->getBlobSize(kIdentityKey) >= 0;
-  const bool hasFence = migrationPending ||
-      cfg->getBlobSize(kMigrationKey) >= 0;
-
-  bool lookupFailed = false;
-  if ((!hasIdentity || !hasFence) && !legacyCleanupPending) {
-    // Confirm absence separately from blob size, which also reports errors.
-    struct MissingKeys {
-      bool identity;
-      bool fence;
-    } missing{!hasIdentity, !hasFence};
-    const auto result = cfg->forEachKey(
-        "sl-",
-        [](const char *key, ConfigValueType, void *context) {
-          const auto &missing = *static_cast<const MissingKeys *>(context);
-          return !(missing.identity && !strcmp(key, kIdentityKey)) &&
-                 !(missing.fence && !strcmp(key, kMigrationKey));
-        },
-        &missing);
-    if (result == ConfigIterationResult::UNSUPPORTED) {
-      load(nullptr);
-      storageEnumerationUnsupported = true;
-      return true;
-    }
-    lookupFailed = result != ConfigIterationResult::COMPLETED;
-  }
-  if (legacyCleanupPending || lookupFailed ||
-      (hasIdentity && !identityValid)) {
+  ServerKeys keys;
+  if (legacyCleanupPending || !keys.read(cfg) || keys.damaged ||
+      (keys.identity && !identityValid)) {
     migrationPending = fullMigration = transition = true;
     return false;
   }
   const bool hasSupLanState = cfg->getBlobSize(kRootKey) >= 0 ||
       cfg->getBlobSize(SupLanPeerStore::kKey) >= 0;
-  if (!hasIdentity && !hasFence &&
+  if (!keys.identity && !keys.migration &&
       !(hasSupLanState && ServerMigration::hasServerState(cfg))) return true;
 
   // Element configuration has not been loaded yet.
-  migrationPending = hasFence;
+  migrationPending = keys.migration;
   if (!beginMigration(true, nullptr, -1, true)) return false;
 
   // Keep the replay record until all references and peer state have been
   // converted and the old map has been durably removed.
-  if (hasIdentity && (!cfg->eraseKey(kIdentityKey) || !cfg->commit()))
+  if (keys.identity && (!cfg->eraseKey(kIdentityKey) || !cfg->commit()))
     return false;
   // Conversion and map removal are durable. Either outcome of an interrupted
   // fence removal is safe on the next boot.
@@ -537,7 +556,7 @@ bool Supla::Device::ServerIdentity::persist(const char *key,
   if (saved) {
     config->setBlob(key, reinterpret_cast<const char *>(previous),
                     previousSize);
-  } else {
+  } else if (previousSize < 0) {
     config->eraseKey(key);
   }
   return false;
@@ -626,15 +645,18 @@ TDS_SuplaDeviceIdentitiesResult Supla::Device::ServerIdentity::accept(
     }
   }
   result.Result = SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR;
-  if (!ensureRoot()) {
+  if (!checkService(&snapshot)) {
+    if (identityValid && !fullScopeFenced()) {
+      migrationPending = fullMigration = transition = true;
+      notifyMigration();
+    }
     return result;
   }
+  if (!ensureRoot()) return result;
   result.RootEpoch = rootEpoch();
-  const bool orphaned = !identityValid && config &&
-      (config->getBlobSize(kIdentityKey) >= 0 ||
-       ServerMigration::hasServerState(config));
-  const bool full = orphaned ||
-      (identityValid && deviceId != snapshot.DeviceId);
+  const bool full = fullScopeFenced() ||
+      (identityValid ? deviceId != snapshot.DeviceId
+                     : ServerMigration::hasServerState(config));
   if (full || changed || migrationPending) {
     if (!beginMigration(full, &snapshot)) return result;
   }
@@ -669,7 +691,7 @@ TDS_SuplaDeviceIdentitiesResult Supla::Device::ServerIdentity::accept(
     if (!registrationContextValid()) {
       return result;
     }
-    if (identical) {
+    if (identical && identityValid) {
       identityDurable = true;
       identitiesAccepted = true;
       result.Result = SUPLA_SUPLAN_RESULT_OK;
@@ -787,60 +809,85 @@ void Supla::Device::ServerIdentity::notifyMigration() {
 
 bool Supla::Device::ServerIdentity::configuredServerChanged(Config *cfg) {
   if (!cfg) return false;
-  if (cfg->getBlobSize(kIdentityKey) < 0 &&
-      cfg->getBlobSize(kMigrationKey) < 0) return true;
   // User provisioning can happen before normal boot identity restoration.
   ServerIdentity temporary;
   auto identity = active;
   if (identity && identity->config != cfg) return false;
   if (!identity) {
+    ServerKeys keys;
+    if (!keys.read(cfg)) return false;
+    if (!keys.identity && !keys.migration) return true;
     temporary.topologyReady = false;
     temporary.load(cfg);
     identity = &temporary;
   }
-  if (identity->storageUnsupported() || identity->beginMigration(true))
-    return true;
+  if (identity->legacyCleanupPending) return false;
+  if (!identity->identityValid && !identity->migrationPending) return true;
+  if (identity->beginMigration(true)) return true;
 
-  SUPLA_LOG_WARNING("SupLAN: server changed without migrating old scope");
-  // The new address takes priority. Discard the old map when possible, so a
-  // restart cannot reuse it for the new server even if IDs collide.
-  if (!cfg->eraseKey(kIdentityKey)) return false;
-  identity->identityValid = identity->identityDurable = false;
-  for (auto channel = Supla::Channel::Begin(); channel;
-       channel = channel->next()) {
-    channel->serverChannelId = 0;
-  }
-  const bool fenceRemoved = cfg->eraseKey(kMigrationKey);
-  return cfg->commit() && fenceRemoved;
+  // Keep the old map for recovery. The old service name also survives a
+  // failed fence write, so boot can detect the change before restoring peers.
+  SUPLA_LOG_WARNING("SupLAN: SERVER migration deferred");
+  return false;
 }
 
 bool Supla::Device::ServerIdentity::configuredService(
     Config *cfg, const char *server) {
   if (!cfg || !server || strlen(server) >= SUPLA_SERVER_NAME_MAXSIZE)
     return false;
-  bool scoped = cfg->getBlobSize(kIdentityKey) >= 0 ||
-      cfg->getBlobSize(kMigrationKey) >= 0;
+  ServerKeys keys;
+  if (!keys.read(cfg)) return true;
+  bool scoped = keys.identity || keys.migration;
   for (auto layer = Supla::Protocol::ProtocolLayer::first(); !scoped && layer;
        layer = layer->next()) scoped = supLanRequested(layer->getSdc());
   if (!scoped) return true;  // Legacy devices need no extra persistence.
+  // A persistence failure must not reject the user's SRPC configuration.
+  rememberService(cfg, server);
+  return true;
+}
+
+bool Supla::Device::ServerIdentity::rememberService(
+    Config *cfg, const char *server, const TSD_SuplaDeviceIdentities *next) {
   char previous[SUPLA_SERVER_NAME_MAXSIZE] = {};
   const bool hadService = cfg->getString("sl-service", previous,
                                         sizeof(previous));
-  if (hadService) {
-    if (!strcmp(previous, server)) return true;
-    if (!configuredServerChanged(cfg)) return true;
+  if (hadService && !strcmp(previous, server)) return true;
+
+  // Only a confirmed missing key permits an upgrade without migration.
+  // An unreadable record is handled just like a change of service.
+  ServerKeys keys;
+  if (!hadService && !keys.read(cfg)) return false;
+  if (hadService || keys.service) {
+    if (next) {
+      if (!active || active->config != cfg ||
+          !active->beginMigration(true, next)) return false;
+    } else if (!configuredServerChanged(cfg)) {
+      return false;
+    }
+    // A key of the wrong type cannot be overwritten with a string.
+    if (!hadService && !cfg->eraseKey("sl-service")) return false;
   }
-  // First upgrade from firmware without sl-service has no trustworthy prior
-  // application/YAML service. suplaserver may be an autodiscovered endpoint,
-  // so comparing it would turn routing changes into ownership migrations.
-  // Establish a baseline; a simultaneous service change with colliding IDs
-  // is undetectable on this first upgrade, as with an absent old identity.
-  // Record explicit application/YAML configuration, never resolved endpoints.
   if (cfg->setString("sl-service", server) && cfg->commit()) return true;
   if (hadService) cfg->setString("sl-service", previous);
   else cfg->eraseKey("sl-service");
   SUPLA_LOG_WARNING("SupLAN: could not persist the configured server name");
-  return true;
+  return false;
+}
+
+bool Supla::Device::ServerIdentity::checkService(
+    const TSD_SuplaDeviceIdentities *next) {
+  if (!config) return false;
+  char server[SUPLA_SERVER_NAME_MAXSIZE] = {};
+  const bool stored = config->getString("suplaserver", server, sizeof(server));
+  if (!stored && config->getStringSize("suplaserver") >= 0) return false;
+  if (*server) return rememberService(config, server, next);
+  // YAML and application configuration can supply the service without a
+  // stored endpoint. An explicitly empty endpoint waits for autodiscovery.
+  const auto configured = Supla::RegisterDevice::getServerName();
+  if (configured && *configured)
+    return rememberService(config, configured, next);
+  ServerKeys keys;
+  return !stored && keys.read(config) && !keys.service;
 }
 
 bool Supla::Device::ServerIdentity::beginMigration(bool full,
@@ -849,7 +896,13 @@ bool Supla::Device::ServerIdentity::beginMigration(bool full,
   if (!config) return false;
   int size = config->getBlobSize(kMigrationKey);
   bool existed = size >= 0;
-  if (legacyDowngrade && migrationPending && !existed) return false;
+  bool damaged = false;
+  if (migrationPending) {
+    ServerKeys keys;
+    if (!keys.read(config)) return false;
+    damaged = keys.damaged || (keys.identity && !identityValid);
+    if (!damaged && keys.migration && !existed) return false;
+  }
   const bool oldPending = migrationPending;
   const bool oldFull = fullMigration;
   const bool oldTransition = transition;
@@ -872,12 +925,27 @@ bool Supla::Device::ServerIdentity::beginMigration(bool full,
   Buffer workspace(ServerMigration::kMaxSize);
   if (!workspace.data) return false;
   auto fence = workspace.data;
-  if (existed) {
-    if (size < ServerMigration::kPrefix + 2 ||
-        size > ServerMigration::kMaxSize ||
+  if (existed && !damaged) {
+    if (size <= ServerMigration::kMaxSize && size > 0 &&
         !config->getBlob(kMigrationKey,
-            reinterpret_cast<char *>(fence), size) ||
-        !validMigration(fence, size)) return false;
+            reinterpret_cast<char *>(fence), size)) return false;
+    damaged = !validMigration(fence, size) ||
+        (fence[1] == 0 && fence[3] && !identityValid);
+  }
+  if (damaged) {
+    // Rebuild only from a fresh snapshot. Drop the identity durably before
+    // removing its fence so a reset cannot restore old SERVER associations.
+    if (!next) return false;
+    SUPLA_LOG_WARNING("SupLAN: rebuilding SERVER identity");
+    full = fullMigration = true;
+    identityValid = identityDurable = false;
+    notifyMigration();
+    if (!config->eraseKey(kIdentityKey) || !config->commit() ||
+        !config->eraseKey(kMigrationKey)) return false;
+    memset(fence, 0, ServerMigration::kMaxSize);
+    existed = false;
+  }
+  if (existed) {
     // Legacy boot verified the map is absent. A completed full conversion
     // only needs to remove its fence after an interrupted cleanup.
     if (legacyDowngrade && !identityValid && fence[1] == 2 && fence[2])

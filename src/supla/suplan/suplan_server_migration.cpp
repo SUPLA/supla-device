@@ -8,6 +8,7 @@
 #include <supla/channels/channel.h>
 #include <supla/crc16.h>
 #include <supla/crypto.h>
+#include <supla/log_wrapper.h>
 #include <supla/control/action_trigger.h>
 #include <supla/control/hvac_config.h>
 #include <supla/control/valve_base.h>
@@ -50,8 +51,24 @@ bool save(Config *cfg, const char *key, const void *data, int size) {
 // Callbacks only inspect metadata; Config reads/writes happen after iteration.
 struct Inventory {
   uint8_t present[4][32] = {};
+  uint8_t wrongType[4][32] = {};
   bool has(int family, int slot) const {
     return present[family][slot / 8] & (1u << (slot % 8));
+  }
+  // Replace only malformed records, never a record we failed to read.
+  // Persist defaults so a live element also reloads the sanitized value.
+  bool read(Config *cfg, const char *key, int family, int slot,
+            void *data, int size, int legacySize = -1) const {
+    if (wrongType[family][slot / 8] & (1u << (slot % 8))) {
+      if (!cfg->eraseKey(key)) return false;
+    } else {
+      const int length = cfg->getBlobSize(key);
+      if (length < 0) return false;
+      if (length == size || length == legacySize)
+        return cfg->getBlob(key, static_cast<char *>(data), length);
+    }
+    SUPLA_LOG_WARNING("SupLAN: resetting damaged configuration %s", key);
+    return save(cfg, key, data, size);
   }
   static bool visit(const char *key, ConfigValueType type, void *context) {
     auto self = static_cast<Inventory *>(context);
@@ -74,7 +91,9 @@ struct Inventory {
       }
       if (strcmp(key, expected)) continue;
       // A known name with another type is damaged storage, not absent state.
-      if (type != ConfigValueType::BLOB) return false;
+      if (type == ConfigValueType::UNKNOWN) return false;
+      if (type != ConfigValueType::BLOB)
+        self->wrongType[family][slot / 8] |= 1u << (slot % 8);
       self->present[family][slot / 8] |= 1u << (slot % 8);
       break;
     }
@@ -170,75 +189,77 @@ bool ServerMigration::migrate(Config *cfg) const {
   if (!keys.load(cfg)) return false;
   char key[SUPLA_CONFIG_MAX_KEY_SIZE];
   for (int number = 0; number < 255; ++number) {
-    snprintf(key, sizeof(key), "%d_hvac_cfg2", number);
-    int size = keys.has(0, number) ? cfg->getBlobSize(key) : -1;
-    if (keys.has(0, number) && size < 0) return false;
-    if (size >= 0) {
+    if (keys.has(0, number)) {
+      snprintf(key, sizeof(key), "%d_hvac_cfg2", number);
       Control::HvacStoredConfigV2 stored;
+      if (!keys.read(cfg, key, 0, number, &stored, sizeof(stored),
+                     offsetof(Control::HvacStoredConfigV2, serverNone)))
+        return false;
       Control::HvacConfiguration decoded;
-      if ((size != sizeof(stored) &&
-           size != offsetof(Control::HvacStoredConfigV2, serverNone)) ||
-          !cfg->getBlob(key, reinterpret_cast<char *>(&stored), size) ||
-          !Control::restoreHvacConfig(stored, &decoded)) return false;
       auto next = stored;
-      for (int i = 0; i < 6; ++i) {
-        auto ref = translate(decoded.reference(stored.references[i]));
-        next.references[i] = {};
-        if (record[2] || stored.referenceNamespace ==
-                Control::HvacReferenceNamespace::LOCAL_CHANNEL_NUMBER) {
-          if (ref.kind == ChannelReferenceKind::LOCAL_CHANNEL_NUMBER)
-            next.references[i].local = {
-                static_cast<uint8_t>(ref.id), 1, {0, 0}};
-        } else {
-          next.references[i].channelId = ref.id;
+      if (!Control::restoreHvacConfig(stored, &decoded)) {
+        // An unknown reference namespace cannot be interpreted safely.
+        next = {};
+        if (stored.version == 2) {
+          next.function = stored.function;
+          next.scalars = stored.scalars;
+        }
+      } else {
+        for (int i = 0; i < 6; ++i) {
+          auto ref = translate(decoded.reference(stored.references[i]));
+          next.references[i] = {};
+          if (record[2] || stored.referenceNamespace ==
+                  Control::HvacReferenceNamespace::LOCAL_CHANNEL_NUMBER) {
+            if (ref.kind == ChannelReferenceKind::LOCAL_CHANNEL_NUMBER)
+              next.references[i].local = {
+                  static_cast<uint8_t>(ref.id), 1, {0, 0}};
+          } else {
+            next.references[i].channelId = ref.id;
+          }
+        }
+        if (record[2]) {
+          next.referenceNamespace =
+              Control::HvacReferenceNamespace::LOCAL_CHANNEL_NUMBER;
+          next.serverNone = {};
         }
       }
-      if (record[2]) {
-        next.referenceNamespace =
-            Control::HvacReferenceNamespace::LOCAL_CHANNEL_NUMBER;
-        next.serverNone = {};
-      }
       if (memcmp(&stored, &next, sizeof(next)) &&
           !save(cfg, key, &next, sizeof(next))) return false;
     }
-    snprintf(key, sizeof(key), "%d_cnt_cfg2", number);
-    size = keys.has(1, number) ? cfg->getBlobSize(key) : -1;
-    if (keys.has(1, number) && size < 0) return false;
-    if (size >= 0) {
+    if (keys.has(1, number)) {
+      snprintf(key, sizeof(key), "%d_cnt_cfg2", number);
       Sensor::ContainerStoredConfigV2 stored;
-      if (size != sizeof(stored) ||
-          !cfg->getBlob(key, reinterpret_cast<char *>(&stored), size) ||
-          stored.version != 2 || !stored.config.valid()) return false;
+      if (!keys.read(cfg, key, 1, number, &stored, sizeof(stored)))
+        return false;
       auto next = stored;
-      for (auto &slot : next.config.sensorData)
+      for (auto &slot : next.config.sensorData) {
         slot.source.assign(translate(slot.source.reference()));
+        if (slot.fillLevel > 100) slot = {};
+      }
+      if (next.version != 2 || !next.config.valid()) next = {};
       if (memcmp(&stored, &next, sizeof(next)) &&
           !save(cfg, key, &next, sizeof(next))) return false;
     }
-    snprintf(key, sizeof(key), "%d_valve_cfg2", number);
-    size = keys.has(2, number) ? cfg->getBlobSize(key) : -1;
-    if (keys.has(2, number) && size < 0) return false;
-    if (size >= 0) {
+    if (keys.has(2, number)) {
+      snprintf(key, sizeof(key), "%d_valve_cfg2", number);
       Control::ValveStoredConfigV2 stored;
-      if (size != sizeof(stored) ||
-          !cfg->getBlob(key, reinterpret_cast<char *>(&stored), size) ||
-          stored.version != 2 || !stored.config.valid()) return false;
+      if (!keys.read(cfg, key, 2, number, &stored, sizeof(stored)))
+        return false;
       auto next = stored;
       for (auto &slot : next.config.sensorData)
         slot.assign(translate(slot.reference()));
+      if (next.version != 2 || !next.config.valid()) next = {};
       if (memcmp(&stored, &next, sizeof(next)) &&
           !save(cfg, key, &next, sizeof(next))) return false;
     }
-    snprintf(key, sizeof(key), "%d_at_tmp", number);
-    size = keys.has(3, number) ? cfg->getBlobSize(key) : -1;
-    if (keys.has(3, number) && size < 0) return false;
-    if (size >= 0) {
+    if (keys.has(3, number)) {
+      snprintf(key, sizeof(key), "%d_at_tmp", number);
       Control::ActionTriggerStoredConfig stored;
-      if (size != sizeof(stored) ||
-          !cfg->getBlob(key, reinterpret_cast<char *>(&stored), size) ||
-          !stored.valid()) return false;
+      if (!keys.read(cfg, key, 3, number, &stored, sizeof(stored)))
+        return false;
       auto next = stored;
       next.sensor.assign(translate(stored.sensor.reference()));
+      if (!next.valid()) next = {};
       if (memcmp(&stored, &next, sizeof(next)) &&
           !save(cfg, key, &next, sizeof(next))) return false;
     }

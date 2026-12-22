@@ -375,8 +375,13 @@ bool Config::setSuplaServer(const char* server) {
   const bool hadServer = getString("suplaserver", previous, sizeof(previous));
   // Some backends persist setString immediately. Secure the old SupLAN scope
   // first, then accept the new address even if migration fails.
-  if (!hadServer || strcmp(previous, server))
-    Supla::Device::ServerIdentity::configuredServerChanged(this);
+  if ((!hadServer || strcmp(previous, server)) &&
+      !Supla::Device::ServerIdentity::configuredServerChanged(this) &&
+      hadServer && previous[0] && getStringSize("sl-service") < 0) {
+    // Provisioning can precede the first boot after an upgrade. Preserve the
+    // old service alongside the address change if no baseline exists yet.
+    setString("sl-service", previous);
+  }
 #endif
   return setSuplaServerFromDiscovery(server);
 }

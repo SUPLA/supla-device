@@ -219,6 +219,7 @@ class SuplaSrpc : public ProtocolLayer {
 #ifndef ARDUINO_ARCH_AVR
   bool autodiscover(uint32_t now);
   void cancelAutodiscover();
+  uint32_t syncDoneMs = 0;
   struct Discovery;
   Discovery *discovery = nullptr;
 #endif

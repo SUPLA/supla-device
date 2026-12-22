@@ -5,6 +5,8 @@
 #include <SuplaDevice.h>
 #include <simple_time.h>
 #include <srpc_mock.h>
+#include <supla/channel_element.h>
+#include <supla/channels/channel.h>
 #include <supla/device/register_device.h>
 #include <supla/network/client.h>
 #include <supla/protocol/supla_srpc.h>
@@ -313,6 +315,62 @@ TEST_F(SupLanTls, ChannelConfigUploadWaitsForCurrentRegistrationIdentities) {
   TChannelConfig_HVAC value = {};
   EXPECT_FALSE(protocol->setChannelConfig(0, SUPLA_CHANNELFNC_HVAC_THERMOSTAT,
       &value, sizeof(value), SUPLA_CONFIG_TYPE_DEFAULT));
+}
+
+TEST_F(SupLanTls, FailedMigrationStillAllowsOrdinaryConfigAndSleep) {
+  Supla::Channel relay(0);
+  relay.setType(SUPLA_CHANNELTYPE_RELAY);
+  class Hvac : public Supla::ChannelElement {
+   public:
+    Hvac() : ChannelElement(1) {
+      channel.setType(SUPLA_CHANNELTYPE_HVAC);
+      usedConfigTypes.set(SUPLA_CONFIG_TYPE_DEFAULT);
+      usedConfigTypes.set(SUPLA_CONFIG_TYPE_WEEKLY_SCHEDULE);
+    }
+    void finishConfig() {
+      markAllChannelConfigsReceived();
+      handleChannelConfigFinished();
+    }
+  } hvac;
+  enable();
+  Supla::RegisterDevice::addFlags(SUPLA_DEVICE_FLAG_SLEEP_MODE_ENABLED);
+  protocol->iterate(1);
+  TSD_SuplaRegisterDeviceResult result = {};
+  result.result_code = SUPLA_RESULTCODE_TRUE;
+  result.activity_timeout = 30;
+  protocol->onRegisterResult(&result);
+  hvac.finishConfig();
+  TSD_SuplaDeviceIdentities ids = {};
+  ids.DeviceId = 101;
+  ids.ChannelCount = 2;
+  ids.ChannelId[0] = 501;
+  ids.ChannelId[1] = 502;
+  ASSERT_EQ(protocol->serverIdentity().accept(ids).Result,
+            SUPLA_SUPLAN_RESULT_OK);
+  protocol->onDeviceSyncDone();
+  ids.DeviceId++;
+  config.failCommitNumber = config.commits + 1;
+  ASSERT_EQ(protocol->serverIdentity().accept(ids).Result,
+            SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
+  protocol->onDeviceSyncDone();
+  ASSERT_TRUE(protocol->serverIdentity().scopeFenced());
+  EXPECT_CALL(wire, setChannelConfigRequest(_)).WillOnce(Return(1));
+  TChannelConfig_LightSwitch relayConfig = {};
+  EXPECT_TRUE(protocol->setChannelConfig(0, SUPLA_CHANNELFNC_LIGHTSWITCH,
+      &relayConfig, sizeof(relayConfig), SUPLA_CONFIG_TYPE_DEFAULT));
+  TChannelConfig_HVAC hvacConfig = {};
+  EXPECT_FALSE(protocol->setChannelConfig(1, SUPLA_CHANNELFNC_HVAC_THERMOSTAT,
+      &hvacConfig, sizeof(hvacConfig), SUPLA_CONFIG_TYPE_DEFAULT));
+  EXPECT_TRUE(protocol->isUpdatePending());
+  time.advance(5001);
+  EXPECT_FALSE(protocol->isUpdatePending());
+  EXPECT_FALSE(protocol->serverIdentity().serverSyncComplete());
+
+  hvac.triggerSetChannelConfig(SUPLA_CONFIG_TYPE_DEFAULT);
+  ASSERT_TRUE(hvac.isAnyUpdatePending());
+  EXPECT_FALSE(protocol->isUpdatePending());
+  hvac.triggerSetChannelConfig(SUPLA_CONFIG_TYPE_WEEKLY_SCHEDULE);
+  EXPECT_TRUE(protocol->isUpdatePending());
 }
 
 TEST_F(SupLanTls, SleepingDeviceWaitsForDurableIdentitySync) {

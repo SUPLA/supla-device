@@ -380,6 +380,17 @@ bool Supla::ElementWithChannelActions::setAndSaveFunction(
   return false;
 }
 
+#ifndef ARDUINO_ARCH_AVR
+bool Supla::ElementWithChannelActions::onlyDefaultConfigPending() const {
+  const auto state = getChannelConfigState();
+  if (state != ChannelConfigState::LocalChangePending &&
+      state != ChannelConfigState::ResendConfig) return false;
+  const auto pending = usedConfigTypes.getAll() &
+      (locallyChangedConfigTypes.getAll() | ~receivedConfigTypes.getAll());
+  return pending == configTypeBit(SUPLA_CONFIG_TYPE_DEFAULT);
+}
+#endif
+
 bool Supla::ElementWithChannelActions::isAnyUpdatePending() const {
   auto channel = getChannel();
   if (!channel) {

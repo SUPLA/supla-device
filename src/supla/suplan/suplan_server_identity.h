@@ -82,6 +82,9 @@ class ServerIdentity {
   static const int kIdentityMaxSize =
       kIdentityPrefix + 5 * SUPLA_CHANNELMAXCOUNT + 2;
   bool ensureRoot();
+  bool checkService(const TSD_SuplaDeviceIdentities *next = nullptr);
+  static bool rememberService(Config *config, const char *server,
+      const TSD_SuplaDeviceIdentities *next = nullptr);
   bool beginMigration(bool full,
       const TSD_SuplaDeviceIdentities *next = nullptr, int removed = -1,
       bool legacyDowngrade = false);

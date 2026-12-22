@@ -60,6 +60,11 @@ class AssociationConfig : public Supla::KeyValue {
     if (!strcmp(key, "sl-peers")) ++peerReads;
     return KeyValue::getBlob(key, value, size);
   }
+  bool failServiceRead = false;
+  bool getString(const char *key, char *value, size_t size) override {
+    if (failServiceRead && !strcmp(key, "sl-service")) return false;
+    return KeyValue::getString(key, value, size);
+  }
   int peerReads = 0;
   bool init() override { return true; }
   bool setBlob(const char *key, const char *value, size_t size) override {
@@ -293,6 +298,61 @@ TEST_F(ServerAssociationTests, SourceRebootRestoresRootDerivedMaterial) {
   EXPECT_EQ(src(), 0);
   EXPECT_EQ(config.writes, writes);
 }
+TEST_F(ServerAssociationTests, UnreadableServiceRevokesOldPeers) {
+  ASSERT_TRUE(config.setSuplaServerFromDiscovery("old.example"));
+  ASSERT_EQ(src(), SUPLA_SUPLAN_RESULT_OK);
+  reboot();
+  ASSERT_TRUE(peers.authorize(0, {1, 501}, 1));
+
+  config.failServiceRead = true;
+  reboot();
+  EXPECT_TRUE(identity.fullScopeFenced());
+  EXPECT_FALSE(peers.authorize(0, {1, 501}, 1));
+  config.failServiceRead = false;
+  ASSERT_TRUE(identity.registrationStarted());
+  identity.registrationSucceeded();
+  TSD_SuplaDeviceIdentities snapshot = {};
+  snapshot.DeviceId = 101;
+  snapshot.ChannelCount = 1;
+  snapshot.ChannelId[0] = 501;
+  ASSERT_EQ(identity.accept(snapshot).Result, SUPLA_SUPLAN_RESULT_OK);
+  identity.syncDone();
+  ASSERT_TRUE(identity.serverSyncComplete());
+  reboot();
+  EXPECT_TRUE(identity.identityAvailable());
+  EXPECT_EQ(peers.size(), 0);
+}
+
+TEST_F(ServerAssociationTests, FailedServerChangeCannotRestorePeerAfterReboot) {
+  ASSERT_TRUE(config.setSuplaServerFromDiscovery("old.example"));
+  ASSERT_EQ(src(), SUPLA_SUPLAN_RESULT_OK);
+  reboot();
+  ASSERT_TRUE(peers.authorize(0, {1, 501}, 1));
+
+  config.failWrite = config.failErase = true;
+  ASSERT_TRUE(config.setSuplaServer("new.example"));
+  ASSERT_TRUE(config.commit());
+  reboot();
+  EXPECT_TRUE(identity.fullScopeFenced());
+  EXPECT_EQ(peers.size(), 0);
+  EXPECT_FALSE(peers.authorize(0, {1, 501}, 1));
+
+  config.failWrite = config.failErase = false;
+  ASSERT_TRUE(identity.registrationStarted());
+  identity.registrationSucceeded();
+  TSD_SuplaDeviceIdentities snapshot = {};
+  snapshot.DeviceId = 101;
+  snapshot.ChannelCount = 1;
+  snapshot.ChannelId[0] = 501;
+  ASSERT_EQ(identity.accept(snapshot).Result, SUPLA_SUPLAN_RESULT_OK);
+  identity.syncDone();
+  ASSERT_TRUE(identity.serverSyncComplete());
+  reboot();
+  EXPECT_TRUE(identity.identityAvailable());
+  EXPECT_EQ(peers.size(), 0);
+  EXPECT_FALSE(peers.authorize(0, {1, 501}, 1));
+}
+
 TEST_F(ServerAssociationTests, DestinationInitialAuthorizationOnlyReplay) {
   ASSERT_EQ(dst(), 0);
   auto blob = config.blob("sl-peer-0");

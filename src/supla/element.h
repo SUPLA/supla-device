@@ -437,6 +437,9 @@ class Element {
    * @return true if any update is pending
    */
   virtual bool isAnyUpdatePending() const;
+#ifndef ARDUINO_ARCH_AVR
+  virtual bool onlyDefaultConfigPending() const { return false; }
+#endif
 
   /**
    * Sets initial caption.

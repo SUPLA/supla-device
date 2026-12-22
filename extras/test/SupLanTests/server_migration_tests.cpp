@@ -6,6 +6,7 @@
 #include <crypto_test_hooks.h>
 #include <supla/channels/channel.h>
 #include <supla/crc16.h>
+#include <supla/device/register_device.h>
 #include <supla/channels/channel_handle.h>
 #include <supla/control/action_trigger.h>
 #include <supla/control/hvac_config.h>
@@ -70,6 +71,7 @@ class MigrationConfig : public KeyValue {
     return true;
   }
   bool getBlob(const char *key, char *value, size_t size) override {
+    if (failFeatureRead && !strcmp(key, "1_hvac_cfg2")) return false;
     if (!strcmp(key, "sl-identity") && ++identityReads == failIdentityRead) {
       return false;
     }
@@ -98,6 +100,7 @@ class MigrationConfig : public KeyValue {
   int failIdentityRead = -1;
   bool failIdentitySize = false;
   bool failFenceSize = false;
+  bool failFeatureRead = false;
   bool failWrite = false;
   bool failErase = false;
   bool persistServerImmediately = false;
@@ -119,6 +122,7 @@ class ServerMigrationTests : public testing::Test {
   }
   void TearDown() override {
     identity.load(nullptr);
+    RegisterDevice::setServerName("");
     channels.clear();
     Channel::resetToDefaults();
   }
@@ -440,23 +444,132 @@ TEST_F(ServerMigrationTests, ImmediateServerWriteAlreadyHasMigrationFence) {
   ASSERT_EQ(accept(initial), SUPLA_SUPLAN_RESULT_OK);
   sanitized();
 }
-TEST_F(ServerMigrationTests, FailedFenceKeepsNewServerAndDiscardsOldMap) {
+TEST_F(ServerMigrationTests, FailedFenceKeepsNewServerAndRetriesOffline) {
   ASSERT_TRUE(config.setSuplaServerFromDiscovery("old.example"));
   install();
-  config.failWrite = true;
+  identity.load(&config);  // Upgrade from storage without sl-service.
+  ASSERT_TRUE(identity.identityAvailable());
+  const int commits = config.commits;
+  identity.load(&config);
+  EXPECT_EQ(config.commits, commits);
+  config.failWrite = config.failErase = true;
+  config.persistServerImmediately = true;
   EXPECT_TRUE(config.setSuplaServer("new.example"));
-  EXPECT_TRUE(identity.scopeFenced());
-  ASSERT_TRUE(config.commit());
-  config.failWrite = false;
+  EXPECT_TRUE(identity.fullScopeFenced());
   identity.load(nullptr);
   config.reboot();
   char server[SUPLA_SERVER_NAME_MAXSIZE] = {};
   ASSERT_TRUE(config.getSuplaServer(server));
   EXPECT_STREQ(server, "new.example");
-  EXPECT_LT(config.getBlobSize("sl-identity"), 0);
-  ASSERT_TRUE(identity.loadForLegacy(&config));
-  EXPECT_FALSE(identity.scopeFenced());
+  ASSERT_TRUE(config.getString("sl-service", server, sizeof(server)));
+  EXPECT_STREQ(server, "old.example");
+  EXPECT_GT(config.getBlobSize("sl-identity"), 0);
+  identity.load(&config);
+  EXPECT_TRUE(identity.fullScopeFenced());
+  EXPECT_FALSE(identity.identityAvailable());
+  EXPECT_EQ(accept(initial), SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
+
+  config.failWrite = config.failErase = false;
+  identity.load(nullptr);
+  config.reboot();
+  identity.load(&config);
+  EXPECT_TRUE(identity.fullScopeFenced());
+  sanitized();
+  ASSERT_EQ(accept(initial), SUPLA_SUPLAN_RESULT_OK);
+  identity.syncDone();
+  EXPECT_TRUE(identity.serverSyncComplete());
+  config.reboot();
+  identity.load(&config);
+  EXPECT_TRUE(identity.identityAvailable());
+  ASSERT_TRUE(config.getString("sl-service", server, sizeof(server)));
+  EXPECT_STREQ(server, "new.example");
 }
+TEST_F(ServerMigrationTests, ServerChangedBeforeFirstBootAfterUpgrade) {
+  ASSERT_TRUE(config.setSuplaServerFromDiscovery("old.example"));
+  install();
+  identity.load(nullptr);
+  ASSERT_LT(config.getStringSize("sl-service"), 0);
+  config.failWrite = config.failErase = true;
+  config.persistServerImmediately = true;
+  ASSERT_TRUE(config.setSuplaServer("new.example"));
+  config.reboot();
+  identity.load(&config);
+  EXPECT_TRUE(identity.fullScopeFenced());
+  EXPECT_FALSE(identity.identityAvailable());
+  config.failWrite = config.failErase = false;
+  ASSERT_EQ(accept(initial), SUPLA_SUPLAN_RESULT_OK);
+  identity.syncDone();
+  EXPECT_TRUE(identity.serverSyncComplete());
+  sanitized();
+}
+
+TEST_F(ServerMigrationTests, EmptyServiceWaitsForDiscoveryBeforeRestoring) {
+  ASSERT_TRUE(config.setSuplaServerFromDiscovery("old.example"));
+  install();
+  identity.load(&config);
+  ASSERT_TRUE(config.setSuplaServer(""));
+  ASSERT_TRUE(config.commit());
+  identity.load(nullptr);
+  config.reboot();
+  identity.load(&config);
+  EXPECT_TRUE(identity.fullScopeFenced());
+  EXPECT_FALSE(identity.identityAvailable());
+
+  ASSERT_TRUE(config.setSuplaServerFromDiscovery("resolved.example"));
+  ASSERT_EQ(accept(initial), SUPLA_SUPLAN_RESULT_OK);
+  identity.syncDone();
+  ASSERT_TRUE(identity.serverSyncComplete());
+  sanitized();
+  const auto commits = config.commits;
+  config.reboot();
+  identity.load(&config);
+  EXPECT_TRUE(identity.identityAvailable());
+  EXPECT_EQ(config.commits, commits);
+}
+
+TEST_F(ServerMigrationTests, OversizedServiceRequiresDurableMigration) {
+  install();
+  ASSERT_TRUE(config.setSuplaServerFromDiscovery("current.example"));
+  const std::string damaged(SUPLA_SERVER_NAME_MAXSIZE, 'x');
+  ASSERT_TRUE(config.setString("sl-service", damaged.c_str()));
+  ASSERT_TRUE(config.commit());
+  config.failWrite = true;
+  identity.load(&config);
+  EXPECT_TRUE(identity.fullScopeFenced());
+  EXPECT_EQ(accept(initial), SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
+  EXPECT_GT(config.getStringSize("sl-service"), SUPLA_SERVER_NAME_MAXSIZE);
+
+  config.failWrite = false;
+  ASSERT_EQ(accept(initial), SUPLA_SUPLAN_RESULT_OK);
+  sanitized();
+  identity.syncDone();
+  EXPECT_TRUE(identity.serverSyncComplete());
+  config.reboot();
+  const int commits = config.commits;
+  identity.load(&config);
+  EXPECT_TRUE(identity.identityAvailable());
+  EXPECT_EQ(config.commits, commits);
+  char service[SUPLA_SERVER_NAME_MAXSIZE] = {};
+  ASSERT_TRUE(config.getString("sl-service", service, sizeof(service)));
+  EXPECT_STREQ(service, "current.example");
+}
+
+TEST_F(ServerMigrationTests, WrongServiceTypeWaitsForSafeReplacement) {
+  install();
+  ASSERT_TRUE(config.setSuplaServerFromDiscovery("current.example"));
+  ASSERT_TRUE(config.setUInt32("sl-service", 42));
+  ASSERT_TRUE(config.commit());
+  config.failErase = true;
+  identity.load(&config);
+  EXPECT_TRUE(identity.fullScopeFenced());
+  EXPECT_EQ(accept(initial), SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
+  config.failErase = false;
+  ASSERT_EQ(accept(initial), SUPLA_SUPLAN_RESULT_OK);
+  identity.syncDone();
+  EXPECT_TRUE(identity.serverSyncComplete());
+  sanitized();
+}
+
 TEST_F(ServerMigrationTests, FailedServiceMigrationDoesNotRejectNewServer) {
   install();
   ASSERT_TRUE(ServerIdentity::configuredService(&config, "old.example"));
@@ -465,8 +578,10 @@ TEST_F(ServerMigrationTests, FailedServiceMigrationDoesNotRejectNewServer) {
   EXPECT_TRUE(identity.fullScopeFenced());
   char service[SUPLA_SERVER_NAME_MAXSIZE] = {};
   EXPECT_TRUE(config.getString("sl-service", service, sizeof(service)));
-  EXPECT_STREQ(service, "new.example");
-  EXPECT_LT(config.getBlobSize("sl-identity"), 0);
+  EXPECT_STREQ(service, "old.example");
+  EXPECT_GT(config.getBlobSize("sl-identity"), 0);
+  ASSERT_TRUE(ServerIdentity::configuredService(&config, "new.example"));
+  sanitized();
 }
 TEST_F(ServerMigrationTests, RemovedAndReusedLocalNumberIsNotRebound) {
   install();
@@ -481,31 +596,100 @@ TEST_F(ServerMigrationTests, RemovedAndReusedLocalNumberIsNotRebound) {
   EXPECT_EQ(container.config.sensorData[0].source.reference(),
             ChannelReference());
 }
-TEST_F(ServerMigrationTests, CorruptFenceRemainsFenced) {
+TEST_F(ServerMigrationTests,
+       CorruptFenceRequiresFreshSnapshotAndClearsUnknownIds) {
   install();
   const uint8_t invalid[] = {1, 2, 3};
   config.put("sl-migration", invalid);
   ASSERT_TRUE(config.commit());
   identity.load(&config);
   EXPECT_FALSE(identity.identityAvailable());
-  EXPECT_NE(accept(next()), SUPLA_SUPLAN_RESULT_OK);
+  config.failWrite = true;
+  EXPECT_EQ(accept(next()), SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
+  EXPECT_FALSE(identity.identityAvailable());
+  config.failWrite = false;
+  ASSERT_EQ(accept(next()), SUPLA_SUPLAN_RESULT_OK);
   identity.syncDone();
-  EXPECT_FALSE(identity.serverSyncComplete());
+  EXPECT_TRUE(identity.serverSyncComplete());
+  EXPECT_LT(config.getBlobSize("sl-migration"), 0);
+  const auto hvac = config.get<Control::HvacStoredConfigV2>("1_hvac_cfg2");
+  EXPECT_EQ(hvac.scalars.MinOnTimeS, 123);
+  for (const auto &ref : hvac.references) EXPECT_EQ(ref.local.isSet, 0);
 }
-TEST_F(ServerMigrationTests, DamagedFeatureStaysFencedWithoutPublishingNewMap) {
+TEST_F(ServerMigrationTests, DamagedCacheRebuildsEvenWithIdenticalIds) {
+  install();
+  ASSERT_TRUE(ServerIdentity::configuredService(&config, "old.example"));
+  ASSERT_TRUE(config.setString("sl-migration", "damaged"));
+  ASSERT_TRUE(config.setSuplaServerFromDiscovery("new.example"));
+  ASSERT_TRUE(config.commit());
+  config.reboot();
+  identity.load(&config);
+  EXPECT_TRUE(identity.fullScopeFenced());
+  ASSERT_EQ(accept(initial), SUPLA_SUPLAN_RESULT_OK);
+  identity.syncDone();
+  ASSERT_TRUE(identity.serverSyncComplete());
+
+  config.reboot();
+  identity.load(&config);
+  EXPECT_TRUE(identity.identityAvailable());
+  const auto hvac = config.get<Control::HvacStoredConfigV2>("1_hvac_cfg2");
+  EXPECT_EQ(hvac.scalars.MinOnTimeS, 123);
+  for (const auto &ref : hvac.references) EXPECT_EQ(ref.local.isSet, 0);
+}
+
+TEST_F(ServerMigrationTests, UnreadableFeatureIsPreservedForRetry) {
+  install();
+  config.failFeatureRead = true;
+  ASSERT_EQ(accept(next()), SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
+  EXPECT_TRUE(identity.fullScopeFenced());
+  config.failFeatureRead = false;
+  const auto hvac = config.get<Control::HvacStoredConfigV2>("1_hvac_cfg2");
+  EXPECT_EQ(hvac.references[0].channelId, 501u);
+  EXPECT_EQ(hvac.references[1].channelId, 901u);
+  ASSERT_EQ(accept(next()), SUPLA_SUPLAN_RESULT_OK);
+  sanitized();
+}
+
+TEST_F(ServerMigrationTests, DamagedNamespacePreservesUnrelatedSettings) {
   install();
   auto damaged = config.get<Control::HvacStoredConfigV2>("1_hvac_cfg2");
   damaged.referenceNamespace =
       static_cast<Control::HvacReferenceNamespace>(19);
   config.put("1_hvac_cfg2", damaged);
   ASSERT_TRUE(config.commit());
-  EXPECT_NE(accept(next()), SUPLA_SUPLAN_RESULT_OK);
-  EXPECT_EQ(identity.resolve(901).location, ServerChannelLocation::kUnresolved);
+  ASSERT_EQ(accept(next()), SUPLA_SUPLAN_RESULT_OK);
+  identity.syncDone();
   config.reboot();
   identity.load(&config);
-  EXPECT_FALSE(identity.identityAvailable());
+  EXPECT_TRUE(identity.identityAvailable());
+  const auto hvac = config.get<Control::HvacStoredConfigV2>("1_hvac_cfg2");
+  EXPECT_EQ(hvac.scalars.MinOnTimeS, 123);
+  EXPECT_EQ(hvac.function, damaged.function);
+  EXPECT_EQ(hvac.referenceNamespace,
+            Control::HvacReferenceNamespace::LOCAL_CHANNEL_NUMBER);
+  for (const auto &ref : hvac.references) EXPECT_EQ(ref.local.isSet, 0);
 }
 }  // namespace
+
+TEST_F(ServerMigrationTests, UnreadableFenceBlocksRestoreUntilRetry) {
+  install();
+  ASSERT_TRUE(ServerIdentity::configuredService(&config, "old.example"));
+  identity.load(nullptr);
+  ASSERT_TRUE(ServerIdentity::configuredService(&config, "new.example"));
+  RegisterDevice::setServerName("new.example");
+  config.reboot();
+  config.failFenceSize = true;
+  identity.load(&config);
+  EXPECT_TRUE(identity.fullScopeFenced());
+  EXPECT_FALSE(identity.identityAvailable());
+  EXPECT_EQ(accept(initial), SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
+
+  config.failFenceSize = false;
+  ASSERT_EQ(accept(initial), SUPLA_SUPLAN_RESULT_OK);
+  sanitized();
+  identity.syncDone();
+  EXPECT_TRUE(identity.serverSyncComplete());
+}
 
 TEST_F(ServerMigrationTests, DeferredServerResetWaitsForDynamicTopology) {
   install();
@@ -513,6 +697,7 @@ TEST_F(ServerMigrationTests, DeferredServerResetWaitsForDynamicTopology) {
   identity.load(nullptr);
   channels.clear();
   ASSERT_TRUE(ServerIdentity::configuredService(&config, "new.example"));
+  RegisterDevice::setServerName("new.example");
   // The user intent is durable, but references have not been guessed against
   // the empty pre-topology Channel directory.
   auto record = config.get<Control::HvacStoredConfigV2>("1_hvac_cfg2");
@@ -619,8 +804,15 @@ TEST_F(ServerMigrationTests, ValidCrcButOversizedFenceCountIsRejected) {
   config.put("sl-migration", damaged);
   ASSERT_TRUE(config.commit());
   identity.load(&config);
-  EXPECT_NE(accept(next()), SUPLA_SUPLAN_RESULT_OK);
   EXPECT_TRUE(identity.fullScopeFenced());
+  EXPECT_FALSE(identity.identityAvailable());
+  EXPECT_FALSE(ServerIdentity::configuredServerChanged(&config));
+  EXPECT_TRUE(identity.fullScopeFenced());
+  ASSERT_EQ(accept(next()), SUPLA_SUPLAN_RESULT_OK);
+  const auto hvac = config.get<Control::HvacStoredConfigV2>("1_hvac_cfg2");
+  for (const auto &ref : hvac.references) EXPECT_EQ(ref.local.isSet, 0);
+  identity.syncDone();
+  EXPECT_TRUE(identity.serverSyncComplete());
 }
 
 TEST_F(ServerMigrationTests, AnotherExplicitServerBeforeSyncSanitizesAgain) {
@@ -685,7 +877,7 @@ TEST_F(ServerMigrationTests, InventoryDoesNotProbeMissingKeysAndCoversSlot254) {
 }
 
 TEST_F(ServerMigrationTests,
-       EnumerationErrorOrWrongTypeCannotReleaseMigration) {
+       EnumerationFailureBlocksRecoveryUntilDamagedKeyIsReplaced) {
   install();
   config.failEnumeration = true;
   ASSERT_EQ(accept(next()), SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
@@ -698,8 +890,15 @@ TEST_F(ServerMigrationTests,
   ASSERT_TRUE(config.commit());
   auto another = next();
   another.DeviceId = 303;
+  config.failErase = true;
   EXPECT_EQ(accept(another), SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
   EXPECT_FALSE(identity.serverSyncComplete());
+  config.failErase = false;
+  ASSERT_EQ(accept(another), SUPLA_SUPLAN_RESULT_OK);
+  identity.syncDone();
+  EXPECT_TRUE(identity.serverSyncComplete());
+  EXPECT_EQ(config.getBlobSize("254_hvac_cfg2"),
+            sizeof(Control::HvacStoredConfigV2));
 }
 
 TEST_F(ServerMigrationTests, TemporaryUnlockReferenceMigratesWithServerScope) {

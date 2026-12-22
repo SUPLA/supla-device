@@ -119,6 +119,22 @@ Supla::Client *createNetworkClient() {
   return Supla::ClientBuilder();
 }
 
+#ifndef ARDUINO_ARCH_AVR
+bool configUsesServerIds(const Supla::Channel *channel) {
+  if (!channel) return true;
+  switch (channel->getChannelType()) {
+    case SUPLA_CHANNELTYPE_HVAC:
+    case SUPLA_CHANNELTYPE_ACTIONTRIGGER:
+    case SUPLA_CHANNELTYPE_CONTAINER:
+    case SUPLA_CHANNELTYPE_VALVE_OPENCLOSE:
+    case SUPLA_CHANNELTYPE_VALVE_PERCENTAGE:
+      return true;
+    default:
+      return false;
+  }
+}
+#endif
+
 bool supLanTlsRequired(SuplaDeviceClass *device) {
 #ifndef ARDUINO_ARCH_AVR
   const auto srpc = device ? device->getSrpcLayer() : nullptr;
@@ -2010,6 +2026,7 @@ void Supla::Protocol::SuplaSrpc::onDeviceSyncDone() {
         manager->retryDeferredConsumers();
     }
   }
+  if (!deviceSyncDoneReceived) syncDoneMs = millis();
 #endif  // !ARDUINO_ARCH_AVR
   deviceSyncDoneReceived = true;
 #ifndef ARDUINO_ARCH_AVR
@@ -2702,24 +2719,35 @@ uint32_t Supla::Protocol::SuplaSrpc::getActivityTimeout() {
 }
 
 bool Supla::Protocol::SuplaSrpc::isUpdatePending() {
-  bool syncPending = !deviceSyncDoneReceived;
-#ifndef ARDUINO_ARCH_AVR
-  // Receiving SYNC_DONE does not imply that the identity/fence commit
-  // succeeded. SupLAN must remain awake until both barriers complete.
-  syncPending = syncPending ||
-      (supLanTlsRequired(sdc) && !serverIdentityState.serverSyncComplete());
-#endif
-  if (Supla::RegisterDevice::isSleepingDeviceEnabled() &&
-      effectiveSrpcVersion(version) >= kSyncDoneMinProtoVersion &&
-      (syncPending || !calCfgResultPending.empty())) {
+  const bool sleeping = Supla::RegisterDevice::isSleepingDeviceEnabled() &&
+      effectiveSrpcVersion(version) >= kSyncDoneMinProtoVersion;
+  if (sleeping && (!deviceSyncDoneReceived || !calCfgResultPending.empty()))
     return true;
-  }
 
   if (sdc->isRemoteDeviceConfigEnabled()) {
     if (!setDeviceConfigReceivedAfterRegistration) {
       return true;
     }
   }
+#ifndef ARDUINO_ARCH_AVR
+  if (sleeping && (serverIdentityState.scopeFenced() ||
+                   (supLanTlsRequired(sdc) &&
+                    !serverIdentityState.serverSyncComplete()))) {
+    // Let a delayed identity sync finish, but a failed flash write cannot
+    // keep the device awake forever. Retry on the next registration.
+    if (millis() - syncDoneMs < 5000) return true;
+    const bool blocked = serverIdentityState.scopeFenced() ||
+        !serverIdentityState.acceptedForRegistration();
+    for (auto e = Supla::Element::begin(); e; e = e->next()) {
+      if (!e->isAnyUpdatePending()) continue;
+      if (!blocked || !e->onlyDefaultConfigPending()) return true;
+      auto channel = e->getChannel();
+      if (!channel || channel->isUpdateReady() || !configUsesServerIds(channel))
+        return true;
+    }
+    return false;
+  }
+#endif
   return Supla::Element::IsAnyUpdatePending();
 }
 
@@ -2829,9 +2857,12 @@ bool Supla::Protocol::SuplaSrpc::setChannelConfig(uint8_t channelNumber,
     return false;
   }
 #ifndef ARDUINO_ARCH_AVR
-  if (serverIdentityState.scopeFenced() ||
-      (supLanTlsRequired(sdc) &&
-       !serverIdentityState.acceptedForRegistration())) return false;
+  if (configType == SUPLA_CONFIG_TYPE_DEFAULT &&
+      (serverIdentityState.scopeFenced() ||
+       (supLanTlsRequired(sdc) &&
+        !serverIdentityState.acceptedForRegistration())) &&
+      configUsesServerIds(Supla::Channel::GetByChannelNumber(channelNumber)))
+    return false;
 #endif
   if ((size != 0 && channelConfig == nullptr) ||
       (size == 0 && channelConfig != nullptr) || (size < 0) ||

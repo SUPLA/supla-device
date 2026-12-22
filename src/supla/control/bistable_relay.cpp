@@ -102,11 +102,10 @@ BistableRelay::BistableRelay(Supla::Io::Base *ioOut,
 void BistableRelay::onInit() {
   statusInputPin.pinMode(channel.getChannelNumber());
   channel.setNewValue(isOn());
-  outputPin.pinMode(channel.getChannelNumber());
-  outputPin.writeInactive(channel.getChannelNumber());
-
+  // The coil must start idle regardless of the requested contact state.
+  outputPin.initOutput(false, channel.getChannelNumber());
   busy = true;
-  Supla::Control::Relay::onInit();
+  initRelay(false);
   busy = false;
   if (!runtimeFlags.skipInitialStateSetting) {
     if (stateOnInit == STATE_ON_INIT_ON ||

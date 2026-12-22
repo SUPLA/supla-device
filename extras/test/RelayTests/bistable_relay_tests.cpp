@@ -69,6 +69,22 @@ class TestableBistableRelay : public Supla::Control::BistableRelay {
   }
 };
 
+TEST_F(BistableRelayFixture, ActiveLowCoilStaysIdleWhenContactAlreadyOn) {
+  Supla::Io::IoPin coil(4);
+  coil.setActiveHigh(false);
+  Supla::Control::BistableRelay relay(coil, Supla::Io::IoPin(13));
+  relay.setDefaultStateOn();
+
+  testing::InSequence sequence;
+  EXPECT_CALL(ioMock, pinMode(13, INPUT));
+  EXPECT_CALL(ioMock, digitalRead(13)).WillOnce(Return(HIGH));
+  EXPECT_CALL(ioMock, digitalWrite(4, HIGH));
+  EXPECT_CALL(ioMock, pinMode(4, OUTPUT));
+  EXPECT_CALL(ioMock, digitalWrite(4, HIGH));
+  EXPECT_CALL(ioMock, digitalRead(13)).WillOnce(Return(HIGH));
+  relay.onInit();
+}
+
 TEST_F(BistableRelayFixture, IoPinConstructorUsesSeparateOutputAndStatusIo) {
   SuplaIoMock outputIo;
   SuplaIoMock statusIo;
@@ -84,8 +100,10 @@ TEST_F(BistableRelayFixture, IoPinConstructorUsesSeparateOutputAndStatusIo) {
   EXPECT_CALL(statusIo, customDigitalRead(0, 7))
       .WillOnce(Return(HIGH))
       .WillOnce(Return(HIGH));
-  EXPECT_CALL(outputIo, customPinMode(0, 4, OUTPUT)).Times(2);
-  EXPECT_CALL(outputIo, customDigitalWrite(0, 4, LOW)).Times(1);
+  testing::InSequence sequence;
+  EXPECT_CALL(outputIo, customDigitalWrite(0, 4, LOW));
+  EXPECT_CALL(outputIo, customPinMode(0, 4, OUTPUT));
+  EXPECT_CALL(outputIo, customDigitalWrite(0, 4, LOW));
 
   Supla::Control::BistableRelay relay(outputPin, statusPin);
   relay.onInit();
@@ -225,17 +243,17 @@ TEST_F(BistableRelayFixture, basicTests) {
   EXPECT_CALL(ioMock, digitalWrite(r3Gpio, _))
       .WillRepeatedly(::testing::SaveArg<1>(&r3Value));
 
-  EXPECT_CALL(ioMock, pinMode(r1Gpio, OUTPUT)).Times(2);
+  EXPECT_CALL(ioMock, pinMode(r1Gpio, OUTPUT));
 
   r1.onInit();
   EXPECT_FALSE(r1.isOn());
 
-  EXPECT_CALL(ioMock, pinMode(r2Gpio, OUTPUT)).Times(2);
+  EXPECT_CALL(ioMock, pinMode(r2Gpio, OUTPUT));
 
   r2.onInit();
   EXPECT_FALSE(r2.isOn());
 
-  EXPECT_CALL(ioMock, pinMode(r3Gpio, OUTPUT)).Times(2);
+  EXPECT_CALL(ioMock, pinMode(r3Gpio, OUTPUT));
 
   r3.onInit();
   EXPECT_FALSE(r3.isOn());
@@ -333,7 +351,7 @@ TEST_F(BistableRelayFixture, stateOnInitTests) {
   EXPECT_CALL(protoMock, sendRemainingTimeValue(1, 0, 0, 0));
 
   // R1
-  EXPECT_CALL(ioMock, pinMode(r1Gpio, OUTPUT)).Times(2);
+  EXPECT_CALL(ioMock, pinMode(r1Gpio, OUTPUT));
   EXPECT_CALL(ioMock, pinMode(r1StateGpio, INPUT_PULLUP)).Times(1);
   r1.onLoadConfig(nullptr);
   r1.onLoadState();
@@ -349,7 +367,7 @@ TEST_F(BistableRelayFixture, stateOnInitTests) {
   EXPECT_TRUE(r1.isOn());
 
   // R2
-  EXPECT_CALL(ioMock, pinMode(r2Gpio, OUTPUT)).Times(2);
+  EXPECT_CALL(ioMock, pinMode(r2Gpio, OUTPUT));
   EXPECT_CALL(ioMock, pinMode(r2StateGpio, INPUT_PULLUP)).Times(1);
   r2.onLoadConfig(nullptr);
   r2.onLoadState();
@@ -365,7 +383,7 @@ TEST_F(BistableRelayFixture, stateOnInitTests) {
   EXPECT_FALSE(r2.isOn());
 
   // R3
-  EXPECT_CALL(ioMock, pinMode(r3Gpio, OUTPUT)).Times(2);
+  EXPECT_CALL(ioMock, pinMode(r3Gpio, OUTPUT));
   EXPECT_CALL(ioMock, pinMode(r3StateGpio, INPUT_PULLUP)).Times(1);
   r3.onLoadConfig(nullptr);
   r3.onLoadState();
@@ -445,7 +463,7 @@ TEST_F(BistableRelayFixture, mixedChecks) {
   EXPECT_CALL(protoMock, sendRemainingTimeValue(0, 3000, 0, 0)).Times(4);
 
   // R1
-  EXPECT_CALL(ioMock, pinMode(r1Gpio, OUTPUT)).Times(2);
+  EXPECT_CALL(ioMock, pinMode(r1Gpio, OUTPUT));
   EXPECT_CALL(ioMock, pinMode(r1StateGpio, INPUT_PULLUP)).Times(1);
   r1.onLoadConfig(nullptr);
   r1.onLoadState();

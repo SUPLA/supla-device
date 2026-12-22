@@ -26,6 +26,12 @@ bool IoGroup::isReady() const {
   return true;
 }
 
+void IoGroup::customPrepareOutput(int channelNumber, uint8_t, uint8_t val) {
+  for (uint8_t i = 0; i < count; ++i) {
+    pins[i].prepareOutput(val, channelNumber);
+  }
+}
+
 void IoGroup::customPinMode(int channelNumber, uint8_t, uint8_t mode) {
   for (uint8_t i = 0; i < count; ++i) {
     if (pins[i].isSet()) {

@@ -35,9 +35,12 @@ BlinkingLed::~BlinkingLed() {
 void BlinkingLed::onInit() {
   Supla::AutoLock autoLock(mutex);
   if (state == NOT_INITIALIZED) {
-    turnOff();
+    state = OFF;
+    if (copyStateTo) {
+      copyStateTo->turnOff();
+    }
   }
-  outPin.pinMode();
+  outPin.initOutput(state == ON);
   lastUpdate = 0;
   updatePin();
 }

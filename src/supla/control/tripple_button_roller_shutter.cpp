@@ -49,8 +49,7 @@ TrippleButtonRollerShutter::~TrippleButtonRollerShutter() {
 }
 
 void TrippleButtonRollerShutter::onInit() {
-  pinStop.writeInactive(channel.getChannelNumber());
-  pinStop.pinMode(channel.getChannelNumber());
+  pinStop.initOutput(false, channel.getChannelNumber());
 
   BistableRollerShutter::onInit();
 }

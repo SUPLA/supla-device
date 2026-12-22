@@ -18,6 +18,7 @@ TEST(BlinkingLedTests, IoPinConstructorUsesSeparateIoAndOutputPolarity) {
   ::testing::InSequence seq;
   EXPECT_CALL(io, customDigitalWrite(-1, 7, LOW)).Times(1);
   EXPECT_CALL(io, customPinMode(-1, 7, OUTPUT)).Times(1);
+  EXPECT_CALL(io, customDigitalWrite(-1, 7, LOW)).Times(1);
 
   Supla::Control::BlinkingLed led(Supla::Io::IoPin(7, &io));
   led.onInit();
@@ -32,6 +33,7 @@ TEST(BlinkingLedTests, IoPinConstructorSupportsInputPolarityForLegacyInvert) {
   ::testing::InSequence seq;
   EXPECT_CALL(io, customDigitalWrite(-1, 7, HIGH)).Times(1);
   EXPECT_CALL(io, customPinMode(-1, 7, OUTPUT)).Times(1);
+  EXPECT_CALL(io, customDigitalWrite(-1, 7, HIGH)).Times(1);
 
   Supla::Control::BlinkingLed led(Supla::Io::IoPin(7, &io), true);
   led.onInit();

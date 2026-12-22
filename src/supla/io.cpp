@@ -7,6 +7,9 @@
 
 #if defined(ARDUINO) || defined(SUPLA_TEST)
 #include <Arduino.h>
+#if defined(ARDUINO_ARCH_ESP32)
+#include <driver/gpio.h>
+#endif
 #elif defined(ESP_PLATFORM)
 #include <esp_idf_gpio.h>
 // methods implemented in extras/porting/esp-idf/esp_idf_gpio.cpp
@@ -115,6 +118,33 @@ unsigned int pulseIn(uint8_t pin,
                          uint64_t timeoutMicro,
                          Supla::Io::Base *io) {
   return pulseIn(-1, pin, value, timeoutMicro, io);
+}
+
+void Base::customPrepareOutput(int channelNumber, uint8_t pin, uint8_t val) {
+  customDigitalWrite(channelNumber, pin, val);
+  customPinMode(channelNumber, pin, OUTPUT);
+}
+
+void prepareOutput(int channelNumber, uint8_t pin, uint8_t val, Base *io) {
+  if (io) {
+    io->customPrepareOutput(channelNumber, pin, val);
+    return;
+  }
+#if defined(ARDUINO) && defined(ARDUINO_ARCH_ESP32)
+  // Arduino-ESP32 3.x ignores digitalWrite until pinMode claims the GPIO.
+  // Preload the output latch without enabling the driver.
+#if defined(BOARD_HAS_PIN_REMAP) && !defined(BOARD_USES_HW_GPIO_NUMBERS)
+  const int gpio = digitalPinToGPIONumber(pin);
+#else
+  const int gpio = pin;
+#endif
+  if (gpio >= 0 && gpio < GPIO_NUM_MAX && GPIO_IS_VALID_OUTPUT_GPIO(gpio)) {
+    gpio_set_level(static_cast<gpio_num_t>(gpio), val);
+  }
+#else
+  ::digitalWrite(pin, val);
+#endif
+  ::pinMode(pin, OUTPUT);
 }
 
 void pinMode(int channelNumber,

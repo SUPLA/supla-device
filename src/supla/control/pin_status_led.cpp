@@ -36,8 +36,7 @@ Supla::Control::PinStatusLed::PinStatusLed(uint8_t srcPin,
 }
 
 void Supla::Control::PinStatusLed::onInit() {
-  updatePin();
-  outPin.pinMode();
+  outPin.initOutput(srcPin.readActive());
 }
 
 void Supla::Control::PinStatusLed::iterateAlways() {

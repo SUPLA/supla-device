@@ -104,15 +104,7 @@ void Supla::Control::InternalPinOutput::handleAction(int event, int action) {
 }
 
 void Supla::Control::InternalPinOutput::onInit() {
-  if (stateOnInit == STATE_ON_INIT_ON) {
-    turnOn();
-  } else {
-    turnOff();
-  }
-
-  // pin mode is set after setting pin value in order to avoid problems with LOW
-  // trigger relays
-  outPin.pinMode();
+  outPin.prepareOutput(stateOnInit == STATE_ON_INIT_ON);
   if (stateOnInit == STATE_ON_INIT_ON) {
     turnOn();
   } else {

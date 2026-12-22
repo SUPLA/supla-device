@@ -132,7 +132,6 @@ TEST(InternalPinOutputTests, TurnOnWithIterations) {
 
   ::testing::InSequence seq;
 
-  EXPECT_CALL(timeMock, millis).WillOnce(Return(0));
   EXPECT_CALL(ioMock, digitalWrite(pin, LOW)).Times(1);
   EXPECT_CALL(ioMock, pinMode(pin, OUTPUT)).Times(1);
   EXPECT_CALL(timeMock, millis).WillOnce(Return(0));
@@ -160,7 +159,6 @@ TEST(InternalPinOutputTests, TurnOnWithDuration) {
 
   ::testing::InSequence seq;
 
-  EXPECT_CALL(timeMock, millis).WillOnce(Return(0));
   EXPECT_CALL(ioMock, digitalWrite(pin, LOW)).Times(1);
   EXPECT_CALL(ioMock, pinMode(pin, OUTPUT)).Times(1);
   EXPECT_CALL(timeMock, millis).WillOnce(Return(0));
@@ -203,7 +201,6 @@ TEST(InternalPinOutputTests, TurnOffWithDuration) {
 
   ::testing::InSequence seq;
 
-  EXPECT_CALL(timeMock, millis).WillOnce(Return(0));
   EXPECT_CALL(ioMock, digitalWrite(pin, LOW)).Times(1);
   EXPECT_CALL(ioMock, pinMode(pin, OUTPUT)).Times(1);
   EXPECT_CALL(timeMock, millis).WillOnce(Return(0));
@@ -246,7 +243,6 @@ TEST(InternalPinOutputTests, TurnOnWithStoredDuration) {
 
   ::testing::InSequence seq;
 
-  EXPECT_CALL(timeMock, millis).WillOnce(Return(0));
   EXPECT_CALL(ioMock, digitalWrite(pin, LOW)).Times(1);
   EXPECT_CALL(ioMock, pinMode(pin, OUTPUT)).Times(1);
   EXPECT_CALL(timeMock, millis).WillOnce(Return(0));
@@ -342,9 +338,6 @@ TEST(InternalPinOutputTests, TurnOnWithAction) {
 
   ::testing::InSequence seq;
 
-  EXPECT_CALL(timeMock, millis).WillOnce(Return(0));
-  EXPECT_CALL(ahMock, handleAction(Supla::ON_TURN_OFF, Supla::TURN_OFF));
-  EXPECT_CALL(ahMock, handleAction(Supla::ON_CHANGE, 33));
   EXPECT_CALL(ioMock, digitalWrite(pin, LOW)).Times(1);
   EXPECT_CALL(ioMock, pinMode(pin, OUTPUT)).Times(1);
   EXPECT_CALL(timeMock, millis).WillOnce(Return(0));

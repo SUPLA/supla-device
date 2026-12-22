@@ -29,6 +29,9 @@ class IoGroup : public Base {
   IoPin getPin();
 
   bool isReady() const override;
+  void customPrepareOutput(int channelNumber,
+                           uint8_t pin,
+                           uint8_t val) override;
   void customPinMode(int channelNumber, uint8_t pin, uint8_t mode) override;
   void customDigitalWrite(int channelNumber, uint8_t pin, uint8_t val) override;
   void customAnalogWrite(int channelNumber, uint8_t pin, int val) override;

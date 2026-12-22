@@ -91,6 +91,10 @@ struct IoPin {
   void setPwmResolutionBits(uint8_t resolutionBits);
   void setPwmFrequency(uint32_t frequencyHz);
   void configureAnalogOutput(int channelNumber = -1) const;
+  // Set the logical state before and after enabling the output.
+  void initOutput(bool active = false, int channelNumber = -1) const;
+  // For callers that perform the final write themselves (e.g. Relay).
+  void prepareOutput(bool active, int channelNumber = -1) const;
   void pinMode(int channelNumber = -1) const;
   int digitalRead(int channelNumber = -1) const;
   void digitalWrite(uint8_t value, int channelNumber = -1) const;

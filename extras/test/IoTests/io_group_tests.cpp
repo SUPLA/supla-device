@@ -471,3 +471,22 @@ TEST(IoGroupTests, RgbCctFadeAndBrightnessLimitsMatchSinglePinOutputs) {
     EXPECT_LE(io.values[pin], 204);  // 80% of the fixed 8-bit range.
   }
 }
+
+TEST(IoGroupTests, InitOutputAppliesGroupAndMemberPolarity) {
+  StrictMock<DigitalInterfaceMock> gpio;
+  StrictMock<SuplaIoMock> io;
+  IoPin pins[] = {IoPin(4), IoPin(13, &io)};
+  pins[0].setActiveHigh(false);
+  IoGroup group(pins, 2);
+  auto output = group.getPin();
+  output.setActiveHigh(false);
+
+  testing::InSequence sequence;
+  EXPECT_CALL(gpio, digitalWrite(4, HIGH));
+  EXPECT_CALL(gpio, pinMode(4, OUTPUT));
+  EXPECT_CALL(io, customDigitalWrite(7, 13, LOW));
+  EXPECT_CALL(io, customPinMode(7, 13, OUTPUT));
+  EXPECT_CALL(gpio, digitalWrite(4, HIGH));
+  EXPECT_CALL(io, customDigitalWrite(7, 13, LOW));
+  output.initOutput(true, 7);
+}

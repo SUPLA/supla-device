@@ -16,9 +16,9 @@ TEST(PinStatusLedTest, IoPinConstructorUsesSourcePinPolarity) {
   ::testing::InSequence seq;
 
   EXPECT_CALL(srcIo, customDigitalRead(-1, 11)).WillOnce(Return(LOW));
-  EXPECT_CALL(outIo, customDigitalRead(-1, 12)).WillOnce(Return(LOW));
   EXPECT_CALL(outIo, customDigitalWrite(-1, 12, HIGH)).Times(1);
   EXPECT_CALL(outIo, customPinMode(-1, 12, OUTPUT)).Times(1);
+  EXPECT_CALL(outIo, customDigitalWrite(-1, 12, HIGH)).Times(1);
 
   EXPECT_CALL(srcIo, customDigitalRead(-1, 11)).WillOnce(Return(HIGH));
   EXPECT_CALL(outIo, customDigitalRead(-1, 12)).WillOnce(Return(HIGH));
@@ -40,9 +40,9 @@ TEST(PinStatusLedTest, IoPinConstructorUsesSeparateIoForInputAndOutput) {
   ::testing::InSequence seq;
 
   EXPECT_CALL(srcIo, customDigitalRead(-1, 11)).WillOnce(Return(HIGH));
-  EXPECT_CALL(outIo, customDigitalRead(-1, 12)).WillOnce(Return(LOW));
   EXPECT_CALL(outIo, customDigitalWrite(-1, 12, HIGH)).Times(1);
   EXPECT_CALL(outIo, customPinMode(-1, 12, OUTPUT)).Times(1);
+  EXPECT_CALL(outIo, customDigitalWrite(-1, 12, HIGH)).Times(1);
 
   EXPECT_CALL(srcIo, customDigitalRead(-1, 11)).WillOnce(Return(LOW));
   EXPECT_CALL(outIo, customDigitalRead(-1, 12)).WillOnce(Return(HIGH));
@@ -63,9 +63,9 @@ TEST(PinStatusLedTest, ReplicationTest) {
   ::testing::InSequence seq;
 
   EXPECT_CALL(ioMock, digitalRead(1)).WillOnce(Return(LOW));
-  EXPECT_CALL(ioMock, digitalRead(2)).WillOnce(Return(LOW));
-  //  EXPECT_CALL(ioMock, digitalWrite(2, LOW)).Times(1);
+  EXPECT_CALL(ioMock, digitalWrite(2, LOW)).Times(1);
   EXPECT_CALL(ioMock, pinMode(2, OUTPUT)).Times(1);
+  EXPECT_CALL(ioMock, digitalWrite(2, LOW)).Times(1);
 
   EXPECT_CALL(ioMock, digitalRead(1)).WillOnce(Return(LOW));
   EXPECT_CALL(ioMock, digitalRead(2)).WillOnce(Return(LOW));
@@ -95,9 +95,9 @@ TEST(PinStatusLedTest, ReplicationTestWithInvertedLogic) {
   ::testing::InSequence seq;
 
   EXPECT_CALL(ioMock, digitalRead(1)).WillOnce(Return(LOW));  // onInit
-  EXPECT_CALL(ioMock, digitalRead(2)).WillOnce(Return(LOW));
   EXPECT_CALL(ioMock, digitalWrite(2, HIGH)).Times(1);
   EXPECT_CALL(ioMock, pinMode(2, OUTPUT)).Times(1);
+  EXPECT_CALL(ioMock, digitalWrite(2, HIGH)).Times(1);
 
   EXPECT_CALL(ioMock, digitalRead(1)).WillOnce(Return(LOW));  // iterateAlways
   EXPECT_CALL(ioMock, digitalRead(2)).WillOnce(Return(HIGH));

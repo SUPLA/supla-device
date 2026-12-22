@@ -49,6 +49,7 @@ class RelayRollerShutterPairFixture : public testing::Test {
   }
 
   void expectRelayInitOff() {
+    InSequence sequence;
     EXPECT_CALL(ioMock, digitalWrite(gpio0, 0));
     EXPECT_CALL(ioMock, pinMode(gpio0, OUTPUT));
     EXPECT_CALL(ioMock, digitalWrite(gpio0, 0));

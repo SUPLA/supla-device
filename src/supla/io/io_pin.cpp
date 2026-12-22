@@ -43,6 +43,17 @@ void IoPin::setPwmFrequency(uint32_t frequencyHz) {
       static_cast<uint8_t>(pin), static_cast<uint16_t>(frequencyHz), io);
 }
 
+void IoPin::prepareOutput(bool active, int channelNumber) const {
+  if (isSet()) {
+    Supla::Io::prepareOutput(channelNumber, pin, active == isActiveHigh(), io);
+  }
+}
+
+void IoPin::initOutput(bool active, int channelNumber) const {
+  prepareOutput(active, channelNumber);
+  digitalWrite(active == isActiveHigh(), channelNumber);
+}
+
 void IoPin::pinMode(int channelNumber) const {
   if (!isSet()) {
     return;

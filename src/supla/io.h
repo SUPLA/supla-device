@@ -26,6 +26,7 @@ class Base {
   virtual ~Base();
   virtual bool isReady() const;
 
+  virtual void customPrepareOutput(int channelNumber, uint8_t pin, uint8_t val);
   virtual void customPinMode(int channelNumber, uint8_t pin, uint8_t mode);
   virtual int customDigitalRead(int channelNumber, uint8_t pin);
   virtual unsigned int customPulseIn(int channelNumber,
@@ -69,6 +70,10 @@ unsigned int pulseIn(uint8_t pin,
                      uint64_t timeoutMicro,
                      Supla::Io::Base *io = nullptr);
 
+void prepareOutput(int channelNumber,
+                   uint8_t pin,
+                   uint8_t val,
+                   Supla::Io::Base *io = nullptr);
 void pinMode(int channelNumber,
              uint8_t pin,
              uint8_t mode,

@@ -96,9 +96,7 @@ void RollerShutter::setPinDown(int pin) {
 }
 
 void RollerShutter::initGpio(const Supla::Io::IoPin &pin) {
-  pin.writeInactive(channel.getChannelNumber());
-  pin.pinMode(channel.getChannelNumber());
-  pin.writeInactive(channel.getChannelNumber());
+  pin.initOutput(false, channel.getChannelNumber());
 }
 
 void RollerShutter::stopMovement() {

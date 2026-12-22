@@ -896,9 +896,9 @@ TEST_F(TemporaryUnlock, PublishAllDoesNotOverwriteCloudActiveActionsOnFill) {
   EXPECT_EQ(wire.ActiveActions, SUPLA_ACTION_CAP_ROTATE_LEFT);
 }
 
-TEST_F(TemporaryUnlock, LocalChangeIsProtectedUntilCloudAcknowledgesIt) {
+TEST_F(TemporaryUnlock, PendingSettingsStillAcceptServerActions) {
   MemoryConfig cfg;
-  ActionTrigger at;
+  InspectableTrigger at;
   at.setButtonModeSupported();
   TChannelConfig_ActionTrigger wire = {};
   wire.TemporaryUnlockDurationSec = 17;
@@ -914,7 +914,16 @@ TEST_F(TemporaryUnlock, LocalChangeIsProtectedUntilCloudAcknowledgesIt) {
   int size = 0;
   at.fillChannelConfig(&wire, &size, 0);
   EXPECT_EQ(wire.TemporaryUnlockDurationSec, 17u);
-  EXPECT_EQ(wire.ActiveActions, SUPLA_ACTION_CAP_ROTATE_LEFT);
+  EXPECT_EQ(wire.ActiveActions, SUPLA_ACTION_CAP_ROTATE_RIGHT);
+  EXPECT_TRUE(at.hasPendingLocalConfig());
+
+  request.ConfigSize = sizeof(wire.ActiveActions);
+  memset(request.Config, 0, request.ConfigSize);
+  ASSERT_EQ(at.handleChannelConfig(&request), SUPLA_CONFIG_RESULT_TRUE);
+  at.fillChannelConfig(&wire, &size, 0);
+  EXPECT_EQ(wire.ActiveActions, 0u);
+  EXPECT_EQ(wire.TemporaryUnlockDurationSec, 17u);
+  EXPECT_TRUE(at.hasPendingLocalConfig());
 }
 
 TEST_F(TemporaryUnlock, EdgeBeforeExpiryCannotReviveExpiredTimer) {
@@ -1269,11 +1278,11 @@ TEST_F(TemporaryUnlock,
     int size = 0;
     at.fillChannelConfig(&wire, &size, 0);
     EXPECT_EQ(wire.TemporaryUnlockDurationSec, 17U);
-    EXPECT_EQ(wire.ActiveActions, 1U << 7);
+    EXPECT_EQ(wire.ActiveActions, SUPLA_ACTION_CAP_ROTATE_LEFT);
   }
 }
 
-TEST_F(TemporaryUnlock, LocalActionsOnlyChangePersistsPendingMarkerOnce) {
+TEST_F(TemporaryUnlock, LocalActionsOnlyChangeIsIgnored) {
   DurableMemoryConfig cfg;
   {
     InspectableTrigger at;
@@ -1288,6 +1297,7 @@ TEST_F(TemporaryUnlock, LocalActionsOnlyChangePersistsPendingMarkerOnce) {
     const int commits = cfg.commits;
     ASSERT_EQ(at.handleChannelConfig(&request, true), SUPLA_CONFIG_RESULT_TRUE);
     EXPECT_EQ(cfg.commits, commits);
+    EXPECT_FALSE(at.hasPendingLocalConfig());
     ASSERT_EQ(at.handleChannelConfig(&request, true), SUPLA_CONFIG_RESULT_TRUE);
     EXPECT_EQ(cfg.commits, commits);
   }
@@ -1297,11 +1307,11 @@ TEST_F(TemporaryUnlock, LocalActionsOnlyChangePersistsPendingMarkerOnce) {
   InspectableTrigger restored;
   restored.setButtonModeSupported();
   restored.onLoadConfig(&sd);
-  EXPECT_TRUE(restored.hasPendingLocalConfig());
+  EXPECT_FALSE(restored.hasPendingLocalConfig());
   TChannelConfig_ActionTrigger wire = {};
   int size = 0;
   restored.fillChannelConfig(&wire, &size, SUPLA_CONFIG_TYPE_DEFAULT);
-  EXPECT_EQ(wire.ActiveActions, SUPLA_ACTION_CAP_ROTATE_RIGHT);
+  EXPECT_EQ(wire.ActiveActions, SUPLA_ACTION_CAP_ROTATE_LEFT);
 }
 
 TEST_F(TemporaryUnlock, PublishAllRestartsWithOriginalActionsAndPendingConfig) {
@@ -1324,8 +1334,9 @@ TEST_F(TemporaryUnlock, PublishAllRestartsWithOriginalActionsAndPendingConfig) {
       at.setButtonModeSupported();
       at.enableStateStorage();
       at.onLoadConfig(&sd);
+      ASSERT_EQ(configure(at, 5, 0, -1, SUPLA_ACTION_CAP_ROTATE_RIGHT),
+                SUPLA_CONFIG_RESULT_TRUE);
       TChannelConfig_ActionTrigger wire = {};
-      wire.ActiveActions = SUPLA_ACTION_CAP_ROTATE_RIGHT;
       wire.TemporaryUnlockDurationSec = 17;
       TSD_ChannelConfig request = {};
       request.ConfigSize = sizeof(wire);
@@ -1370,7 +1381,8 @@ TEST_F(TemporaryUnlock, ServerActionsUpdateStoredSelectionAfterLocalAck) {
     InspectableTrigger at;
     at.setButtonModeSupported();
     TChannelConfig_ActionTrigger wire = {};
-    wire.ActiveActions = SUPLA_ACTION_CAP_ROTATE_RIGHT;
+    ASSERT_EQ(configure(at, 3, 0, -1, SUPLA_ACTION_CAP_ROTATE_RIGHT),
+              SUPLA_CONFIG_RESULT_TRUE);
     wire.TemporaryUnlockDurationSec = 5;
     TSD_ChannelConfig request = {};
     request.ConfigSize = sizeof(wire);

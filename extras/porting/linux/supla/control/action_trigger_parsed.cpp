@@ -120,8 +120,12 @@ void ActionTriggerParsed::onLoadConfig(SuplaDeviceClass *sdc) {
   }
   config.ConfigSize = size;
   memcpy(config.Config, &value, sizeof(value));
-  if (handleChannelConfig(&config, true) != SUPLA_CONFIG_RESULT_TRUE) {
+  if (size != sizeof(value) ||
+      handleChannelConfig(&config, true) != SUPLA_CONFIG_RESULT_TRUE) {
     SUPLA_LOG_ERROR("AT[%d] failed to apply temporary unlock YAML settings",
                     getChannelNumber());
+  } else if (!isLocalChannelConfigChangePending(config.ConfigType)) {
+    // YAML overrides apply on every startup, even if stored settings match.
+    triggerSetChannelConfig(config.ConfigType, true);
   }
 }

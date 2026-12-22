@@ -552,15 +552,16 @@ uint8_t Supla::ElementWithChannelActions::handleChannelConfig(
     return SUPLA_CONFIG_RESULT_TYPE_NOT_SUPPORTED;
   }
 
-  // Skip config if local config changed (except for OCR which is always
-  // accepted)
-  if (result->ConfigType != SUPLA_CONFIG_TYPE_OCR) {
-    if (isLocalChannelConfigChangePending(result->ConfigType) && !local) {
-      SUPLA_LOG_INFO(
-          "Channel[%d] config deferred: local changes pending",
-          getChannelNumber());
-      return SUPLA_CONFIG_RESULT_TRUE;
-    }
+  // Always accept OCR config, even when local changes are pending.
+  // AT must also receive the server's action mask from the default config.
+  if (!local && result->ConfigType != SUPLA_CONFIG_TYPE_OCR &&
+      isLocalChannelConfigChangePending(result->ConfigType) &&
+      !(result->ConfigType == SUPLA_CONFIG_TYPE_DEFAULT &&
+        getActionTrigger())) {
+    SUPLA_LOG_INFO(
+        "Channel[%d] config deferred: local changes pending",
+        getChannelNumber());
+    return SUPLA_CONFIG_RESULT_TRUE;
   }
 
   return finishChannelConfig(result, applyChannelConfig(result, local), local);

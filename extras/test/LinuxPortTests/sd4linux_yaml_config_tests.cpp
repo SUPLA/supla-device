@@ -933,13 +933,13 @@ class Sd4linuxAtDurationTests : public ::testing::Test {
     EXPECT_EQ(size, sizeof(value));
     return value;
   }
-  void seed(Supla::Control::ActionTriggerParsed *at) {
+  void seed(Supla::Control::ActionTriggerParsed *at, uint32_t duration = 7) {
     TSD_ChannelConfig wire = {};
     wire.ConfigType = SUPLA_CONFIG_TYPE_DEFAULT;
     wire.ConfigSize = sizeof(TChannelConfig_ActionTrigger);
     TChannelConfig_ActionTrigger value = {};
     value.ActiveActions = SUPLA_ACTION_CAP_HOLD;
-    value.TemporaryUnlockDurationSec = 7;
+    value.TemporaryUnlockDurationSec = duration;
     value.TemporaryUnlockSensorIsSet = 1;
     value.TemporaryUnlockSensorChannelNo = 4;
     value.TemporaryUnlockSensorEdge = SUPLA_AT_SENSOR_EDGE_BOTH;
@@ -971,6 +971,54 @@ TEST_F(Sd4linuxAtDurationTests, OmissionPreservesSavedDuration) {
   seed(at);
   at->onLoadConfig(nullptr);
   EXPECT_EQ(read(at).TemporaryUnlockDurationSec, 7U);
+}
+
+TEST_F(Sd4linuxAtDurationTests, StartupDurationUsesFirstServerActions) {
+  using testing::_;
+  SuplaDeviceClass sd;
+  testing::NiceMock<ProtocolLayerMock> proto;
+  Supla::Protocol::SuplaSrpc srpc(&sd, 29);
+  auto at = create("temporary_unlock_duration_sec: 30");
+  ASSERT_NE(at, nullptr);
+  at->onLoadConfig(&sd);
+  at->onRegistered(&srpc);
+  uint32_t actions = 0;
+  EXPECT_FALSE(config.getUInt32("0_at_actions", &actions));
+  seed(at);  // First server configuration arrives after the YAML override.
+  ASSERT_TRUE(config.getUInt32("0_at_actions", &actions));
+  EXPECT_EQ(actions, SUPLA_ACTION_CAP_HOLD);
+  at->handleChannelConfigFinished();
+  EXPECT_CALL(proto, setChannelConfig(_, _, _, 16, SUPLA_CONFIG_TYPE_DEFAULT))
+      .WillOnce([](uint8_t, int, void *data, int, uint8_t) {
+        TChannelConfig_ActionTrigger wire = {};
+        memcpy(&wire, data, sizeof(wire));
+        EXPECT_EQ(wire.ActiveActions, SUPLA_ACTION_CAP_HOLD);
+        EXPECT_EQ(wire.TemporaryUnlockDurationSec, 30u);
+        return true;
+      });
+  at->iterateConnected();
+}
+
+TEST_F(Sd4linuxAtDurationTests, MatchingSavedDurationStillOverridesServer) {
+  using testing::_;
+  SuplaDeviceClass sd;
+  testing::NiceMock<ProtocolLayerMock> proto;
+  Supla::Protocol::SuplaSrpc srpc(&sd, 29);
+  Supla::Control::ActionTriggerStoredConfig stored;
+  stored.duration = 30;
+  ASSERT_TRUE(config.setBlob("0_at_tmp", reinterpret_cast<char*>(&stored),
+                             sizeof(stored)));
+  auto at = create("temporary_unlock_duration_sec: 30");
+  ASSERT_NE(at, nullptr);
+  at->onLoadConfig(&sd);
+  at->onRegistered(&srpc);
+  seed(at, 60);
+  EXPECT_EQ(read(at).TemporaryUnlockDurationSec, 30u);
+  EXPECT_EQ(read(at).ActiveActions, SUPLA_ACTION_CAP_HOLD);
+  at->handleChannelConfigFinished();
+  EXPECT_CALL(proto, setChannelConfig(_, _, _, 16, SUPLA_CONFIG_TYPE_DEFAULT))
+      .WillOnce(testing::Return(true));
+  at->iterateConnected();
 }
 
 TEST_F(Sd4linuxAtDurationTests, FactoryDurationFillsMissingServerConfig) {

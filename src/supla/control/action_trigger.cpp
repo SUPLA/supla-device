@@ -841,11 +841,16 @@ Supla::ApplyConfigResult Supla::Control::ActionTrigger::applyChannelConfig(
     return Supla::ApplyConfigResult::DataError;
   }
   Supla::AutoLock lock(SuplaDevice.getTimerAccessMutex());
-  uint32_t activeActions = 0;
-  memcpy(&activeActions, result->Config, sizeof(activeActions));
+  // Only the server selects ActiveActions, even during a local settings edit.
+  uint32_t activeActions = lastReceivedActiveActions;
+  if (!local) {
+    memcpy(&activeActions, result->Config, sizeof(activeActions));
+  }
+  const bool pending =
+      !local && isLocalChannelConfigChangePending(SUPLA_CONFIG_TYPE_DEFAULT);
   const bool extended =
       result->ConfigSize == sizeof(TChannelConfig_ActionTrigger) &&
-      isTemporaryUnlockSupported();
+      isTemporaryUnlockSupported() && !pending;
   auto currentConfig = currentTemporaryUnlockConfig();
   if (!temporaryUnlock) {
     currentConfig.version = TemporaryUnlockConfig::ActionsOnly;
@@ -890,7 +895,7 @@ Supla::ApplyConfigResult Supla::Control::ActionTrigger::applyChannelConfig(
   const uint32_t effectiveActions =
       actionHandlingType == ActionHandlingType_PublishAllDisableAll
           ? kActionTriggerLegacyAllActions : activeActions;
-  if (channel.getButtonMode() ==
+  if (!local && channel.getButtonMode() ==
       SUPLA_BUTTON_MODE_LOCKED_TEMPORARY_UNLOCK_ALLOWED) {
     candidate.escapedActions =
         (effectiveActions & ~kActionTriggerStateModeMask) == 0x3FFFFFFFUL
@@ -898,9 +903,10 @@ Supla::ApplyConfigResult Supla::Control::ActionTrigger::applyChannelConfig(
   }
   const bool configChanged =
       memcmp(&candidate, &currentConfig, sizeof(candidate)) != 0;
-  const bool activeActionsChanged = !runtimeFlags.channelConfigReceived ||
-      lastReceivedActiveActions != activeActions;
-  const bool localChange = local && (configChanged || activeActionsChanged);
+  const bool activeActionsChanged = !local &&
+      (!runtimeFlags.channelConfigReceived ||
+       lastReceivedActiveActions != activeActions);
+  const bool localChange = local && configChanged;
   const bool storeActiveActions = activeActionsChanged &&
       (temporaryUnlock ||
        actionHandlingType == ActionHandlingType_PublishAllDisableAll);
@@ -923,8 +929,10 @@ Supla::ApplyConfigResult Supla::Control::ActionTrigger::applyChannelConfig(
     // Schedule save in 2 s after state change
     scheduleStateSave(2000, 0);
   }
-  if ((configChanged || localChange || storeActiveActions) &&
-      !persistTemporaryUnlockConfig(candidate, localChange, &activeActions))
+  const auto *receivedActions =
+      runtimeFlags.channelConfigReceived ? &activeActions : nullptr;
+  if ((configChanged || storeActiveActions) &&
+      !persistTemporaryUnlockConfig(candidate, localChange, receivedActions))
     SUPLA_LOG_WARNING("AT[%d]: config staging failed", getChannelNumber());
   [[maybe_unused]] const auto sensor = candidate.sensor.reference();
   SUPLA_LOG_INFO(
@@ -938,7 +946,7 @@ Supla::ApplyConfigResult Supla::Control::ActionTrigger::applyChannelConfig(
       sensor.id, candidate.edge);
   // On v29+ an actions-only config means the server lacks extended settings.
   // The shared exchange waits for config end and handles rejected writes.
-  if (!local && result->ConfigSize == sizeof(activeActions) &&
+  if (!local && !pending && result->ConfigSize == sizeof(activeActions) &&
       runtimeFlags.canUploadExtendedConfig && isTemporaryUnlockSupported() &&
       temporaryUnlock && candidate.hasConfig() &&
       getChannelConfigState() != ChannelConfigState::SetChannelConfigSend) {

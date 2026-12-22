@@ -242,6 +242,12 @@ virtual uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>pinOffValu
 <tr class="memitem:ac4ad59bd0de9349e8b4f835ea8362354 inherit pub_methods_classSupla_1_1Control_1_1Relay" id="r_ac4ad59bd0de9349e8b4f835ea8362354"><td class="memItemLeft" align="right" valign="top">
 void&#160;</td><td class="memItemRight" valign="bottom"><b>attach</b> (<a class="el" href="classSupla_1_1Control_1_1Button.html">Supla::Control::Button</a> *)</td></tr>
 <tr class="separator:ac4ad59bd0de9349e8b4f835ea8362354 inherit pub_methods_classSupla_1_1Control_1_1Relay"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a6f17cc7f78eb2822e33619f4eb9143a3 inherit pub_methods_classSupla_1_1Control_1_1Relay" id="r_a6f17cc7f78eb2822e33619f4eb9143a3"><td class="memItemLeft" align="right" valign="top">
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>detach</b> (<a class="el" href="classSupla_1_1Control_1_1Button.html">Button</a> *button)</td></tr>
+<tr class="separator:a6f17cc7f78eb2822e33619f4eb9143a3 inherit pub_methods_classSupla_1_1Control_1_1Relay"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ae4aec98c05a401cb2a143d5a5b396451 inherit pub_methods_classSupla_1_1Control_1_1Relay" id="r_ae4aec98c05a401cb2a143d5a5b396451"><td class="memItemLeft" align="right" valign="top">
+void&#160;</td><td class="memItemRight" valign="bottom"><b>detachAll</b> ()</td></tr>
+<tr class="separator:ae4aec98c05a401cb2a143d5a5b396451 inherit pub_methods_classSupla_1_1Control_1_1Relay"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a2455036873e905f2d55545f06b796e9b inherit pub_methods_classSupla_1_1Control_1_1Relay" id="r_a2455036873e905f2d55545f06b796e9b"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classSupla_1_1Control_1_1Relay.html#a2455036873e905f2d55545f06b796e9b">handleAction</a> (int event, int action) override</td></tr>
 <tr class="separator:a2455036873e905f2d55545f06b796e9b inherit pub_methods_classSupla_1_1Control_1_1Relay"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a4b6b74c92da14a694952901a1575e955 inherit pub_methods_classSupla_1_1Control_1_1Relay" id="r_a4b6b74c92da14a694952901a1575e955"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classSupla_1_1Control_1_1Relay.html#a4b6b74c92da14a694952901a1575e955">onLoadConfig</a> (<a class="el" href="classSuplaDeviceClass.html">SuplaDeviceClass</a> *sdc) override</td></tr>
@@ -606,9 +612,18 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>internalToggle</b> ()
 <tr class="memitem:a511aa25328a8376548154b01d084dcf7 inherit pro_methods_classSupla_1_1Control_1_1Relay" id="r_a511aa25328a8376548154b01d084dcf7"><td class="memItemLeft" align="right" valign="top">
 void&#160;</td><td class="memItemRight" valign="bottom"><b>initRelay</b> (bool initOutput)</td></tr>
 <tr class="separator:a511aa25328a8376548154b01d084dcf7 inherit pro_methods_classSupla_1_1Control_1_1Relay"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a6a4dca8ff3cc12c55fd8d5d57d2295cb inherit pro_methods_classSupla_1_1Control_1_1Relay" id="r_a6a4dca8ff3cc12c55fd8d5d57d2295cb"><td class="memItemLeft" align="right" valign="top">
+void&#160;</td><td class="memItemRight" valign="bottom"><b>setupButtonActions</b> (<a class="el" href="classSupla_1_1Control_1_1Button.html">Button</a> *button)</td></tr>
+<tr class="separator:a6a4dca8ff3cc12c55fd8d5d57d2295cb inherit pro_methods_classSupla_1_1Control_1_1Relay"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a7bb07f2428e0c328f85c42f09e7522fe inherit pro_methods_classSupla_1_1Control_1_1Relay" id="r_a7bb07f2428e0c328f85c42f09e7522fe"><td class="memItemLeft" align="right" valign="top">
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>setupInitialState</b> ()</td></tr>
+<tr class="separator:a7bb07f2428e0c328f85c42f09e7522fe inherit pro_methods_classSupla_1_1Control_1_1Relay"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a69d84bf3cc54574e99672eda04187af4 inherit pro_methods_classSupla_1_1Control_1_1Relay" id="r_a69d84bf3cc54574e99672eda04187af4"><td class="memItemLeft" align="right" valign="top">
 &#160;</td><td class="memItemRight" valign="bottom"><b>Relay</b> (<a class="el" href="structSupla_1_1Io_1_1IoPin.html">Supla::Io::IoPin</a> outputPin, _supla_int_t functions, <a class="el" href="classSupla_1_1Channel.html">Supla::Channel</a> &amp;externalChannel, ElementMode mode)</td></tr>
 <tr class="separator:a69d84bf3cc54574e99672eda04187af4 inherit pro_methods_classSupla_1_1Control_1_1Relay"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a0a90294f3ee4a2eac7bbc706a9b9b463 inherit pro_methods_classSupla_1_1Control_1_1Relay" id="r_a0a90294f3ee4a2eac7bbc706a9b9b463"><td class="memItemLeft" align="right" valign="top">
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>detachButtons</b> (<a class="el" href="classSupla_1_1Control_1_1Button.html">Button</a> *button)</td></tr>
+<tr class="separator:a0a90294f3ee4a2eac7bbc706a9b9b463 inherit pro_methods_classSupla_1_1Control_1_1Relay"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a6638dfd7a1d2cbca06f115940aad8d3e inherit pro_methods_classSupla_1_1Control_1_1Relay" id="r_a6638dfd7a1d2cbca06f115940aad8d3e"><td class="memItemLeft" align="right" valign="top">
 void&#160;</td><td class="memItemRight" valign="bottom"><b>applyDuration</b> (int32_t durationMs, bool turnOn)</td></tr>
 <tr class="separator:a6638dfd7a1d2cbca06f115940aad8d3e inherit pro_methods_classSupla_1_1Control_1_1Relay"><td class="memSeparator" colspan="2">&#160;</td></tr>

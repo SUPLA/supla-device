@@ -659,6 +659,39 @@ TEST_P(DirectionalInputTest, ToggleOneOnlyMasksItsOwnInput) {
   EXPECT_TRUE(outputChanges.empty());
 }
 
+TEST_P(DirectionalInputTest, DetachPreservesPendingStopAndAtBinding) {
+  initialize();
+  configure(SUPLA_ACTION_CAP_TOGGLE_x2);
+  edge(true);
+  tick(301);
+  ASSERT_EQ(gpio[kOutput], HIGH);
+  edge(false);
+  ASSERT_EQ(gpio[kOutput], HIGH);
+  ASSERT_TRUE(shutter->detach(button.get()));
+  tick(1);
+  expectStopped();
+  auto channel = static_cast<Supla::AtChannel *>(triggers[0]->getChannel());
+  EXPECT_EQ(channel->getRelatedChannelNumber(), 0);
+  edge(true);
+  edge(false);
+  tick(301);
+  expectStopped();
+  EXPECT_THAT(actions[0], testing::ElementsAre(SUPLA_ACTION_CAP_TOGGLE_x2));
+}
+
+TEST_P(DirectionalInputTest, DetachingPeerDoesNotCancelPendingStop) {
+  initialize();
+  configure(SUPLA_ACTION_CAP_TOGGLE_x2);
+  edge(true, kDownInput);
+  tick(301);
+  ASSERT_EQ(gpio[kDownOutput], HIGH);
+  edge(false, kDownInput);
+  ASSERT_EQ(gpio[kDownOutput], HIGH);
+  ASSERT_TRUE(shutter->detach(button.get()));
+  tick(301);
+  expectStopped();
+}
+
 TEST_P(DirectionalInputTest, PeerConfigChangePreservesPendingStop) {
   initialize();
   configure(SUPLA_ACTION_CAP_TOGGLE_x2);

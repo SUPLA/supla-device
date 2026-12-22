@@ -973,6 +973,11 @@ void Supla::Control::ActionTrigger::setRelatedChannel(Channel &relatedChannel) {
   setRelatedChannel(&relatedChannel);
 }
 
+void Supla::Control::ActionTrigger::clearRelatedChannel() {
+  channel.clearRelatedChannel();
+  synchronizeDirectionalButtonModes();
+}
+
 void Supla::Control::ActionTrigger::onInit() {
   // Final decision: Button may be attached after construction, before init.
   // Also normalizes a mode restored from state.

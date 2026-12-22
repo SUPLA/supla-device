@@ -10,10 +10,13 @@
 #include <supla/protocol/mqtt/relay_mqtt.h>
 #include <supla/control/remote_action.h>
 
+#include <SuplaDevice.h>
 #include <supla/actions.h>
+#include <supla/auto_lock.h>
 #include <supla/condition.h>
 #include <supla/condition_getter.h>
 #include <supla/control/button.h>
+#include <supla/control/button_list.h>
 #include <supla/control/relay_hvac_aggregator.h>
 #include <supla/events.h>
 #include <supla/io.h>
@@ -167,12 +170,7 @@ Relay::Relay(int pin, bool highIsOn, _supla_int_t functions)
 }
 
 Relay::~Relay() {
-  ButtonListElement *currentElement = buttonList;
-  while (currentElement) {
-    ButtonListElement *nextElement = currentElement->next;
-    delete currentElement;
-    currentElement = nextElement;
-  }
+  ButtonList::Remove(&buttonList, nullptr, [](ButtonListElement *) {});
   Supla::Control::RelayHvacAggregator::Remove(getChannelNumber());
 }
 
@@ -467,62 +465,40 @@ void Relay::onInit() {
   initRelay(true);
 }
 
-void Relay::initRelay(bool initOutput) {
-  bool stateOn = false;
-  if (stateOnInit == STATE_ON_INIT_ON ||
-      stateOnInit == STATE_ON_INIT_RESTORED_ON) {
-    stateOn = true;
+void Relay::setupButtonActions(Button *button) {
+  if (button == nullptr) {
+    return;
   }
 
+  button->onInit();
+  if (button->isMonostable()) {
+    button->addAction(Supla::TOGGLE, this, Supla::CONDITIONAL_ON_PRESS);
+  } else if (button->isBistable()) {
+    button->addAction(Supla::TOGGLE_WITH_POSTPONED_COMM,
+                      this,
+                      Supla::CONDITIONAL_ON_CHANGE);
+  } else if (button->isMotionSensor() || button->isCentral()) {
+    button->addAction(Supla::TURN_ON, this, Supla::ON_PRESS);
+    button->addAction(Supla::TURN_OFF, this, Supla::ON_RELEASE);
+  }
+}
+
+bool Relay::setupInitialState() {
+  bool stateOn = stateOnInit == STATE_ON_INIT_ON ||
+                 stateOnInit == STATE_ON_INIT_RESTORED_ON;
   const bool impulseLocked =
       isImpulseFunction() && !isManualActionAllowed(true);
-  if (runtimeFlags.skipInitialStateSetting && !impulseLocked) {
-    runtimeFlags.skipInitialStateSetting = false;
-    for (auto buttonListElement = buttonList; buttonListElement;
-         buttonListElement = buttonListElement->next) {
-      auto attachedButton = buttonListElement->button;
-      if (attachedButton) {
-        if (attachedButton->isMotionSensor() || attachedButton->isCentral()) {
-          if (attachedButton->isReady()) {
-            if (attachedButton->getLastState() == Supla::Control::PRESSED) {
-              stateOn = true;
-            } else {
-              stateOn = false;
-            }
-          } else {
-            runtimeFlags.skipInitialStateSetting = true;
-            return;
-          }
-        }
-      }
+  runtimeFlags.skipInitialStateSetting = false;
+  for (auto entry = buttonList; entry; entry = entry->next) {
+    auto button = entry->button;
+    if (!runtimeFlags.initDone) {
+      setupButtonActions(button);
     }
-  } else {
-    for (auto buttonListElement = buttonList; buttonListElement;
-         buttonListElement = buttonListElement->next) {
-      auto attachedButton = buttonListElement->button;
-      if (attachedButton) {
-        attachedButton->onInit();  // make sure button was initialized
-        if (attachedButton->isMonostable()) {
-          attachedButton->addAction(
-              Supla::TOGGLE, this, Supla::CONDITIONAL_ON_PRESS);
-        } else if (attachedButton->isBistable()) {
-          attachedButton->addAction(Supla::TOGGLE_WITH_POSTPONED_COMM,
-                                    this,
-                                    Supla::CONDITIONAL_ON_CHANGE);
-        } else if (attachedButton->isMotionSensor() ||
-                   attachedButton->isCentral()) {
-          attachedButton->addAction(Supla::TURN_ON, this, Supla::ON_PRESS);
-          attachedButton->addAction(Supla::TURN_OFF, this, Supla::ON_RELEASE);
-          if (!attachedButton->isReady()) {
-            runtimeFlags.skipInitialStateSetting = true;
-          } else {
-            if (attachedButton->getLastState() == Supla::Control::PRESSED) {
-              stateOn = true;
-            } else {
-              stateOn = false;
-            }
-          }
-        }
+    if (button->isMotionSensor() || button->isCentral()) {
+      if (!button->isReady()) {
+        runtimeFlags.skipInitialStateSetting = true;
+      } else {
+        stateOn = button->getLastState() == Supla::Control::PRESSED;
       }
     }
   }
@@ -533,7 +509,11 @@ void Relay::initRelay(bool initOutput) {
     durationTimestamp = 0;
   }
   runtimeFlags.initDone = true;
+  return stateOn;
+}
 
+void Relay::initRelay(bool initOutput) {
+  const bool stateOn = setupInitialState();
   if (!initOutput) {
     return;
   }
@@ -1239,6 +1219,27 @@ void Relay::setStoredTurnOnDurationMs(uint32_t timeMs) {
   storedTurnOnDurationMs = timeMs;
 }
 
+bool Relay::detach(Button *button) {
+  return button && detachButtons(button);
+}
+
+void Relay::detachAll() {
+  detachButtons(nullptr);
+}
+
+bool Relay::detachButtons(Button *button) {
+  Supla::AutoLock lock(
+      runtimeFlags.initDone ? SuplaDevice.getTimerAccessMutex() : nullptr);
+  auto removeActions = [this](ButtonListElement *entry) {
+    if (!runtimeFlags.initDone) {
+      return;
+    }
+    Supla::LocalAction::DeleteActionsBetween(entry->button, this);
+    entry->button->refreshButtonActions(&channel);
+  };
+  return ButtonList::Remove(&buttonList, button, removeActions);
+}
+
 void Relay::attach(Supla::Control::Button *button) {
   if (button == nullptr) {
     return;
@@ -1247,22 +1248,12 @@ void Relay::attach(Supla::Control::Button *button) {
   SUPLA_LOG_DEBUG("Relay[%d] attaching button %d",
                   channel.getChannelNumber(),
                   button->getButtonNumber());
-  auto lastButtonListElement = buttonList;
-  while (lastButtonListElement && lastButtonListElement->next) {
-    lastButtonListElement = lastButtonListElement->next;
-  }
-
-  if (lastButtonListElement) {
-    lastButtonListElement->next = new ButtonListElement;
-    lastButtonListElement = lastButtonListElement->next;
-  } else {
-    lastButtonListElement = new ButtonListElement;
-  }
-
-  lastButtonListElement->button = button;
-
-  if (buttonList == nullptr) {
-    buttonList = lastButtonListElement;
+  Supla::AutoLock lock(
+      runtimeFlags.initDone ? SuplaDevice.getTimerAccessMutex() : nullptr);
+  ButtonList::Append(&buttonList, button);
+  if (runtimeFlags.initDone) {
+    setupButtonActions(button);
+    button->refreshButtonActions();
   }
 }
 

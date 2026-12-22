@@ -15,6 +15,7 @@
 #include <supla/clock/clock.h>
 #include <supla/condition.h>
 #include <supla/condition_getter.h>
+#include <supla/control/button.h>
 #include <supla/control/light_relay.h>
 #include <supla/control/relay.h>
 #include <supla/control/relay_weekly_schedule.h>
@@ -7082,4 +7083,109 @@ TEST_F(RelayFixture, hvacRelatedTest) {
   newValueFromServer.ChannelNumber = 2;
   EXPECT_CALL(ioMock, digitalWrite(gpio3, 0)).Times(1);
   EXPECT_EQ(1, r3.handleNewValueFromServer(&newValueFromServer));
+}
+
+TEST_F(RelayFixture, RemapButtonWithoutReinitializingRelay) {
+  Supla::Control::Button button(10);
+  Supla::Control::Relay relay(1);
+  CountingActionHandler other;
+  button.addAction(Supla::TURN_OFF, other, Supla::CONDITIONAL_ON_PRESS);
+  relay.attach(&button);
+  EXPECT_TRUE(relay.detach(&button));
+  EXPECT_FALSE(relay.detach(nullptr));
+  relay.onInit();
+  button.runAction(Supla::CONDITIONAL_ON_PRESS);
+  EXPECT_FALSE(relay.getChannel()->getValueBool());
+
+  relay.attach(&button);
+  EXPECT_CALL(ioMock, digitalWrite(1, HIGH)).Times(1);
+  button.runAction(Supla::CONDITIONAL_ON_PRESS);
+  EXPECT_TRUE(relay.getChannel()->getValueBool());
+  relay.detachAll();
+  EXPECT_FALSE(relay.detach(&button));
+  button.runAction(Supla::CONDITIONAL_ON_PRESS);
+  EXPECT_EQ(other.count, 3);
+}
+
+TEST_F(RelayFixture, MotionInputWaitsForReadyWithoutDuplicatingActions) {
+  struct Input : Supla::Io::Base {
+    bool ready = false;
+    bool isReady() const override { return ready; }
+    int customDigitalRead(int, uint8_t) override { return HIGH; }
+  } input;
+  Supla::Control::Button button(&input, 2);
+  button.setButtonType(Supla::Control::Button::ButtonType::MOTION_SENSOR);
+  Supla::Control::Relay relay(1);
+  relay.attach(&button);
+  InSequence sequence;
+  EXPECT_CALL(ioMock, digitalWrite(1, HIGH));
+  EXPECT_CALL(ioMock, pinMode(1, OUTPUT));
+  EXPECT_CALL(ioMock, digitalWrite(1, HIGH));
+  EXPECT_CALL(ioMock, digitalWrite(1, LOW));
+  relay.onInit();
+  relay.iterateAlways();
+  EXPECT_FALSE(relay.getChannel()->getValueBool());
+  input.ready = true;
+  relay.iterateAlways();
+  EXPECT_TRUE(relay.getChannel()->getValueBool());
+  button.runAction(Supla::ON_RELEASE);
+  EXPECT_FALSE(relay.getChannel()->getValueBool());
+}
+
+TEST_F(RelayFixture, RemapDuringDebounceIgnoresPressUntilRelease) {
+  Supla::Control::Button button(10);
+  Supla::Control::Relay relay(1);
+  int input = LOW;
+  EXPECT_CALL(ioMock, digitalRead(10))
+      .WillRepeatedly(testing::ReturnPointee(&input));
+  EXPECT_CALL(ioMock, digitalRead(1)).WillRepeatedly(Return(LOW));
+  button.setDebounceDelay(0);
+  button.setSwNoiseFilterDelay(20);
+  button.onInit();
+  relay.onInit();
+
+  auto tick = [&]() {
+    time.advance(30);
+    button.onTimer();
+  };
+  input = HIGH;
+  tick();
+  relay.attach(&button);
+  tick();
+  EXPECT_FALSE(relay.getChannel()->getValueBool());
+  input = LOW;
+  tick();
+  tick();
+  input = HIGH;
+  tick();
+  tick();
+  EXPECT_TRUE(relay.getChannel()->getValueBool());
+}
+
+TEST_F(RelayFixture, DetachingDuringHoldPreservesOtherReleaseHandlers) {
+  Supla::Control::Button button(10);
+  Supla::Control::Relay relay(1);
+  CountingActionHandler other;
+  int input = LOW;
+  EXPECT_CALL(ioMock, digitalRead(10))
+      .WillRepeatedly(testing::ReturnPointee(&input));
+  EXPECT_CALL(ioMock, digitalRead(1)).WillRepeatedly(Return(LOW));
+  button.setDebounceDelay(0);
+  button.setSwNoiseFilterDelay(0);
+  button.setHoldTime(200);
+  button.addAction(Supla::STOP, other, Supla::ON_HOLD_RELEASE);
+  relay.attach(&button);
+  relay.onInit();
+
+  input = HIGH;
+  time.advance(1);
+  button.onTimer();
+  time.advance(250);
+  button.onTimer();
+  ASSERT_TRUE(relay.detach(&button));
+  EXPECT_EQ(other.count, 0);
+  input = LOW;
+  time.advance(1);
+  button.onTimer();
+  EXPECT_EQ(other.count, 1);
 }

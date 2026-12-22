@@ -80,6 +80,12 @@ void AtChannel::setRelatedChannel(uint8_t relatedChannel) {
   setActionTriggerProperties(properties);
 }
 
+void AtChannel::clearRelatedChannel() {
+  auto properties = actionTriggerProperties;
+  properties.relatedChannelNumber = 0;
+  setActionTriggerProperties(properties);
+}
+
 void AtChannel::setDisablesLocalOperation(uint32_t actions) {
   TActionTriggerProperties properties = actionTriggerProperties;
   properties.disablesLocalOperation = actions;

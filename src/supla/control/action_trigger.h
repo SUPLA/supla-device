@@ -94,6 +94,7 @@ class ActionTrigger : public ElementWithChannelActions, public ActionHandler {
   void setRelatedChannel(Channel *);
   void setRelatedChannel(Element &);
   void setRelatedChannel(Channel &);
+  void clearRelatedChannel();
 
   void handleAction(int event, int action) override;
   void activateAction(int action) override;

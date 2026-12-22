@@ -31,7 +31,7 @@ class ManagedRelay : public Relay {
   void purgeEngineConfigOnly();
   void refreshWeeklyScheduleCapabilities();
   bool isWeeklyScheduleConfigUsed() const;
-  void setupButtonActions(Button *button);
+  using Relay::setupButtonActions;
 
   void turnOn(_supla_int_t duration = 0) override;
   void turnOff(_supla_int_t duration = 0) override;
@@ -65,7 +65,8 @@ class ManagedRollerShutter : public RollerShutter {
   // be loaded by the owner before this method is called.
   void loadEngineConfigOnly();
   void purgeEngineConfigOnly();
-  void setupButtonActions(Button *button, bool upButton, bool asInternal);
+  using RollerShutter::removeButtonActions;
+  using RollerShutter::setupButtonActions;
 
   int32_t handleNewValueFromServer(TSD_SuplaChannelNewValue *newValue)
       override;
@@ -122,6 +123,11 @@ class RelayRollerShutterPair : public ElementWithChannelActions {
               ActionTrigger *actionTrigger,
               bool primaryOrUp,
               bool asInternal = true);
+  // Both detach methods also remove manually added actions between the
+  // detached buttons and their assigned outputs. The caller owns the buttons.
+  // Change assignments outside button/timer callbacks.
+  bool detach(Button *button);
+  void detachAll();
 
   Channel *getChannel() override;
   const Channel *getChannel() const override;
@@ -192,6 +198,7 @@ class RelayRollerShutterPair : public ElementWithChannelActions {
   static _supla_int_t primaryFunctions(_supla_int_t relayFunctions,
                                        bool tiltFunctionsEnabled);
 
+  bool detachButtons(Button *button);
   struct ButtonListElement {
     Button *button = nullptr;
     ActionTrigger *actionTrigger = nullptr;
@@ -212,10 +219,6 @@ class RelayRollerShutterPair : public ElementWithChannelActions {
   const ElementWithChannelActions *primaryActiveEngine() const;
   void rebuildButtonActions();
   void rebuildButtonActionsThreadSafe();
-  void appendButton(Button *button,
-                    ActionTrigger *actionTrigger,
-                    bool primaryOrUp,
-                    bool asInternal);
   void setupButtonAction(ButtonListElement *buttonListElement);
   void updateActionTriggerRelatedChannel(ButtonListElement *buttonListElement);
 

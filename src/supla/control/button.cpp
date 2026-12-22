@@ -130,6 +130,46 @@ Button::~Button() {
   }
 }
 
+bool Button::hasPendingRelease() const {
+  return getLastState() == Supla::Control::PRESSED ||
+         (runtimeFlags.conditionalActionsOnClick1 && clickCounter == 1);
+}
+
+void Button::refreshButtonActions(const Channel *detachedChannel) {
+  // Do not carry a click or hold over to the new output.
+  clickCounter = 0;
+  if (isMonostable() && state.isPressedOrPending() &&
+      !runtimeFlags.disabled && !runtimeFlags.suppressActionsUntilRelease &&
+      !runtimeFlags.actionTriggerSuppressActionsUntilRelease) {
+    if (getLastState() == Supla::Control::PRESSED) {
+      // Existing handlers may still need the release, e.g. to stop a motor.
+      waitForRelease();
+      if (detachedChannel && !isEventAlreadyUsed(ON_HOLD_RELEASE, false)) {
+        holdSend = 0;
+      }
+    } else {
+      // The press is still being debounced. Ignore both edges.
+      runtimeFlags.suppressActionsUntilRelease = true;
+    }
+  }
+  evaluateMaxMulticlickValue();
+  for (auto *element = Supla::Element::begin(); element;
+       element = element->next()) {
+    auto *trigger = element->getActionTrigger();
+    if (!trigger || trigger->attachedButton != this) {
+      continue;
+    }
+    if (detachedChannel && trigger->channel.getRelatedChannelNumber() ==
+                               detachedChannel->getChannelNumber() + 1) {
+      trigger->clearRelatedChannel();
+    }
+    if (trigger->buttonBindingsInitialized) {
+      trigger->rebuildForAttachedButton();
+    }
+    break;
+  }
+}
+
 void Button::setTemporaryUnlockDeadline(uint32_t startMs, uint32_t durationMs) {
   temporaryUnlockDeadlineMs = startMs + durationMs;
   runtimeFlags.temporaryUnlockDeadlineActive = durationMs != 0;
@@ -382,9 +422,21 @@ void Button::enableAction(int32_t action,
 
 void Button::setConditionalActionsOnClick1(bool enabled) {
   if (runtimeFlags.conditionalActionsOnClick1 != enabled) {
-    // Reconfiguration must not replay an edge collected under the old policy.
+    // Removing the other direction can end click mode while a motor STOP
+    // is waiting for its timeout. Discard all other pending clicks.
+    const bool release = !enabled && clickCounter == 1 &&
+                         getLastState() == Supla::Control::RELEASED &&
+                         !runtimeFlags.disabled &&
+                         !runtimeFlags.actionTriggerModeLocked;
     clickCounter = 0;
     holdSend = 0;
+    if (release) {
+      runAction(Supla::CONDITIONAL_ON_RELEASE,
+                {Supla::UP_STOP, Supla::DOWN_STOP});
+      runAction(Supla::CONDITIONAL_ON_RELEASE,
+                {Supla::INTERNAL_BUTTON_UP_STOP,
+                 Supla::INTERNAL_BUTTON_DOWN_STOP});
+    }
   }
   runtimeFlags.conditionalActionsOnClick1 = enabled;
   evaluateMaxMulticlickValue();

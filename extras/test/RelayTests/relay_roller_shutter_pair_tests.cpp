@@ -770,7 +770,7 @@ TEST_F(RelayRollerShutterPairFixture,
 }
 
 TEST_F(RelayRollerShutterPairFixture,
-       SeparatelyAttachedActionTriggerRebuildsOnServerConfigAfterModeSwitch) {
+       SeparatelyAttachedActionTriggerFollowsRuntimeModeSwitch) {
   Supla::Control::Button primaryButton(button0Gpio);
   Supla::Control::Button secondaryButton(button1Gpio);
   Supla::Control::RelayRollerShutterPair pair(gpio0, gpio1, true, true);
@@ -790,6 +790,9 @@ TEST_F(RelayRollerShutterPairFixture,
   EXPECT_CALL(ioMock, digitalWrite(gpio0, 0)).Times(testing::AtLeast(1));
   EXPECT_CALL(ioMock, digitalWrite(gpio1, 0)).Times(testing::AtLeast(1));
   pair.setDefaultFunction(SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND);
+
+  EXPECT_EQ(actionTriggerProperties(&primaryAt)->disablesLocalOperation,
+            SUPLA_ACTION_CAP_HOLD | SUPLA_ACTION_CAP_SHORT_PRESS_x1);
 
   TSD_ChannelConfig config = {};
   config.ConfigType = SUPLA_CONFIG_TYPE_DEFAULT;
@@ -1246,4 +1249,59 @@ TEST_F(RelayRollerShutterPairFixture,
   EXPECT_EQ(sizeof(TChannelConfig_RollerShutter), size);
   EXPECT_EQ(5000, channelConfig.OpeningTimeMS);
   EXPECT_EQ(5000, channelConfig.ClosingTimeMS);
+}
+
+TEST_F(RelayRollerShutterPairFixture, RemapButtonKeepsAtAndOtherButton) {
+  Supla::Control::Button first(button0Gpio);
+  Supla::Control::Button second(button1Gpio);
+  Supla::Control::RelayRollerShutterPair pair(gpio0, gpio1);
+  Supla::Control::ActionTrigger at;
+  at.setAlwaysUseOnClick1();
+  pair.attach(&first, &at, true);
+  pair.attach(&second, false);
+  expectButtonInit();
+  expectRelayInitOff();
+  pair.onInit();
+  at.onInit();
+
+  ASSERT_TRUE(pair.detach(&first));
+  EXPECT_FALSE(pair.detach(&first));
+  EXPECT_EQ(actionTriggerProperties(&at)->relatedChannelNumber, 0);
+  EXPECT_EQ(actionTriggerProperties(&at)->disablesLocalOperation, 0);
+  EXPECT_NE(first.getHandlerForClient(&at, Supla::ON_CLICK_1), nullptr);
+  first.runAction(Supla::ON_CLICK_1);
+  EXPECT_FALSE(pair.getChannel()->getValueBool());
+  EXPECT_CALL(ioMock, digitalWrite(gpio1, HIGH)).Times(2);
+  second.runAction(Supla::CONDITIONAL_ON_PRESS);
+
+  pair.attach(&first, &at, false);
+  EXPECT_EQ(actionTriggerProperties(&at)->relatedChannelNumber,
+            pair.getSecondaryChannelNumber() + 1);
+  first.runAction(Supla::ON_CLICK_1);
+  pair.detachAll();
+  EXPECT_EQ(actionTriggerProperties(&at)->relatedChannelNumber, 0);
+  second.runAction(Supla::CONDITIONAL_ON_PRESS);
+  first.runAction(Supla::ON_CLICK_1);
+}
+
+TEST_F(RelayRollerShutterPairFixture, DetachedButtonsStayOffAfterModeSwitch) {
+  Supla::Control::Button first(button0Gpio);
+  Supla::Control::Button second(button1Gpio);
+  Supla::Control::RelayRollerShutterPair pair(gpio0, gpio1, true, false);
+  pair.attach(&first, &second);
+  pair.attach(&first, false);
+  EXPECT_TRUE(pair.detach(&first));
+  EXPECT_CALL(ioMock, pinMode(button1Gpio, INPUT));
+  EXPECT_CALL(ioMock, digitalRead(button1Gpio)).WillOnce(Return(LOW));
+  expectRelayInitOff();
+  pair.onInit();
+  EXPECT_TRUE(pair.detach(&second));
+
+  EXPECT_CALL(ioMock, digitalWrite(gpio0, LOW)).Times(testing::AtLeast(1));
+  EXPECT_CALL(ioMock, digitalWrite(gpio1, LOW)).Times(testing::AtLeast(1));
+  pair.setDefaultFunction(SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER);
+  first.runAction(Supla::CONDITIONAL_ON_PRESS);
+  second.runAction(Supla::CONDITIONAL_ON_PRESS);
+  pair.onTimer();
+  EXPECT_FALSE(pair.getRollerShutter()->inMove());
 }

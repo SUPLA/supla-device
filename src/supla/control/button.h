@@ -84,6 +84,10 @@ class Button : public SimpleButton, public ActionHandler {
   void enableButton();
   void waitForRelease();
 
+  // Refresh click recognition and the attached AT after a runtime remap.
+  void refreshButtonActions(const Channel *detachedChannel = nullptr);
+  bool hasPendingRelease() const;
+
   uint32_t getLastStateChange() const;
 
   void setAllowHoldOnPowerOn(bool allow) {

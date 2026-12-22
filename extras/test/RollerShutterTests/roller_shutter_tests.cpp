@@ -2132,3 +2132,63 @@ TEST_F(RollerShutterFixture,
     EXPECT_EQ(gpio.level(gpioDown), LOW);
   }
 }
+
+TEST_F(RollerShutterFixture, DetachingHeldButtonStopsAndAllowsReassignment) {
+  Supla::Control::Button button(10);
+  Supla::Control::RollerShutter rs(gpioUp, gpioDown, true, true);
+  expectOutputsOff(LOW);
+  rs.onInit();
+  EXPECT_CALL(ioMock, pinMode(10, INPUT));
+  EXPECT_CALL(ioMock, digitalRead(10)).WillOnce(Return(HIGH));
+  rs.attach(&button, true, true);
+  button.runAction(Supla::ON_HOLD);
+  EXPECT_EQ(rs.getTargetPosition(), MOVE_UP_POSITION);
+  EXPECT_TRUE(rs.detach(&button));
+  EXPECT_EQ(rs.getTargetPosition(), STOP_REQUEST);
+  EXPECT_EQ(button.getMaxMulticlickValue(), 0);
+  button.runAction(Supla::ON_HOLD);
+  EXPECT_EQ(rs.getTargetPosition(), STOP_REQUEST);
+  rs.attach(&button, false, true);
+  button.runAction(Supla::ON_HOLD);
+  EXPECT_EQ(rs.getTargetPosition(), MOVE_DOWN_POSITION);
+  rs.detachAll();
+  EXPECT_FALSE(rs.detach(&button));
+}
+
+TEST_F(RollerShutterFixture, RemapBeforeHoldWaitsForANewPress) {
+  Supla::Control::Button button(10);
+  Supla::Control::RollerShutter rs(gpioUp, gpioDown, true, true);
+  int input = LOW;
+  EXPECT_CALL(ioMock, pinMode(10, INPUT));
+  EXPECT_CALL(ioMock, digitalRead(10))
+      .WillRepeatedly(testing::ReturnPointee(&input));
+  expectOutputsOff(LOW);
+  button.setDebounceDelay(0);
+  button.setSwNoiseFilterDelay(0);
+  button.setHoldTime(200);
+  rs.attach(&button, true, true);
+  rs.onInit();
+
+  auto tick = [&](int ms) {
+    time.advance(ms);
+    button.onTimer();
+  };
+  input = HIGH;
+  tick(1);
+  ASSERT_TRUE(rs.detach(&button));
+  rs.attach(&button, false, true);
+  const auto target = rs.getTargetPosition();
+  tick(250);
+  EXPECT_EQ(rs.getTargetPosition(), target);
+  input = LOW;
+  tick(1);
+  EXPECT_EQ(rs.getTargetPosition(), target);
+
+  input = HIGH;
+  tick(1);
+  tick(250);
+  EXPECT_EQ(rs.getTargetPosition(), MOVE_DOWN_POSITION);
+  input = LOW;
+  tick(1);
+  EXPECT_EQ(rs.getTargetPosition(), STOP_REQUEST);
+}

@@ -94,6 +94,11 @@ class Relay : public ChannelElement, public ActionHandler {
   virtual void toggle(_supla_int_t duration = 0);
 
   void attach(Supla::Control::Button *);
+  // Both detach methods also remove manually added actions between the
+  // detached buttons and their assigned outputs. The caller owns the buttons.
+  // Change assignments outside button/timer callbacks.
+  bool detach(Button *button);
+  void detachAll();
 
   void handleAction(int event, int action) override;
 
@@ -256,11 +261,14 @@ class Relay : public ChannelElement, public ActionHandler {
 
  protected:
   void initRelay(bool initOutput);
+  void setupButtonActions(Button *button);
+  bool setupInitialState();
   Relay(Supla::Io::IoPin outputPin,
         _supla_int_t functions,
         Supla::Channel &externalChannel,
         ElementMode mode);
 
+  bool detachButtons(Button *button);
   struct ButtonListElement {
     Supla::Control::Button *button = nullptr;
     ButtonListElement *next = nullptr;

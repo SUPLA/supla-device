@@ -5,8 +5,11 @@
 #include <supla/protocol/mqtt/relay_mqtt.h>
 #include <supla/control/remote_action.h>
 
+#include <SuplaDevice.h>
 #include <supla/actions.h>
+#include <supla/auto_lock.h>
 #include <supla/control/button.h>
+#include <supla/control/button_list.h>
 #include <supla/io.h>
 #include <supla/local_action.h>
 #include <supla/log_wrapper.h>
@@ -140,12 +143,7 @@ RollerShutterInterface::RollerShutterInterface(
 }
 
 RollerShutterInterface::~RollerShutterInterface() {
-  ButtonListElement *currentElement = buttonList;
-  while (currentElement) {
-    ButtonListElement *nextElement = currentElement->next;
-    delete currentElement;
-    currentElement = nextElement;
-  }
+  ButtonList::Remove(&buttonList, nullptr, [](ButtonListElement *) {});
 }
 
 bool RollerShutterInterface::isFunctionSupported(
@@ -185,8 +183,11 @@ bool RollerShutterInterface::isFunctionSupported(
 }
 
 void RollerShutterInterface::onInit() {
-  for (auto button = buttonList; button; button = button->next) {
-    setupButtonActions(button->button, button->upButton, button->asInternal);
+  if (!buttonActionsInitialized) {
+    for (auto entry = buttonList; entry; entry = entry->next) {
+      setupButtonActions(entry->button, entry->upButton, entry->asInternal);
+    }
+    buttonActionsInitialized = true;
   }
   iterateAlways();
 }
@@ -1003,6 +1004,49 @@ uint32_t RollerShutterInterface::getTiltControlType() const {
   return tiltConfig.tiltControlType;
 }
 
+bool RollerShutterInterface::detach(Button *button) {
+  return button && detachButtons(button);
+}
+
+void RollerShutterInterface::detachAll() {
+  detachButtons(nullptr);
+}
+
+void RollerShutterInterface::removeButtonActions(Button *button) {
+  // The release that stops the motor may still be waiting for a click timeout.
+  if (button->hasPendingRelease()) {
+    auto event = button->isBistable() ? Supla::CONDITIONAL_ON_RELEASE
+                                      : Supla::ON_HOLD_RELEASE;
+    auto release = button->getHandlerForClient(this, event);
+    if (release && release->isEnabled()) {
+      // Only replay a STOP, never a custom action on the same event.
+      switch (release->action) {
+        case STOP:
+        case UP_STOP:
+        case DOWN_STOP:
+        case INTERNAL_BUTTON_UP_STOP:
+        case INTERNAL_BUTTON_DOWN_STOP:
+          handleAction(event, release->action);
+          break;
+      }
+    }
+  }
+  Supla::LocalAction::DeleteActionsBetween(button, this);
+  button->refreshButtonActions(&channel);
+}
+
+bool RollerShutterInterface::detachButtons(Button *button) {
+  Supla::AutoLock lock(
+      buttonActionsInitialized ? SuplaDevice.getTimerAccessMutex() : nullptr);
+  auto removeActions = [this](ButtonListElement *entry) {
+    if (!buttonActionsInitialized) {
+      return;
+    }
+    removeButtonActions(entry->button);
+  };
+  return ButtonList::Remove(&buttonList, button, removeActions);
+}
+
 void RollerShutterInterface::attach(Supla::Control::Button *up,
                                     Supla::Control::Button *down) {
   attach(up, true, true);
@@ -1021,24 +1065,14 @@ void RollerShutterInterface::attach(Supla::Control::Button *button,
                   button->getButtonNumber(),
                   upButton ? "up" : "down",
                   asInternal ? "internal" : "external");
-  auto lastButtonListElement = buttonList;
-  while (lastButtonListElement && lastButtonListElement->next) {
-    lastButtonListElement = lastButtonListElement->next;
-  }
-
-  if (lastButtonListElement) {
-    lastButtonListElement->next = new ButtonListElement;
-    lastButtonListElement = lastButtonListElement->next;
-  } else {
-    lastButtonListElement = new ButtonListElement;
-  }
-
-  lastButtonListElement->button = button;
-  lastButtonListElement->upButton = upButton;
-  lastButtonListElement->asInternal = asInternal;
-
-  if (buttonList == nullptr) {
-    buttonList = lastButtonListElement;
+  Supla::AutoLock lock(
+      buttonActionsInitialized ? SuplaDevice.getTimerAccessMutex() : nullptr);
+  auto entry = ButtonList::Append(&buttonList, button);
+  entry->upButton = upButton;
+  entry->asInternal = asInternal;
+  if (buttonActionsInitialized) {
+    setupButtonActions(button, upButton, asInternal);
+    button->refreshButtonActions();
   }
 }
 

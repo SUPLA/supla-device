@@ -226,6 +226,11 @@ class RollerShutterInterface : public ChannelElement, public ActionHandler {
 
   void attach(Supla::Control::Button *up, Supla::Control::Button *down);
   void attach(Supla::Control::Button *button, bool upButton, bool asInternal);
+  // Both detach methods also remove manually added actions between the
+  // detached buttons and their assigned outputs. The caller owns the buttons.
+  // Change assignments outside button/timer callbacks.
+  bool detach(Button *button);
+  void detachAll();
 
   virtual void triggerCalibration();
   void setCalibrationNeeded();
@@ -329,6 +334,8 @@ class RollerShutterInterface : public ChannelElement, public ActionHandler {
   void validateTiltConfigAfterLoad();
   void purgeRollerShutterConfigOnly();
 
+  bool detachButtons(Button *button);
+  void removeButtonActions(Button *button);
   struct ButtonListElement {
     Supla::Control::Button *button = nullptr;
     bool asInternal = true;
@@ -379,6 +386,7 @@ class RollerShutterInterface : public ChannelElement, public ActionHandler {
   int8_t targetTilt = UNKNOWN_POSITION;          // 0-100
   int16_t lastPositionBeforeMovement = UNKNOWN_POSITION;  // 0-100
   int16_t lastTiltBeforeMovement = UNKNOWN_POSITION;      // 0-100
+  bool buttonActionsInitialized = false;
   bool newTargetPositionAvailable = false;
   bool invalidTiltOnlyCommandWarningLogged = false;
 

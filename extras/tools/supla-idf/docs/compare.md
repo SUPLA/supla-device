@@ -139,9 +139,9 @@ The matrix runner does not clone, fetch, clean, modify, or delete a producer
 checkout.  Both source snapshots and all build trees are output-owned;
 `--cleanup` only removes those output-owned snapshots and build trees;
 the compact `artifacts/` and `normalized/` directories remain available.
-For local dirty worktrees the compatibility command snapshots the current
-files (including untracked files) and excludes only `.git` and generated
-`build`/`build_*` directories.  CI should still use clean, pinned checkouts
+Both checkouts follow the [isolated build rules](build.md#isolated-builds).
+Local edits to tracked files are included. Use `git add` for new sources.
+CI should still use clean, pinned checkouts
 and pin all three repository commits plus the ESP-IDF image or commit.
 
 ## Verification scope

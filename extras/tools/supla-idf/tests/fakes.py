@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
 from typing import IO, Mapping, Sequence
 
 from supla_tools.command import CommandResult
 from supla_tools.paths import DATA_ACT_REPORTS, DEVICE_DATA_ARCHIVE
+
+
+def track_project(project: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    subprocess.run(["git", "-C", str(project), "add", "--", "."], check=True)
 
 
 def write_required_board_artifacts(board: Path) -> None:

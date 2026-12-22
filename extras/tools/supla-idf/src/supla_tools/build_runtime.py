@@ -48,16 +48,37 @@ def validate_board_review(snapshot: Path, board: Path, version: VersionResolutio
 
 
 def snapshot_sources(source: Path, destination: Path, *, private_file: Path | None = None) -> None:
-    """Copy sources, dereferencing links so writes cannot follow them back."""
-    shutil.copytree(
-        source, destination, symlinks=False,
-        ignore=lambda directory, names: {
-            name for name in names
-            if name == ".git" or name == "build" or name.startswith("build_")
-            or (name == "firmware" and Path(directory) == source)
-            or (private_file is not None and (Path(directory) / name).resolve() == private_file)
-        },
+    """Copy current tracked files without retaining links into the worktree."""
+    source = source.resolve()
+    result = subprocess.run(
+        ["git", "-C", str(source), "ls-files", "-z", "--cached", "--recurse-submodules", "--", "."],
+        capture_output=True,
     )
+    if result.returncode:
+        raise OSError(f"Cannot list tracked Git files in {source}: {os.fsdecode(result.stderr).strip()}")
+
+    tracked = set()
+    for name in result.stdout.split(b"\0"):
+        if not name:
+            continue
+        relative = Path(os.fsdecode(name))
+        if relative.parts[0] == "firmware" or any(
+            part == "build" or part.startswith("build_") for part in relative.parts[:-1]
+        ):
+            continue
+        tracked.add(source / relative)
+    if private_file is not None:
+        tracked.discard(private_file.resolve())
+
+    destination.mkdir(mode=0o700, parents=True)
+    for path in tracked:
+        # Only dereference links to files included in this snapshot.
+        resolved = path.resolve()
+        if resolved not in tracked or not resolved.is_file():
+            continue
+        target = destination / path.relative_to(source)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(resolved, target)
 
 
 def _write_git_blob(reader: BinaryIO, writer: BinaryIO, revision: bytes, target: Path) -> None:

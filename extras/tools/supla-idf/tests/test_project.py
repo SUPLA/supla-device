@@ -11,6 +11,7 @@ import zipfile
 
 import pytest
 
+from fakes import track_project
 from supla_tools.manifest import ManifestError
 from supla_tools.project import product_from_directory, project_inputs, select_manifest
 from test_package import _inputs
@@ -96,6 +97,7 @@ def test_external_project_build_package_and_verify_with_stub_idf():
         source.write_text('void app_main(void) { SuplaDevice.setSwVersion("26.11" ""); }\n')
         (board / "version.txt").write_text("abc_board_sw_v4\n")
         (board / "CHANGELOG.md").write_text("## 26.11 v4\n\n- Original changelog.\n")
+        track_project(project)
         env = dict(os.environ, ABC_BUILD_FIXTURE=str(fixture), TMPDIR=str(root))
         scanner = root / "esp-idf-sbom"
         scanner.write_text(

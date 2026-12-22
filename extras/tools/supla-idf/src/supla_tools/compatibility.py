@@ -157,7 +157,7 @@ def _prepare_output_root(path: Path) -> None:
         raise CompatibilityError(
             f"comparison output is not toolkit-owned and is not empty: {path}"
         )
-    path.mkdir(parents=True, exist_ok=True)
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not marker.exists():
         marker.write_text("supla-idf-tools compatibility\n", encoding="utf-8")
 

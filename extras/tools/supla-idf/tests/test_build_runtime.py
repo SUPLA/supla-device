@@ -11,7 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
 
-from supla_tools.build import BuildError, plan_build, run_build
+from fakes import track_project
+from supla_tools.build import BuildError, _prepare_output, plan_build, run_build
 from supla_tools.build_runtime import limited_environment, snapshot_sources
 from supla_tools.package import PackageError, _archive_payload, _write_archive
 from test_build import _manifest, _project
@@ -55,9 +56,48 @@ class RuntimeTests(unittest.TestCase):
             source.mkdir()
             (source / "original").write_text("keep")
             (source / "linked").symlink_to(source / "original")
+            track_project(source)
             snapshot_sources(source, root / "copy")
+            self.assertEqual((root / "copy" / "linked").read_text(), "keep")
             (root / "copy" / "linked").write_text("changed")
             self.assertEqual((source / "original").read_text(), "keep")
+
+    def test_snapshot_only_copies_tracked_non_private_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            source.mkdir()
+            with self.assertRaisesRegex(OSError, "Git"):
+                snapshot_sources(source, root / "copy")
+            (source / ".gitignore").write_text("*.bin\n")
+            (source / "deleted").touch()
+            (source / "main file.c").write_text("indexed")
+            private = source / "targets.json"
+            private.touch()
+            (source / "linked-private").symlink_to(private)
+            (source / "linked-secret").symlink_to("secret.bin")
+            track_project(source)
+            (source / "deleted").unlink()
+            (source / "main file.c").write_text("edited")
+            (source / "secret.bin").touch()
+            (source / "untracked").touch()
+            copy = root / "copy"
+            snapshot_sources(source, copy, private_file=private)
+            self.assertEqual({p.name for p in copy.iterdir()}, {".gitignore", "main file.c"})
+            self.assertEqual((copy / "main file.c").read_text(), "edited")
+
+    def test_only_new_output_directories_are_made_private(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "output"
+            previous = os.umask(0o022)
+            try:
+                _prepare_output(output)
+            finally:
+                os.umask(previous)
+            self.assertEqual(output.stat().st_mode & 0o777, 0o700)
+            output.chmod(0o750)
+            _prepare_output(output)
+            self.assertEqual(output.stat().st_mode & 0o777, 0o750)
 
     def test_wrong_sdk_version_stops_before_build_or_output_creation(self):
         with tempfile.TemporaryDirectory() as temporary:

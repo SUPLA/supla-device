@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from fakes import write_required_board_artifacts
+from fakes import track_project, write_required_board_artifacts
 from supla_tools.cli import main
 from supla_tools.command import CommandRunner
 from supla_tools.compatibility import (
@@ -79,6 +79,7 @@ def _project(root: Path) -> tuple[Path, Path, Path]:
         encoding="utf-8",
     )
     build_script.chmod(build_script.stat().st_mode | stat.S_IXUSR)
+    track_project(project)
     supla = root / "supla-device"
     supla.mkdir()
     idf = root / "esp-idf"
@@ -175,6 +176,7 @@ class CompatibilityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             project, supla, idf = _project(root)
+            (project / "fixture-board/main.cpp").write_text("// local edit")
             (project / "local-note.txt").write_text("keep this file\n", encoding="utf-8")
             output = root / "comparison"
             plan = plan_compatibility(
@@ -187,8 +189,9 @@ class CompatibilityTests(unittest.TestCase):
             self.assertTrue(execution.builds_ok)
             self.assertEqual(len(execution.comparison.identical), 8)
             self.assertEqual(original_note, "keep this file\n")
-            self.assertTrue((output / "legacy-checkout" / "local-note.txt").is_file())
-            self.assertTrue((output / "toolkit-checkout" / "local-note.txt").is_file())
+            for checkout in ("legacy-checkout", "toolkit-checkout"):
+                self.assertFalse((output / checkout / "local-note.txt").exists())
+                self.assertEqual((output / checkout / "fixture-board/main.cpp").read_text(), "// local edit")
             self.assertFalse((project / "fixture-board" / "generated-by-idf").exists())
             self.assertTrue((output / "normalized" / "legacy" / "partitions.csv").is_file())
 

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from fakes import write_required_board_artifacts
+from fakes import track_project, write_required_board_artifacts
 from supla_tools.build import BuildError, plan_build, plan_pinned_build, run_build
 from supla_tools.cli import main
 from supla_tools.development import _verify_device_data, plan_local_debug
@@ -374,6 +374,7 @@ class BuildTests(unittest.TestCase):
             _project(project)
             lock = project / "board" / "dependencies.lock"
             lock.write_text("fixture lock\n", encoding="utf-8")
+            track_project(project)
             dependency = root / "supla-device"
             dependency.mkdir()
             idf = root / "esp-idf"
@@ -472,6 +473,29 @@ class BuildTests(unittest.TestCase):
             hashlib.sha256(b"fixture lock\n").hexdigest(),
         )
         self.assertEqual(result_metadata["result"]["stdout"].strip(), "fake idf")
+
+    def test_isolated_build_skips_lock_linked_outside_project(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = root / "project"
+            project.mkdir()
+            _project(project)
+            private = root / "private"
+            private.write_text("private data")
+            (project / "board/dependencies.lock").symlink_to(private)
+            track_project(project)
+            script = root / "idf/tools/idf.py"
+            script.parent.mkdir(parents=True)
+            script.write_text("#!/usr/bin/env python3\nprint('ESP-IDF v6.0.2')\n")
+            script.chmod(0o755)
+            plan = plan_build(
+                _manifest(), "board", project, root / "output",
+                supla_device_dir=project, idf_path=script.parent.parent,
+            )
+            execution = run_build(plan)
+            self.assertEqual(execution.result.returncode, 0)
+            self.assertFalse(plan.dependencies_lock_path.exists())
+            self.assertIsNone(execution.provenance["producer"]["dependencies_lock"]["sha256"])
 
     def test_existing_unowned_output_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as temporary:

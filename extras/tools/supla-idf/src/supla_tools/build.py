@@ -395,7 +395,7 @@ def _prepare_output(output: Path) -> None:
         raise BuildError(
             f"Output directory is not toolkit-owned and is not empty: {output}"
         )
-    output.mkdir(parents=True, exist_ok=True)
+    output.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not marker.exists():
         marker.write_text("supla-idf-tools\n", encoding="utf-8")
 
@@ -738,7 +738,6 @@ def run_build(
     process_environment = dict(os.environ if environment is None else environment)
     process_environment.update(plan.environment)
     validate_idf_version(plan, process_environment)
-    provenance = _collect_provenance(plan)
     supla_version = None
     sbom_executable = None
     if pinned_release:
@@ -755,27 +754,30 @@ def run_build(
     _prepare_output(plan.output_dir)
     if before_compile is not None:
         before_compile(plan)
-    prepare_build_configuration(plan)
-    plan_metadata = plan.output_dir / "build-plan.json"
-    plan_metadata_value = plan.to_dict()
-    plan_metadata_value["provenance"] = provenance
-    plan_metadata_value["pinned_release"] = pinned_release
-    _write_json(plan_metadata, plan_metadata_value)
     source_project = plan.project_dir
     board_dir = plan.board_dir
-    if pinned_release:
-        plan_metadata_value["execution_supla_device_dir"] = plan.environment["SUPLA_DEVICE_PATH"]
-        plan_metadata_value["execution_command"] = list(plan.command)
-        plan_metadata_value["supla_device_version"] = supla_version
-        assert plan.manifest_path is not None
-        plan_metadata_value["pinned_manifest"] = plan.manifest_path.relative_to(source_project).as_posix()
-    elif isolate:
+    if isolate and not pinned_release:
         snapshot = plan.output_dir / "source-checkout"
         if snapshot.exists():
             raise BuildError(f"source snapshot already exists; use a fresh output directory: {snapshot}")
         snapshot_sources(plan.project_dir, snapshot, private_file=private_targets_file)
         source_project = snapshot
         board_dir = snapshot / plan.board_dir.relative_to(plan.project_dir)
+    # Seed and hash dependencies.lock from the same tree used by idf.py.
+    input_plan = replace(plan, board_dir=board_dir)
+    provenance = _collect_provenance(input_plan)
+    prepare_build_configuration(input_plan)
+    plan_metadata = plan.output_dir / "build-plan.json"
+    plan_metadata_value = plan.to_dict()
+    plan_metadata_value["provenance"] = provenance
+    plan_metadata_value["pinned_release"] = pinned_release
+    _write_json(plan_metadata, plan_metadata_value)
+    if pinned_release:
+        plan_metadata_value["execution_supla_device_dir"] = plan.environment["SUPLA_DEVICE_PATH"]
+        plan_metadata_value["execution_command"] = list(plan.command)
+        plan_metadata_value["supla_device_version"] = supla_version
+        assert plan.manifest_path is not None
+        plan_metadata_value["pinned_manifest"] = plan.manifest_path.relative_to(source_project).as_posix()
     ota_product = plan.manifest.products[plan.product]
     ota_metadata: dict[str, object] = {
         "identity": None if ota_product.ota is None else ota_product.ota.to_dict(),

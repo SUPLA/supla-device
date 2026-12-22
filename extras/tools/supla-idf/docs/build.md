@@ -80,9 +80,16 @@ before operating. `dev-data-erase` erases the whole partition, and
 
 ## Isolated builds
 
-The producer sources are copied to the build workspace. Generated files and
-Component Manager state stay in that workspace. Specify a fresh output
-directory for each isolated build.
+An isolated local build requires a Git checkout. It copies tracked producer
+files from the working tree, including local edits and initialized submodules.
+Use `git add` for new sources. Untracked files, deleted files, generated
+build directories, the top-level `firmware/` directory and the private targets
+file are skipped. A symlink is copied as a regular file only if its target
+is also a tracked file included in the snapshot.
+
+Generated files and Component Manager state stay in the workspace. Specify a
+fresh output directory for each isolated build. New output directories use
+mode `0700`. Existing directories keep their permissions.
 
 Use `supla-idf build abc_board --profile debug --package` to produce the two
 debug ZIPs in the producer's `firmware/` directory. Existing ZIP names stop

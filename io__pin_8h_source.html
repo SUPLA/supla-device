@@ -185,22 +185,26 @@ $(function(){ initResizable(false); });
 <div class="line"><a id="l00091" name="l00091"></a><span class="lineno">   91</span>  <span class="keywordtype">void</span> setPwmResolutionBits(uint8_t resolutionBits);</div>
 <div class="line"><a id="l00092" name="l00092"></a><span class="lineno">   92</span>  <span class="keywordtype">void</span> setPwmFrequency(uint32_t frequencyHz);</div>
 <div class="line"><a id="l00093" name="l00093"></a><span class="lineno">   93</span>  <span class="keywordtype">void</span> configureAnalogOutput(<span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
-<div class="line"><a id="l00094" name="l00094"></a><span class="lineno">   94</span>  <span class="keywordtype">void</span> pinMode(<span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
-<div class="line"><a id="l00095" name="l00095"></a><span class="lineno">   95</span>  <span class="keywordtype">int</span> digitalRead(<span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
-<div class="line"><a id="l00096" name="l00096"></a><span class="lineno">   96</span>  <span class="keywordtype">void</span> digitalWrite(uint8_t value, <span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
-<div class="line"><a id="l00097" name="l00097"></a><span class="lineno">   97</span>  <span class="keywordtype">void</span> analogWrite(<span class="keywordtype">int</span> value, <span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
-<div class="line"><a id="l00098" name="l00098"></a><span class="lineno">   98</span>  uint8_t pwmResolutionBits() <span class="keyword">const</span>;</div>
-<div class="line"><a id="l00099" name="l00099"></a><span class="lineno">   99</span>  uint32_t pwmMaxValue() <span class="keyword">const</span>;</div>
-<div class="line"><a id="l00100" name="l00100"></a><span class="lineno">  100</span>  <span class="keywordtype">void</span> writeActive(<span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
-<div class="line"><a id="l00101" name="l00101"></a><span class="lineno">  101</span>  <span class="keywordtype">void</span> writeInactive(<span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
-<div class="line"><a id="l00102" name="l00102"></a><span class="lineno">  102</span>  <span class="keywordtype">bool</span> readActive(<span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
-<div class="line"><a id="l00103" name="l00103"></a><span class="lineno">  103</span>};</div>
+<div class="line"><a id="l00094" name="l00094"></a><span class="lineno">   94</span>  <span class="comment">// Set the logical state before and after enabling the output.</span></div>
+<div class="line"><a id="l00095" name="l00095"></a><span class="lineno">   95</span>  <span class="keywordtype">void</span> initOutput(<span class="keywordtype">bool</span> active = <span class="keyword">false</span>, <span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
+<div class="line"><a id="l00096" name="l00096"></a><span class="lineno">   96</span>  <span class="comment">// For callers that perform the final write themselves (e.g. Relay).</span></div>
+<div class="line"><a id="l00097" name="l00097"></a><span class="lineno">   97</span>  <span class="keywordtype">void</span> prepareOutput(<span class="keywordtype">bool</span> active, <span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
+<div class="line"><a id="l00098" name="l00098"></a><span class="lineno">   98</span>  <span class="keywordtype">void</span> pinMode(<span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
+<div class="line"><a id="l00099" name="l00099"></a><span class="lineno">   99</span>  <span class="keywordtype">int</span> digitalRead(<span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
+<div class="line"><a id="l00100" name="l00100"></a><span class="lineno">  100</span>  <span class="keywordtype">void</span> digitalWrite(uint8_t value, <span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
+<div class="line"><a id="l00101" name="l00101"></a><span class="lineno">  101</span>  <span class="keywordtype">void</span> analogWrite(<span class="keywordtype">int</span> value, <span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
+<div class="line"><a id="l00102" name="l00102"></a><span class="lineno">  102</span>  uint8_t pwmResolutionBits() <span class="keyword">const</span>;</div>
+<div class="line"><a id="l00103" name="l00103"></a><span class="lineno">  103</span>  uint32_t pwmMaxValue() <span class="keyword">const</span>;</div>
+<div class="line"><a id="l00104" name="l00104"></a><span class="lineno">  104</span>  <span class="keywordtype">void</span> writeActive(<span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
+<div class="line"><a id="l00105" name="l00105"></a><span class="lineno">  105</span>  <span class="keywordtype">void</span> writeInactive(<span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
+<div class="line"><a id="l00106" name="l00106"></a><span class="lineno">  106</span>  <span class="keywordtype">bool</span> readActive(<span class="keywordtype">int</span> channelNumber = -1) <span class="keyword">const</span>;</div>
+<div class="line"><a id="l00107" name="l00107"></a><span class="lineno">  107</span>};</div>
 </div>
-<div class="line"><a id="l00104" name="l00104"></a><span class="lineno">  104</span> </div>
-<div class="line"><a id="l00105" name="l00105"></a><span class="lineno">  105</span>}  <span class="comment">// namespace Io</span></div>
-<div class="line"><a id="l00106" name="l00106"></a><span class="lineno">  106</span>}  <span class="comment">// namespace Supla</span></div>
-<div class="line"><a id="l00107" name="l00107"></a><span class="lineno">  107</span> </div>
-<div class="line"><a id="l00108" name="l00108"></a><span class="lineno">  108</span><span class="preprocessor">#endif  </span><span class="comment">// SRC_SUPLA_IO_IO_PIN_H_</span></div>
+<div class="line"><a id="l00108" name="l00108"></a><span class="lineno">  108</span> </div>
+<div class="line"><a id="l00109" name="l00109"></a><span class="lineno">  109</span>}  <span class="comment">// namespace Io</span></div>
+<div class="line"><a id="l00110" name="l00110"></a><span class="lineno">  110</span>}  <span class="comment">// namespace Supla</span></div>
+<div class="line"><a id="l00111" name="l00111"></a><span class="lineno">  111</span> </div>
+<div class="line"><a id="l00112" name="l00112"></a><span class="lineno">  112</span><span class="preprocessor">#endif  </span><span class="comment">// SRC_SUPLA_IO_IO_PIN_H_</span></div>
 <div class="ttc" id="aclassSupla_1_1Io_1_1Base_html"><div class="ttname"><a href="classSupla_1_1Io_1_1Base.html">Supla::Io::Base</a></div><div class="ttdef"><b>Definition</b> io.h:23</div></div>
 <div class="ttc" id="astructSupla_1_1Io_1_1IoPin_html"><div class="ttname"><a href="structSupla_1_1Io_1_1IoPin.html">Supla::Io::IoPin</a></div><div class="ttdef"><b>Definition</b> io_pin.h:14</div></div>
 </div><!-- fragment --></div><!-- contents -->

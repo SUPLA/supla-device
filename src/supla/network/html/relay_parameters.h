@@ -29,8 +29,6 @@ class RelayParameters : public HtmlElement {
   void setDynamicTimeVisibilityFromChannelFunction(bool enabled);
 
  private:
-  static bool isTimedFunction(uint32_t function);
-
   Supla::Control::Relay *relay = nullptr;
   uint32_t pendingTurnOnDurationMs = 0;
   bool turnOnDurationSeen = false;

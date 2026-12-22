@@ -135,6 +135,7 @@ class Relay : public ChannelElement, public ActionHandler {
   unsigned _supla_int_t getStoredTurnOnDurationMs();
   void setStoredTurnOnDurationMs(uint32_t durationMs);
 
+  bool isTimedFunction() const;
   bool isStaircaseFunction(uint32_t functionToCheck = 0) const;
   bool isImpulseFunction(uint32_t functionToCheck = 0) const;
   void disableCountdownTimerFunction();

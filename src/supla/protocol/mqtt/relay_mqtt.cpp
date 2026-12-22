@@ -17,27 +17,6 @@ namespace Protocol {
 
 namespace {
 
-bool isRollerShutterFunction(uint32_t function) {
-  switch (function) {
-    case SUPLA_CHANNELFNC_VERTICAL_BLIND:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND:
-    case SUPLA_CHANNELFNC_CURTAIN:
-    case SUPLA_CHANNELFNC_PROJECTOR_SCREEN:
-    case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR:
-    case SUPLA_CHANNELFNC_TERRACE_AWNING:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER:
-      return true;
-    default:
-      return false;
-  }
-}
-
-bool isTiltFunction(uint32_t function) {
-  return function == SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND ||
-         function == SUPLA_CHANNELFNC_VERTICAL_BLIND;
-}
-
 constexpr int kImpulseButtonSubId = 1;
 
 const char *impulseButtonName(uint32_t function) {
@@ -63,47 +42,31 @@ class RelayMqttHandler : public MqttChannelHandler {
 
   void mqttPublishChannelState(Mqtt *mqtt, Element *, Channel *ch) override {
     auto topic = MqttTopic("channels") / ch->getChannelNumber() / "state";
-    switch (ch->getDefaultFunction()) {
-      case SUPLA_CHANNELFNC_VERTICAL_BLIND:
-      case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND: {
-        mqtt->publishInt((topic / "tilt").c_str(), ch->getValueTilt(), -1, 1);
-        [[fallthrough]];
-      }
-      case SUPLA_CHANNELFNC_CURTAIN:
-      case SUPLA_CHANNELFNC_PROJECTOR_SCREEN:
-      case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR:
-      case SUPLA_CHANNELFNC_TERRACE_AWNING:
-      case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW:
-      case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER: {
-        clearRelayAlternativeStateTopics(mqtt, ch, true);
-        mqtt->publishBool((topic / "is_calibrating").c_str(),
-                          ch->getValueIsCalibrating(), -1, 1);
-        mqtt->publishInt((topic / "shut").c_str(),
-                         ch->getValueClosingPercentage(), -1, 1);
-        break;
-      }
-
-      case SUPLA_CHANNELFNC_CONTROLLINGTHEGATE:
-      case SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR:
-      case SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK:
-      case SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK: {
-        clearRelayAlternativeStateTopics(mqtt, ch, false);
-        mqtt->publish((topic / "on").c_str(), "closed", -1, 1);
-        break;
-      }
-      default: {
-        clearRelayAlternativeStateTopics(mqtt, ch, false);
-        mqtt->publishBool((topic / "on").c_str(), ch->getValueBool(), -1, 1);
-        break;
-      }
+    const auto function = ch->getDefaultFunction();
+    const bool roller = Channel::isRollerShutterFunction(function);
+    if (Channel::isTiltFunction(function)) {
+      mqtt->publishInt((topic / "tilt").c_str(), ch->getValueTilt(), -1, 1);
+    }
+    clearRelayAlternativeStateTopics(mqtt, ch, roller);
+    if (roller) {
+      mqtt->publishBool((topic / "is_calibrating").c_str(),
+                        ch->getValueIsCalibrating(), -1, 1);
+      mqtt->publishInt((topic / "shut").c_str(),
+                       ch->getValueClosingPercentage(), -1, 1);
+    } else if (Channel::isImpulseFunction(function)) {
+      mqtt->publish((topic / "on").c_str(), "closed", -1, 1);
+    } else {
+      mqtt->publishBool((topic / "on").c_str(), ch->getValueBool(), -1, 1);
     }
   }
 
   void mqttSubscribeChannel(Mqtt *mqtt, Channel *ch) override {
     const auto function = ch->getDefaultFunction();
-    const uint8_t commands = isRollerShutterFunction(function)
-        ? kClosingCommand | (isTiltFunction(function) ? kTiltCommand : 0)
-        : kOnCommand;
+    uint8_t commands = kOnCommand;
+    if (Channel::isRollerShutterFunction(function)) {
+      commands = kClosingCommand;
+      if (Channel::isTiltFunction(function)) commands |= kTiltCommand;
+    }
     updateSubscriptions(mqtt, ch, commands | kActionCommand);
   }
 
@@ -116,7 +79,7 @@ class RelayMqttHandler : public MqttChannelHandler {
                        const char *payload,
                        Element *element,
                        Channel *ch) override {
-    if (isRollerShutterFunction(ch->getDefaultFunction())) {
+    if (Channel::isRollerShutterFunction(ch->getDefaultFunction())) {
       mqtt->processRollerShutterRequest(part, payload, element,
                                         ch->getChannelNumber());
     } else {
@@ -140,7 +103,7 @@ class RelayMqttHandler : public MqttChannelHandler {
     }
 
     DiscoveryJson::clear(*mqtt, *ch, "button", kImpulseButtonSubId);
-    if (isRollerShutterFunction(ch->getDefaultFunction())) {
+    if (Channel::isRollerShutterFunction(ch->getDefaultFunction())) {
       publishHADiscoveryRollerShutter(mqtt, ch);
     } else {
       publishHADiscoveryRelay(mqtt, ch);
@@ -297,18 +260,8 @@ class RelayMqttHandler : public MqttChannelHandler {
 
     auto chFunction = ch->getDefaultFunction();
     HADeviceClass deviceClass = HADeviceClass_Shutter;
-    bool addTiltSupport = false;
+    const bool addTiltSupport = Channel::isTiltFunction(chFunction);
     switch (chFunction) {
-      case SUPLA_CHANNELFNC_VERTICAL_BLIND:
-      case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND: {
-        deviceClass = HADeviceClass_Shutter;
-        addTiltSupport = true;
-        break;
-      }
-      case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER: {
-        deviceClass = HADeviceClass_Shutter;
-        break;
-      }
       case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW: {
         deviceClass = HADeviceClass_Window;
         break;

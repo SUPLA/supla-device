@@ -106,16 +106,10 @@ bool ChannelState::availableFor(ChannelCapability capability) const {
            f == SUPLA_CHANNELFNC_FLOOD_SENSOR ||
            f == SUPLA_CHANNELFNC_CONTAINER_LEVEL_SENSOR ||
            f == SUPLA_CHANNELFNC_NOLIQUIDSENSOR ||
-           f == SUPLA_CHANNELFNC_OPENINGSENSOR_WINDOW ||
-           f == SUPLA_CHANNELFNC_OPENINGSENSOR_DOOR ||
+           Channel::isOpenClosedBinarySensorFunction(f) ||
            f == SUPLA_CHANNELFNC_HOTELCARDSENSOR ||
            f == SUPLA_CHANNELFNC_ALARMARMAMENTSENSOR ||
            f == SUPLA_CHANNELFNC_MAILSENSOR ||
-           f == SUPLA_CHANNELFNC_OPENINGSENSOR_ROLLERSHUTTER ||
-           f == SUPLA_CHANNELFNC_OPENINGSENSOR_ROOFWINDOW ||
-           f == SUPLA_CHANNELFNC_OPENINGSENSOR_GARAGEDOOR ||
-           f == SUPLA_CHANNELFNC_OPENINGSENSOR_GATE ||
-           f == SUPLA_CHANNELFNC_OPENINGSENSOR_GATEWAY ||
            f == SUPLA_CHANNELFNC_MOTION_SENSOR);
     case ChannelCapability::HvacMaster:
     case ChannelCapability::HvacDemand:

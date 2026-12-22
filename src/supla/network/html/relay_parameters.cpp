@@ -10,6 +10,7 @@
 #include <supla/clock/clock.h>
 #include <supla/control/relay.h>
 #include <supla/log_wrapper.h>
+#include <supla/network/html/channel_function_parameters.h>
 #include <supla/network/html_element.h>
 #include <supla/network/web_sender.h>
 #include <supla/storage/config.h>
@@ -23,44 +24,6 @@ namespace {
 
 constexpr uint32_t kMaxTurnOnDurationDeciseconds = 36000;
 
-void sendDynamicTimeVisibilityScript(Supla::WebSender *sender,
-                                     const char *containerId,
-                                     const char *functionSelectId) {
-  if (sender == nullptr || containerId == nullptr ||
-      functionSelectId == nullptr) {
-    return;
-  }
-
-  char script[760] = {};
-  snprintf(script,
-           sizeof(script),
-           "<script>"
-           "(function(){"
-           "function u(){"
-           "var s=document.getElementById('%s'),"
-           "b=document.getElementById('%s');"
-           "if(!s||!b)return;"
-           "var v=s.value,on=(v=='%d'||v=='%d'||v=='%d'||v=='%d'||v=='%d');"
-           "b.style.display=on?'block':'none';"
-           "var i=b.getElementsByTagName('input');"
-           "for(var n=0;n<i.length;n++){i[n].disabled=!on;}"
-           "s.addEventListener('change',u);"
-           "}"
-           "if(document.readyState=='loading'){"
-           "document.addEventListener('DOMContentLoaded',u);"
-           "}else{u();}"
-           "})();"
-           "</script>",
-           functionSelectId,
-           containerId,
-           SUPLA_CHANNELFNC_STAIRCASETIMER,
-           SUPLA_CHANNELFNC_CONTROLLINGTHEGATE,
-           SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK,
-           SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR,
-           SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK);
-  sender->send(script);
-}
-
 }  // namespace
 
 RelayParameters::RelayParameters(Supla::Control::Relay* relay)
@@ -73,14 +36,6 @@ RelayParameters::~RelayParameters() {
 void RelayParameters::setDynamicTimeVisibilityFromChannelFunction(
     bool enabled) {
   dynamicTimeVisibilityFromChannelFunction = enabled;
-}
-
-bool RelayParameters::isTimedFunction(uint32_t function) {
-  return function == SUPLA_CHANNELFNC_STAIRCASETIMER ||
-         function == SUPLA_CHANNELFNC_CONTROLLINGTHEGATE ||
-         function == SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK ||
-         function == SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR ||
-         function == SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK;
 }
 
 void RelayParameters::send(Supla::WebSender* sender) {
@@ -108,8 +63,7 @@ void RelayParameters::send(Supla::WebSender* sender) {
     }
 
     const bool showTime = dynamicTimeVisibilityFromChannelFunction ||
-                          isTimedFunction(
-                              relay->getChannel()->getDefaultFunction());
+                          relay->isTimedFunction();
     if (!showTime) {
       return;
     }
@@ -145,7 +99,8 @@ void RelayParameters::send(Supla::WebSender* sender) {
 
     if (dynamicTimeVisibilityFromChannelFunction) {
       sender->send("</div>");
-      sendDynamicTimeVisibilityScript(sender, containerId, functionKey);
+      ChannelFunctionParameters::sendVisibilityScript(
+          sender, containerId, functionKey, /*relayTimer=*/true);
     }
   }
 }
@@ -190,8 +145,7 @@ void RelayParameters::onProcessingEnd() {
     return;
   }
 
-  if (relay != nullptr &&
-      isTimedFunction(relay->getChannel()->getDefaultFunction())) {
+  if (relay != nullptr && relay->isTimedFunction()) {
     relay->setStoredTurnOnDurationMs(pendingTurnOnDurationMs);
     Supla::Storage::ScheduleSave(5000, 2000);
   }

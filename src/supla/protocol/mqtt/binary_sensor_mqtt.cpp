@@ -13,34 +13,6 @@
 namespace Supla {
 namespace Protocol {
 
-namespace {
-
-bool isOpenClosedBinarySensorFunction(int channelFunction) {
-  switch (channelFunction) {
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_GATEWAY:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_GATE:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_GARAGEDOOR:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_DOOR:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_ROLLERSHUTTER:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_ROOFWINDOW:
-    case SUPLA_CHANNELFNC_OPENINGSENSOR_WINDOW: {
-      return true;
-    }
-    case SUPLA_CHANNELFNC_NOLIQUIDSENSOR:
-    case SUPLA_CHANNELFNC_HOTELCARDSENSOR:
-    case SUPLA_CHANNELFNC_ALARMARMAMENTSENSOR:
-    case SUPLA_CHANNELFNC_MAILSENSOR:
-    case SUPLA_CHANNELFNC_FLOOD_SENSOR:
-    case SUPLA_CHANNELFNC_BINARY_SENSOR:
-    case SUPLA_CHANNELFNC_MOTION_SENSOR:
-    default: {
-      return false;
-    }
-  }
-}
-
-}  // namespace
-
 class BinarySensorMqttHandler : public MqttChannelHandler {
  public:
   int mqttHandledChannelType() const override {
@@ -56,7 +28,7 @@ class BinarySensorMqttHandler : public MqttChannelHandler {
       return;
     }
     // publish binary sensor state
-    if (isOpenClosedBinarySensorFunction(ch->getDefaultFunction())) {
+    if (Channel::isOpenClosedBinarySensorFunction(ch->getDefaultFunction())) {
       mqtt->publishOpenClosed(topic.c_str(), ch->getValueBool(), -1,
                               sensorStateRetain);
     } else {
@@ -104,7 +76,8 @@ class BinarySensorMqttHandler : public MqttChannelHandler {
       }
     }
 
-    const bool openClosed = isOpenClosedBinarySensorFunction(chFunction);
+    const bool openClosed =
+        Channel::isOpenClosedBinarySensorFunction(chFunction);
     DiscoveryJson::publish(
         *mqtt, *ch, "binary_sensor", 0, DiscoveryJson::Kind::ExpiringEntity,
         [&](DiscoveryJson &json) {

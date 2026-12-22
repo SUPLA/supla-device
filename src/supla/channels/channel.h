@@ -293,6 +293,30 @@ class Channel : public LocalAction {
   void setDefaultFunction(uint32_t function);
   uint32_t getDefaultFunction() const;
   bool isFunctionValid(uint32_t function) const;
+
+  // Classify a function ID independently of the channel's capabilities.
+  static uint32_t relayFunctionBit(uint32_t function);
+  static bool isRollerShutterFunction(uint32_t function);
+  static bool isTiltFunction(uint32_t function);
+  static bool isImpulseFunction(uint32_t function);
+  static bool isStaircaseFunction(uint32_t function) {
+    return function == SUPLA_CHANNELFNC_STAIRCASETIMER;
+  }
+  static bool isTimedFunction(uint32_t function) {
+    return isStaircaseFunction(function) || isImpulseFunction(function);
+  }
+  static bool isOpenClosedBinarySensorFunction(uint32_t function);
+
+  static constexpr uint32_t kTiltFunctionMask =
+      SUPLA_BIT_FUNC_CONTROLLINGTHEFACADEBLIND | SUPLA_BIT_FUNC_VERTICAL_BLIND;
+  static constexpr uint32_t rollerShutterFunctionMask(bool withTilt = true) {
+    return SUPLA_BIT_FUNC_CONTROLLINGTHEROLLERSHUTTER |
+           SUPLA_BIT_FUNC_CONTROLLINGTHEROOFWINDOW |
+           SUPLA_BIT_FUNC_TERRACE_AWNING | SUPLA_BIT_FUNC_ROLLER_GARAGE_DOOR |
+           SUPLA_BIT_FUNC_CURTAIN | SUPLA_BIT_FUNC_PROJECTOR_SCREEN |
+           (withTilt ? kTiltFunctionMask : 0);
+  }
+
   void setFlag(uint64_t flag);
   void unsetFlag(uint64_t flag);
   uint64_t getFlags() const;

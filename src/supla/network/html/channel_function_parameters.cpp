@@ -83,54 +83,45 @@ bool ChannelFunctionParameters::isKnownSelectableFunction(uint32_t function) {
   return false;
 }
 
-uint32_t selectableFunctionBit(uint32_t function) {
-  switch (function) {
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK:
-      return SUPLA_BIT_FUNC_CONTROLLINGTHEGATEWAYLOCK;
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEGATE:
-      return SUPLA_BIT_FUNC_CONTROLLINGTHEGATE;
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR:
-      return SUPLA_BIT_FUNC_CONTROLLINGTHEGARAGEDOOR;
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK:
-      return SUPLA_BIT_FUNC_CONTROLLINGTHEDOORLOCK;
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER:
-      return SUPLA_BIT_FUNC_CONTROLLINGTHEROLLERSHUTTER;
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW:
-      return SUPLA_BIT_FUNC_CONTROLLINGTHEROOFWINDOW;
-    case SUPLA_CHANNELFNC_POWERSWITCH:
-      return SUPLA_BIT_FUNC_POWERSWITCH;
-    case SUPLA_CHANNELFNC_LIGHTSWITCH:
-      return SUPLA_BIT_FUNC_LIGHTSWITCH;
-    case SUPLA_CHANNELFNC_STAIRCASETIMER:
-      return SUPLA_BIT_FUNC_STAIRCASETIMER;
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND:
-      return SUPLA_BIT_FUNC_CONTROLLINGTHEFACADEBLIND;
-    case SUPLA_CHANNELFNC_TERRACE_AWNING:
-      return SUPLA_BIT_FUNC_TERRACE_AWNING;
-    case SUPLA_CHANNELFNC_PROJECTOR_SCREEN:
-      return SUPLA_BIT_FUNC_PROJECTOR_SCREEN;
-    case SUPLA_CHANNELFNC_CURTAIN:
-      return SUPLA_BIT_FUNC_CURTAIN;
-    case SUPLA_CHANNELFNC_VERTICAL_BLIND:
-      return SUPLA_BIT_FUNC_VERTICAL_BLIND;
-    case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR:
-      return SUPLA_BIT_FUNC_ROLLER_GARAGE_DOOR;
-    case SUPLA_CHANNELFNC_PUMPSWITCH:
-      return SUPLA_BIT_FUNC_PUMPSWITCH;
-    case SUPLA_CHANNELFNC_HEATORCOLDSOURCESWITCH:
-      return SUPLA_BIT_FUNC_HEATORCOLDSOURCESWITCH;
-  }
-  return 0;
-}
-
 bool isSelectableFunctionSupported(Supla::Channel *channel,
                                    uint32_t function) {
   if (channel == nullptr) {
     return false;
   }
 
-  const uint32_t functionBit = selectableFunctionBit(function);
+  const uint32_t functionBit = Supla::Channel::relayFunctionBit(function);
   return functionBit != 0 && (channel->getFuncList() & functionBit);
+}
+
+void ChannelFunctionParameters::sendVisibilityScript(
+    Supla::WebSender *sender, const char *containerId,
+    const char *functionSelectId, bool relayTimer) {
+  if (!sender || !containerId || !functionSelectId) return;
+
+  sender->send("<script>(function(){function init(){"
+               "var s=document.getElementById('");
+  sender->send(functionSelectId);
+  sender->send("'),b=document.getElementById('");
+  sender->send(containerId);
+  sender->send("');if(!s||!b)return;function u(){var on=[");
+  bool first = true;
+  for (auto function : selectableFunctions) {
+    if (relayTimer ? Channel::isTimedFunction(function)
+                   : Channel::isRollerShutterFunction(function)) {
+      if (!first) sender->send(",");
+      sender->send(static_cast<int>(function));
+      first = false;
+    }
+  }
+  sender->send("].indexOf(+s.value)>=0;b.style.display=on?'block':'none';");
+  if (relayTimer) {
+    sender->send("var i=b.getElementsByTagName('input');"
+                 "for(var n=0;n<i.length;n++){i[n].disabled=!on;}");
+  }
+  sender->send("}s.addEventListener('change',u);u();}"
+               "if(document.readyState=='loading'){"
+               "document.addEventListener('DOMContentLoaded',init);"
+               "}else{init();}})();</script>");
 }
 
 bool ChannelFunctionParameters::renderOptions(Supla::WebSender *sender,

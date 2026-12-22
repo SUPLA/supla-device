@@ -23,21 +23,6 @@ using Supla::Html::RollerShutterParameters;
 
 namespace {
 
-bool isRollerShutterFunction(uint32_t function) {
-  switch (function) {
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW:
-    case SUPLA_CHANNELFNC_TERRACE_AWNING:
-    case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR:
-    case SUPLA_CHANNELFNC_CURTAIN:
-    case SUPLA_CHANNELFNC_PROJECTOR_SCREEN:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND:
-    case SUPLA_CHANNELFNC_VERTICAL_BLIND:
-      return true;
-  }
-  return false;
-}
-
 bool parseTimeMs(const char* value, uint32_t* result) {
   if (value == nullptr || result == nullptr || value[0] == 0) {
     return false;
@@ -107,47 +92,6 @@ bool parseUInt32Strict(const char* value, uint32_t* result) {
   return true;
 }
 
-void sendDynamicVisibilityScript(Supla::WebSender *sender,
-                                 const char *containerId,
-                                 const char *functionSelectId) {
-  if (sender == nullptr || containerId == nullptr ||
-      functionSelectId == nullptr) {
-    return;
-  }
-
-  char script[560] = {};
-  snprintf(script,
-           sizeof(script),
-           "<script>"
-           "(function(){"
-           "function u(){"
-           "var s=document.getElementById('%s'),"
-           "b=document.getElementById('%s');"
-           "if(!s||!b)return;"
-           "var v=s.value;"
-           "b.style.display=("
-           "v=='%d'||v=='%d'||v=='%d'||v=='%d'||v=='%d'||v=='%d'||"
-           "v=='%d'||v=='%d')?'block':'none';"
-           "}"
-           "var s=document.getElementById('%s');"
-           "if(s){s.addEventListener('change',u);}"
-           "u();"
-           "})();"
-           "</script>",
-           functionSelectId,
-           containerId,
-           SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER,
-           SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW,
-           SUPLA_CHANNELFNC_TERRACE_AWNING,
-           SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR,
-           SUPLA_CHANNELFNC_CURTAIN,
-           SUPLA_CHANNELFNC_PROJECTOR_SCREEN,
-           SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND,
-           SUPLA_CHANNELFNC_VERTICAL_BLIND,
-           functionSelectId);
-  sender->send(script);
-}
-
 }  // namespace
 
 RollerShutterParameters::RollerShutterParameters(
@@ -210,7 +154,7 @@ void RollerShutterParameters::send(Supla::WebSender* sender) {
   char key[16] = {};
   int32_t channelFunc = rs->getChannel()->getDefaultFunction();
   if (showOnlyForRollerFunction && !dynamicVisibilityFromChannelFunction &&
-      !isRollerShutterFunction(channelFunc)) {
+      !Channel::isRollerShutterFunction(channelFunc)) {
     return;
   }
 
@@ -343,7 +287,8 @@ void RollerShutterParameters::send(Supla::WebSender* sender) {
 
   if (dynamicVisibilityFromChannelFunction) {
     sender->send("</div>");
-    sendDynamicVisibilityScript(sender, dynamicContainerId, dynamicFunctionKey);
+    ChannelFunctionParameters::sendVisibilityScript(
+        sender, dynamicContainerId, dynamicFunctionKey, /*relayTimer=*/false);
   }
 }
 
@@ -355,7 +300,8 @@ bool RollerShutterParameters::handleResponse(const char* key,
   }
   if (showOnlyForRollerFunction &&
       !dynamicVisibilityFromChannelFunction &&
-      !isRollerShutterFunction(rs->getChannel()->getDefaultFunction())) {
+      !Channel::isRollerShutterFunction(
+          rs->getChannel()->getDefaultFunction())) {
     return false;
   }
 

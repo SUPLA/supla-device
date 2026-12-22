@@ -42,6 +42,10 @@ class ChannelFunctionParameters : public HtmlElement {
   void send(Supla::WebSender *sender) override;
   bool handleResponse(const char *key, const char *value) override;
 
+  static void sendVisibilityScript(Supla::WebSender *sender,
+                                   const char *containerId,
+                                   const char *functionSelectId,
+                                   bool relayTimer);
   static void renderSelectField(Supla::WebSender *sender,
                                 Supla::Channel *channel,
                                 const char *key,

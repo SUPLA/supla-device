@@ -433,30 +433,16 @@ Supla::Io::IoPin RelayRollerShutterPair::makeOutputPin(Supla::Io::Base *io,
   return outputPin;
 }
 
-_supla_int_t RelayRollerShutterPair::rollerFunctions(
-    bool tiltFunctionsEnabled) {
-  _supla_int_t result = SUPLA_BIT_FUNC_CONTROLLINGTHEROLLERSHUTTER |
-                        SUPLA_BIT_FUNC_CONTROLLINGTHEROOFWINDOW |
-                        SUPLA_BIT_FUNC_TERRACE_AWNING |
-                        SUPLA_BIT_FUNC_ROLLER_GARAGE_DOOR |
-                        SUPLA_BIT_FUNC_CURTAIN |
-                        SUPLA_BIT_FUNC_PROJECTOR_SCREEN;
-  if (tiltFunctionsEnabled) {
-    result |= SUPLA_BIT_FUNC_CONTROLLINGTHEFACADEBLIND |
-              SUPLA_BIT_FUNC_VERTICAL_BLIND;
-  }
-  return result;
-}
-
 _supla_int_t RelayRollerShutterPair::primaryFunctions(
     _supla_int_t relayFunctions,
     bool tiltFunctionsEnabled) {
-  return relayFunctions | rollerFunctions(tiltFunctionsEnabled);
+  return relayFunctions |
+         Channel::rollerShutterFunctionMask(tiltFunctionsEnabled);
 }
 
 _supla_int_t RelayRollerShutterPair::relayOnlyFunctions(
     _supla_int_t relayFunctions) {
-  return relayFunctions & ~rollerFunctions(true);
+  return relayFunctions & ~Channel::rollerShutterFunctionMask();
 }
 
 Channel *RelayRollerShutterPair::getChannel() {
@@ -534,7 +520,7 @@ bool RelayRollerShutterPair::setDefaultFunctions(
   relay1.refreshWeeklyScheduleCapabilities();
 
   if (buttonActionsInitialized && functionChanged) {
-    if (isRollerFunction(primaryFunction)) {
+    if (Channel::isRollerShutterFunction(primaryFunction)) {
       switchToRollerMode();
     } else {
       switchToRelayMode();
@@ -567,24 +553,8 @@ bool RelayRollerShutterPair::setRuntimeFunctions(
   return true;
 }
 
-bool RelayRollerShutterPair::isRollerFunction(uint32_t function) const {
-  switch (function) {
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW:
-    case SUPLA_CHANNELFNC_TERRACE_AWNING:
-    case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR:
-    case SUPLA_CHANNELFNC_CURTAIN:
-    case SUPLA_CHANNELFNC_PROJECTOR_SCREEN:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND:
-    case SUPLA_CHANNELFNC_VERTICAL_BLIND:
-      return true;
-    default:
-      return false;
-  }
-}
-
 bool RelayRollerShutterPair::isPrimaryRollerFunction() const {
-  return isRollerFunction(primaryChannel.getDefaultFunction());
+  return Channel::isRollerShutterFunction(primaryChannel.getDefaultFunction());
 }
 
 bool RelayRollerShutterPair::isPrimaryChannel(int channelNumber) const {
@@ -964,9 +934,10 @@ void RelayRollerShutterPair::onFunctionChange(uint32_t currentFunction,
     applyRuntimeMode();
     return;
   }
-  const bool modeChanged = isRollerFunction(currentFunction) !=
-                           isRollerFunction(newFunction);
-  if (isRollerFunction(newFunction)) {
+  const bool roller = Channel::isRollerShutterFunction(newFunction);
+  const bool modeChanged =
+      Channel::isRollerShutterFunction(currentFunction) != roller;
+  if (roller) {
     switchToRollerMode();
   } else {
     switchToRelayMode();

@@ -193,7 +193,6 @@ class RelayRollerShutterPair : public ElementWithChannelActions {
   static Supla::Io::IoPin makeOutputPin(Supla::Io::Base *io,
                                         int pin,
                                         bool highIsOn);
-  static _supla_int_t rollerFunctions(bool tiltFunctionsEnabled);
   static _supla_int_t relayOnlyFunctions(_supla_int_t relayFunctions);
   static _supla_int_t primaryFunctions(_supla_int_t relayFunctions,
                                        bool tiltFunctionsEnabled);
@@ -208,7 +207,6 @@ class RelayRollerShutterPair : public ElementWithChannelActions {
   };
 
   bool isPrimaryRollerFunction() const;
-  bool isRollerFunction(uint32_t function) const;
   bool isPrimaryChannel(int channelNumber) const;
   bool isSecondaryChannel(int channelNumber) const;
   void switchToRelayMode();

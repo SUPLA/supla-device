@@ -80,6 +80,27 @@ TEST_F(ChannelTestsFixture, PlainRelayLogsValueOnceOnUpdate) {
       "relay update: value=1 mode=3"));
 }
 
+TEST_F(ChannelTestsFixture, MixedRelayLogsOnlyInRelayMode) {
+  Supla::Channel channel;
+  channel.setType(SUPLA_CHANNELTYPE_RELAY);
+  channel.setFuncList(SUPLA_BIT_FUNC_LIGHTSWITCH |
+                      SUPLA_BIT_FUNC_CONTROLLINGTHEROLLERSHUTTER);
+  channel.setDefaultFunction(SUPLA_CHANNELFNC_LIGHTSWITCH);
+  channel.setNewValue(true);
+  supla_test_clear_last_log();
+  channel.sendUpdate();
+  EXPECT_THAT(supla_test_get_last_log(), testing::HasSubstr("relay update:"));
+
+  channel.setDefaultFunction(SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER);
+  TDSC_RollerShutterValue shutter = {};
+  shutter.position = 50;
+  channel.setNewValue(shutter);
+  ASSERT_TRUE(channel.isUpdateReady());
+  supla_test_clear_last_log();
+  channel.sendUpdate();
+  EXPECT_STREQ(supla_test_get_last_log(), "");
+}
+
 TEST_F(ChannelTestsFixture, ClearValueClearsPayloadAndValidity) {
   Supla::Channel channel;
   int8_t rawValue[SUPLA_CHANNELVALUE_SIZE] = {1, 2, 3, 4, 5, 6, 7, 8};

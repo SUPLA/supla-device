@@ -232,7 +232,7 @@ void Relay::loadRelayConfigOnly() {
   if (weeklyScheduleComponents.isAssigned()) {
     weeklyScheduleComponents.loadConfig();
   }
-  if (isStaircaseFunction() || isImpulseFunction()) {
+  if (isTimedFunction()) {
     if (storedTurnOnDurationMs == 0) {
       storedTurnOnDurationMs =
           (isStaircaseFunction() ? defaultStaircaseDurationMs
@@ -366,7 +366,7 @@ Supla::ApplyConfigResult Relay::applyChannelConfig(TSD_ChannelConfig *result,
   if (((result->Func == SUPLA_CHANNELFNC_LIGHTSWITCH ||
         result->Func == SUPLA_CHANNELFNC_POWERSWITCH) &&
        result->ConfigType == SUPLA_CONFIG_TYPE_DEFAULT) ||
-      (result->Func == SUPLA_CHANNELFNC_STAIRCASETIMER &&
+      (Channel::isStaircaseFunction(result->Func) &&
        result->ConfigType == SUPLA_CONFIG_TYPE_EXTENDED)) {
     if (result->ConfigSize == sizeof(TChannelConfig_PowerSwitch)) {
       auto config =
@@ -417,7 +417,7 @@ Supla::ApplyConfigResult Relay::applyChannelConfig(TSD_ChannelConfig *result,
         overcurrentActiveTimestamp = 0;
       }
     }
-  } else if (result->Func == SUPLA_CHANNELFNC_STAIRCASETIMER) {
+  } else if (Channel::isStaircaseFunction(result->Func)) {
     if (result->ConfigType == SUPLA_CONFIG_TYPE_DEFAULT &&
         result->ConfigSize == sizeof(TChannelConfig_StaircaseTimer)) {
       uint32_t newDurationMs =
@@ -439,10 +439,7 @@ Supla::ApplyConfigResult Relay::applyChannelConfig(TSD_ChannelConfig *result,
         Supla::Storage::ScheduleSave(relayStorageSaveDelay, 2000);
       }
     }
-  } else if (result->Func == SUPLA_CHANNELFNC_CONTROLLINGTHEGATE ||
-             result->Func == SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK ||
-             result->Func == SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR ||
-             result->Func == SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK) {
+  } else if (Channel::isImpulseFunction(result->Func)) {
     SUPLA_LOG_DEBUG("Relay[%d] Ignoring config for controlling the gate/door",
                     getChannelNumber());
     // TODO(klew): add here reading of duration from config when it will be
@@ -672,7 +669,7 @@ uint8_t Relay::handleRemoteAction(uint32_t actionId, const uint8_t *params,
   const bool impulse = isImpulseFunction();
   const bool ordinary = function == SUPLA_CHANNELFNC_POWERSWITCH ||
       function == SUPLA_CHANNELFNC_LIGHTSWITCH ||
-      function == SUPLA_CHANNELFNC_STAIRCASETIMER;
+      Channel::isStaircaseFunction(function);
   if (!ordinary && !impulse) return SUPLA_RESULTCODE_ACTION_UNSUPPORTED;
   TSD_SuplaChannelNewValue command = {};
   command.ChannelNumber = getChannelNumber();
@@ -813,8 +810,7 @@ int32_t Relay::handleNewValueFromServer(TSD_SuplaChannelNewValue *newValue) {
       return reject("OFF", "operation locked");
     }
     notifyWeeklyScheduleManualAction();
-    if (runtimeFlags.keepTurnOnDurationMs || isStaircaseFunction() ||
-        isImpulseFunction()) {
+    if (runtimeFlags.keepTurnOnDurationMs || isTimedFunction()) {
       turnOff(0);  // newValue->DurationMS may contain "turn on duration" which
                    // result in unexpected "turn on after duration ms received
                    // in turnOff message"
@@ -845,8 +841,7 @@ void Relay::fillSuplaChannelNewValue(TSD_SuplaChannelNewValue *value) {
     return;
   }
 
-  if (runtimeFlags.keepTurnOnDurationMs || isStaircaseFunction() ||
-      isImpulseFunction()) {
+  if (runtimeFlags.keepTurnOnDurationMs || isTimedFunction()) {
     value->DurationMS = storedTurnOnDurationMs;
   }
 }
@@ -890,8 +885,7 @@ void Relay::applyDuration(int32_t duration, bool turnOn) {
       storedTurnOnDurationMs = durationMs;
     }
 
-    if (runtimeFlags.keepTurnOnDurationMs || isStaircaseFunction() ||
-        isImpulseFunction()) {
+    if (runtimeFlags.keepTurnOnDurationMs || isTimedFunction()) {
       durationMs = storedTurnOnDurationMs;
     }
   }
@@ -999,8 +993,7 @@ void Relay::handleAction(int event, int action) {
         return;
       }
       notifyWeeklyScheduleManualAction();
-      if (isRestartTimerOnToggle() &&
-          (isStaircaseFunction() || isImpulseFunction())) {
+      if (isRestartTimerOnToggle() && isTimedFunction()) {
         turnOn();
       } else {
         toggle();
@@ -1155,7 +1148,7 @@ void Relay::onLoadState() {
     }
   }
 
-  if (isStaircaseFunction() || isImpulseFunction()) {
+  if (isTimedFunction()) {
     SUPLA_LOG_INFO("Relay[%d] restored durationMs: %d",
                    channel.getChannelNumber(),
                    storedTurnOnDurationMs);
@@ -1257,21 +1250,22 @@ void Relay::attach(Supla::Control::Button *button) {
   }
 }
 
+bool Relay::isTimedFunction() const {
+  return Channel::isTimedFunction(getChannel()->getDefaultFunction());
+}
+
 bool Relay::isStaircaseFunction(uint32_t functionToCheck) const {
   if (functionToCheck == 0) {
     functionToCheck = getChannel()->getDefaultFunction();
   }
-  return functionToCheck == SUPLA_CHANNELFNC_STAIRCASETIMER;
+  return Channel::isStaircaseFunction(functionToCheck);
 }
 
 bool Relay::isImpulseFunction(uint32_t functionToCheck) const {
   if (functionToCheck == 0) {
     functionToCheck = getChannel()->getDefaultFunction();
   }
-  return (functionToCheck == SUPLA_CHANNELFNC_CONTROLLINGTHEGATE ||
-          functionToCheck == SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK ||
-          functionToCheck == SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK ||
-          functionToCheck == SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR);
+  return Channel::isImpulseFunction(functionToCheck);
 }
 
 bool Relay::setRuntimeFunction(uint32_t newFunction) {
@@ -1288,7 +1282,7 @@ bool Relay::setRuntimeFunction(uint32_t newFunction) {
     Supla::Storage::ScheduleSave(relayStorageSaveDelay, 2000);
   }
 
-  if (isStaircaseFunction() || isImpulseFunction()) {
+  if (isTimedFunction()) {
     runtimeFlags.keepTurnOnDurationMs = true;
     if (runtimeFlags.initDone) {
       if (isStaircaseFunction() && !wasStaircaseFunction) {
@@ -1425,10 +1419,7 @@ void Relay::fillChannelConfig(void *channelConfig,
   }
 
   auto func = channel.getDefaultFunction();
-  if (func == SUPLA_CHANNELFNC_CONTROLLINGTHEGATE ||
-      func == SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK ||
-      func == SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR ||
-      func == SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK) {
+  if (Channel::isImpulseFunction(func)) {
     SUPLA_LOG_DEBUG(
         "Relay[%d] fill channel config for impulse functions - missing "
         "implementation",
@@ -1441,7 +1432,7 @@ void Relay::fillChannelConfig(void *channelConfig,
         "implementation",
         channel.getChannelNumber());
     // TODO(klew): add
-  } else if (func == SUPLA_CHANNELFNC_STAIRCASETIMER &&
+  } else if (Channel::isStaircaseFunction(func) &&
              configType == SUPLA_CONFIG_TYPE_DEFAULT) {
     SUPLA_LOG_DEBUG("Relay[%d] fill channel config for staircase function",
                     channel.getChannelNumber());
@@ -1452,7 +1443,7 @@ void Relay::fillChannelConfig(void *channelConfig,
   } else if (((func == SUPLA_CHANNELFNC_LIGHTSWITCH ||
                func == SUPLA_CHANNELFNC_POWERSWITCH) &&
               configType == SUPLA_CONFIG_TYPE_DEFAULT) ||
-             (func == SUPLA_CHANNELFNC_STAIRCASETIMER &&
+             (Channel::isStaircaseFunction(func) &&
               configType == SUPLA_CONFIG_TYPE_EXTENDED)) {
     SUPLA_LOG_DEBUG(
         "Relay[%d] fill channel config for power switch functions (or ext for "
@@ -1516,7 +1507,7 @@ bool Relay::isWeeklyScheduleSupported() const {
   auto func = channel.getDefaultFunction();
   return func == SUPLA_CHANNELFNC_LIGHTSWITCH ||
          func == SUPLA_CHANNELFNC_POWERSWITCH ||
-         isStaircaseFunction(func) || isImpulseFunction(func);
+         Channel::isTimedFunction(func);
 }
 
 bool Relay::canUseWeeklySchedule() const {

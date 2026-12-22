@@ -43,6 +43,17 @@ int16_t RollerShutterInterface::rsStorageSaveDelay = 5000;
 
 namespace {
 
+enum class ShutterConfigFormat { RollerShutter, FacadeBlind, Unsupported };
+
+ShutterConfigFormat configFormat(uint32_t function) {
+  if (Supla::Channel::isTiltFunction(function)) {
+    return ShutterConfigFormat::FacadeBlind;
+  }
+  return Supla::Channel::isRollerShutterFunction(function)
+             ? ShutterConfigFormat::RollerShutter
+             : ShutterConfigFormat::Unsupported;
+}
+
 uint32_t ClampRsMotionTime(uint32_t requestedTimeMs,
                            const char *timeLabel,
                            int channelNumber) {
@@ -110,14 +121,8 @@ struct RollerShutterWithTiltStateData {
 
 RollerShutterInterface::RollerShutterInterface(bool tiltFunctionsSupported) {
   channel.setType(SUPLA_CHANNELTYPE_RELAY);
-  channel.setFuncList(SUPLA_BIT_FUNC_CONTROLLINGTHEROLLERSHUTTER |
-                      SUPLA_BIT_FUNC_CONTROLLINGTHEROOFWINDOW |
-                      SUPLA_BIT_FUNC_TERRACE_AWNING |
-                      SUPLA_BIT_FUNC_ROLLER_GARAGE_DOOR |
-                      SUPLA_BIT_FUNC_CURTAIN | SUPLA_BIT_FUNC_PROJECTOR_SCREEN);
-  if (tiltFunctionsSupported) {
-    addTiltFunctions();
-  }
+  channel.setFuncList(
+      Channel::rollerShutterFunctionMask(tiltFunctionsSupported));
   channel.setDefaultFunction(SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER);
   channel.setFlag(SUPLA_CHANNEL_FLAG_RUNTIME_CHANNEL_CONFIG_UPDATE);
   usedConfigTypes.set(SUPLA_CONFIG_TYPE_DEFAULT);
@@ -129,14 +134,8 @@ RollerShutterInterface::RollerShutterInterface(
     ElementMode mode)
     : ChannelElement(externalChannel, mode) {
   channel.setType(SUPLA_CHANNELTYPE_RELAY);
-  channel.setFuncList(SUPLA_BIT_FUNC_CONTROLLINGTHEROLLERSHUTTER |
-                      SUPLA_BIT_FUNC_CONTROLLINGTHEROOFWINDOW |
-                      SUPLA_BIT_FUNC_TERRACE_AWNING |
-                      SUPLA_BIT_FUNC_ROLLER_GARAGE_DOOR |
-                      SUPLA_BIT_FUNC_CURTAIN | SUPLA_BIT_FUNC_PROJECTOR_SCREEN);
-  if (tiltFunctionsSupported) {
-    addTiltFunctions();
-  }
+  channel.setFuncList(
+      Channel::rollerShutterFunctionMask(tiltFunctionsSupported));
   channel.setDefaultFunction(SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER);
   channel.setFlag(SUPLA_CHANNEL_FLAG_RUNTIME_CHANNEL_CONFIG_UPDATE);
   usedConfigTypes.set(SUPLA_CONFIG_TYPE_DEFAULT);
@@ -148,38 +147,8 @@ RollerShutterInterface::~RollerShutterInterface() {
 
 bool RollerShutterInterface::isFunctionSupported(
     int32_t channelFunction) const {
-  switch (channelFunction) {
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER: {
-      return getChannel()->getFuncList() &
-             SUPLA_BIT_FUNC_CONTROLLINGTHEROLLERSHUTTER;
-    }
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW: {
-      return getChannel()->getFuncList() &
-             SUPLA_BIT_FUNC_CONTROLLINGTHEROOFWINDOW;
-    }
-    case SUPLA_CHANNELFNC_TERRACE_AWNING: {
-      return getChannel()->getFuncList() & SUPLA_BIT_FUNC_TERRACE_AWNING;
-    }
-    case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR: {
-      return getChannel()->getFuncList() & SUPLA_BIT_FUNC_ROLLER_GARAGE_DOOR;
-    }
-    case SUPLA_CHANNELFNC_CURTAIN: {
-      return getChannel()->getFuncList() & SUPLA_BIT_FUNC_CURTAIN;
-    }
-    case SUPLA_CHANNELFNC_PROJECTOR_SCREEN: {
-      return getChannel()->getFuncList() & SUPLA_BIT_FUNC_PROJECTOR_SCREEN;
-    }
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND: {
-      return getChannel()->getFuncList() &
-             SUPLA_BIT_FUNC_CONTROLLINGTHEFACADEBLIND;
-    }
-    case SUPLA_CHANNELFNC_VERTICAL_BLIND: {
-      return getChannel()->getFuncList() & SUPLA_BIT_FUNC_VERTICAL_BLIND;
-    }
-    default: {
-      return false;
-    }
-  }
+  return Channel::isRollerShutterFunction(channelFunction) &&
+         getChannel()->isFunctionValid(channelFunction);
 }
 
 void RollerShutterInterface::onInit() {
@@ -1099,13 +1068,8 @@ Supla::ApplyConfigResult RollerShutterInterface::applyChannelConfig(
   }
 
   bool setChannelConfigNeeded = false;
-  switch (result->Func) {
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER:
-    case SUPLA_CHANNELFNC_TERRACE_AWNING:
-    case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR:
-    case SUPLA_CHANNELFNC_CURTAIN:
-    case SUPLA_CHANNELFNC_PROJECTOR_SCREEN:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW: {
+  switch (configFormat(result->Func)) {
+    case ShutterConfigFormat::RollerShutter: {
       if (result->ConfigType == SUPLA_CONFIG_TYPE_DEFAULT &&
           result->ConfigSize != sizeof(TChannelConfig_RollerShutter)) {
         SUPLA_LOG_WARNING(
@@ -1164,8 +1128,7 @@ Supla::ApplyConfigResult RollerShutterInterface::applyChannelConfig(
       }
       break;
     }
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND:
-    case SUPLA_CHANNELFNC_VERTICAL_BLIND: {
+    case ShutterConfigFormat::FacadeBlind: {
       if (result->ConfigType == SUPLA_CONFIG_TYPE_DEFAULT &&
           result->ConfigSize != sizeof(TChannelConfig_FacadeBlind)) {
         SUPLA_LOG_WARNING(
@@ -1274,7 +1237,7 @@ Supla::ApplyConfigResult RollerShutterInterface::applyChannelConfig(
       break;
     }
 
-    default: {
+    case ShutterConfigFormat::Unsupported: {
       SUPLA_LOG_WARNING("RS[%d] Ignoring unsupported channel function %d",
                         getChannelNumber(), result->Func);
       break;
@@ -1428,13 +1391,8 @@ void RollerShutterInterface::fillChannelConfig(void *channelConfig,
     return;
   }
 
-  switch (channel.getDefaultFunction()) {
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER:
-    case SUPLA_CHANNELFNC_TERRACE_AWNING:
-    case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR:
-    case SUPLA_CHANNELFNC_CURTAIN:
-    case SUPLA_CHANNELFNC_PROJECTOR_SCREEN:
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW: {
+  switch (configFormat(channel.getDefaultFunction())) {
+    case ShutterConfigFormat::RollerShutter: {
       SUPLA_LOG_DEBUG("RS[%d] fill channel config for RS functions",
                       channel.getChannelNumber());
 
@@ -1449,8 +1407,7 @@ void RollerShutterInterface::fillChannelConfig(void *channelConfig,
       config->ClosingTimeMS = closingTimeMs;
       break;
     }
-    case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND:
-    case SUPLA_CHANNELFNC_VERTICAL_BLIND: {
+    case ShutterConfigFormat::FacadeBlind: {
       SUPLA_LOG_DEBUG("RS[%d] fill channel config for FB functions",
                       channel.getChannelNumber());
 
@@ -1469,7 +1426,7 @@ void RollerShutterInterface::fillChannelConfig(void *channelConfig,
       config->TiltControlType = tiltConfig.tiltControlType;
       break;
     }
-    default:
+    case ShutterConfigFormat::Unsupported:
       SUPLA_LOG_WARNING(
           "RS[%d] fill channel config for unknown function %d",
           channel.getChannelNumber(),
@@ -1704,20 +1661,15 @@ void RollerShutterInterface::setupButtonActions(Supla::Control::Button *button,
 }
 
 void RollerShutterInterface::addTiltFunctions() {
-  channel.setFuncList(channel.getFuncList() |
-                      SUPLA_BIT_FUNC_CONTROLLINGTHEFACADEBLIND |
-                      SUPLA_BIT_FUNC_VERTICAL_BLIND);
+  channel.addToFuncList(Channel::kTiltFunctionMask);
 }
 
 bool RollerShutterInterface::isTiltFunctionsSupported() const {
-  return channel.getFuncList() & (SUPLA_BIT_FUNC_CONTROLLINGTHEFACADEBLIND |
-                                  SUPLA_BIT_FUNC_VERTICAL_BLIND);
+  return channel.getFuncList() & Channel::kTiltFunctionMask;
 }
 
 bool RollerShutterInterface::isTiltFunctionEnabled() const {
-  auto function = channel.getDefaultFunction();
-  return function == SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND ||
-         function == SUPLA_CHANNELFNC_VERTICAL_BLIND;
+  return Channel::isTiltFunction(channel.getDefaultFunction());
 }
 
 void Supla::Control::TiltConfig::clear() {

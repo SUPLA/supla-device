@@ -87,7 +87,7 @@
       "header": "supla/control/roller_shutter.h",
       "limits": {
         "host": 256,
-        "avr": 141,
+        "avr": 142,
         "esp8266": 192,
         "esp32": 192
       }
@@ -147,7 +147,7 @@
       "header": "supla/control/roller_shutter_interface.h",
       "limits": {
         "host": 208,
-        "avr": 116,
+        "avr": 117,
         "esp8266": 160,
         "esp32": 160
       }

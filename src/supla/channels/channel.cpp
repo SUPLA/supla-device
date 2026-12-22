@@ -539,7 +539,9 @@ bool Channel::isStateInfoUpdateReady() const {
 
 void Channel::sendUpdate() {
   if (isValueUpdateReady()) {
-    if (channelType == ChannelType::RELAY && !isRollerShutterRelayType()) {
+    if (channelType == ChannelType::RELAY &&
+        !(defaultFunction ? isRollerShutterFunction(defaultFunction)
+                          : isRollerShutterRelayType())) {
       logRelayChannelValue(channelNumber, "update",
           reinterpret_cast<const TRelayChannel_Value *>(value));
     }
@@ -1756,6 +1758,77 @@ int8_t *Channel::getValuePtr() {
   return value;
 }
 
+uint32_t Channel::relayFunctionBit(uint32_t function) {
+  switch (function) {
+    case SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK:
+      return SUPLA_BIT_FUNC_CONTROLLINGTHEGATEWAYLOCK;
+    case SUPLA_CHANNELFNC_CONTROLLINGTHEGATE:
+      return SUPLA_BIT_FUNC_CONTROLLINGTHEGATE;
+    case SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR:
+      return SUPLA_BIT_FUNC_CONTROLLINGTHEGARAGEDOOR;
+    case SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK:
+      return SUPLA_BIT_FUNC_CONTROLLINGTHEDOORLOCK;
+    case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER:
+      return SUPLA_BIT_FUNC_CONTROLLINGTHEROLLERSHUTTER;
+    case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW:
+      return SUPLA_BIT_FUNC_CONTROLLINGTHEROOFWINDOW;
+    case SUPLA_CHANNELFNC_POWERSWITCH:
+      return SUPLA_BIT_FUNC_POWERSWITCH;
+    case SUPLA_CHANNELFNC_LIGHTSWITCH:
+      return SUPLA_BIT_FUNC_LIGHTSWITCH;
+    case SUPLA_CHANNELFNC_STAIRCASETIMER:
+      return SUPLA_BIT_FUNC_STAIRCASETIMER;
+    case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND:
+      return SUPLA_BIT_FUNC_CONTROLLINGTHEFACADEBLIND;
+    case SUPLA_CHANNELFNC_TERRACE_AWNING:
+      return SUPLA_BIT_FUNC_TERRACE_AWNING;
+    case SUPLA_CHANNELFNC_PROJECTOR_SCREEN:
+      return SUPLA_BIT_FUNC_PROJECTOR_SCREEN;
+    case SUPLA_CHANNELFNC_CURTAIN:
+      return SUPLA_BIT_FUNC_CURTAIN;
+    case SUPLA_CHANNELFNC_VERTICAL_BLIND:
+      return SUPLA_BIT_FUNC_VERTICAL_BLIND;
+    case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR:
+      return SUPLA_BIT_FUNC_ROLLER_GARAGE_DOOR;
+    case SUPLA_CHANNELFNC_PUMPSWITCH:
+      return SUPLA_BIT_FUNC_PUMPSWITCH;
+    case SUPLA_CHANNELFNC_HEATORCOLDSOURCESWITCH:
+      return SUPLA_BIT_FUNC_HEATORCOLDSOURCESWITCH;
+  }
+  return 0;
+}
+
+bool Channel::isRollerShutterFunction(uint32_t function) {
+  return relayFunctionBit(function) & rollerShutterFunctionMask();
+}
+
+bool Channel::isTiltFunction(uint32_t function) {
+  return function == SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND ||
+         function == SUPLA_CHANNELFNC_VERTICAL_BLIND;
+}
+
+bool Channel::isImpulseFunction(uint32_t function) {
+  return function == SUPLA_CHANNELFNC_CONTROLLINGTHEGATE ||
+         function == SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK ||
+         function == SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK ||
+         function == SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR;
+}
+
+bool Channel::isOpenClosedBinarySensorFunction(uint32_t function) {
+  switch (function) {
+    case SUPLA_CHANNELFNC_OPENINGSENSOR_DOOR:
+    case SUPLA_CHANNELFNC_OPENINGSENSOR_WINDOW:
+    case SUPLA_CHANNELFNC_OPENINGSENSOR_ROLLERSHUTTER:
+    case SUPLA_CHANNELFNC_OPENINGSENSOR_ROOFWINDOW:
+    case SUPLA_CHANNELFNC_OPENINGSENSOR_GARAGEDOOR:
+    case SUPLA_CHANNELFNC_OPENINGSENSOR_GATE:
+    case SUPLA_CHANNELFNC_OPENINGSENSOR_GATEWAY:
+      return true;
+    default:
+      return false;
+  }
+}
+
 bool Channel::isFunctionValid(uint32_t function) const {
   if (function == 0) {
     // function 0 -> 'disabled' - assume it is always valid
@@ -1765,18 +1838,12 @@ bool Channel::isFunctionValid(uint32_t function) const {
   switch (channelType) {
     // TODO(klew): add other functions
     case ChannelType::BINARYSENSOR: {
+      if (isOpenClosedBinarySensorFunction(function)) return true;
       switch (function) {
         case SUPLA_CHANNELFNC_NOLIQUIDSENSOR:
-        case SUPLA_CHANNELFNC_OPENINGSENSOR_DOOR:
-        case SUPLA_CHANNELFNC_OPENINGSENSOR_WINDOW:
         case SUPLA_CHANNELFNC_HOTELCARDSENSOR:
         case SUPLA_CHANNELFNC_ALARMARMAMENTSENSOR:
         case SUPLA_CHANNELFNC_MAILSENSOR:
-        case SUPLA_CHANNELFNC_OPENINGSENSOR_ROLLERSHUTTER:
-        case SUPLA_CHANNELFNC_OPENINGSENSOR_ROOFWINDOW:
-        case SUPLA_CHANNELFNC_OPENINGSENSOR_GARAGEDOOR:
-        case SUPLA_CHANNELFNC_OPENINGSENSOR_GATE:
-        case SUPLA_CHANNELFNC_OPENINGSENSOR_GATEWAY:
         case SUPLA_CHANNELFNC_CONTAINER_LEVEL_SENSOR:
         case SUPLA_CHANNELFNC_FLOOD_SENSOR:
         case SUPLA_CHANNELFNC_BINARY_SENSOR:
@@ -1791,64 +1858,8 @@ bool Channel::isFunctionValid(uint32_t function) const {
         }
       }
     }
-    case ChannelType::RELAY: {
-      switch (function) {
-        case SUPLA_CHANNELFNC_CONTROLLINGTHEGATEWAYLOCK: {
-          return getFuncList() & SUPLA_BIT_FUNC_CONTROLLINGTHEGATEWAYLOCK;
-        }
-        case SUPLA_CHANNELFNC_CONTROLLINGTHEGATE: {
-          return getFuncList() & SUPLA_BIT_FUNC_CONTROLLINGTHEGATE;
-        }
-        case SUPLA_CHANNELFNC_CONTROLLINGTHEGARAGEDOOR: {
-          return getFuncList() & SUPLA_BIT_FUNC_CONTROLLINGTHEGARAGEDOOR;
-        }
-        case SUPLA_CHANNELFNC_CONTROLLINGTHEDOORLOCK: {
-          return getFuncList() & SUPLA_BIT_FUNC_CONTROLLINGTHEDOORLOCK;
-        }
-        case SUPLA_CHANNELFNC_CONTROLLINGTHEROLLERSHUTTER: {
-          return getFuncList() & SUPLA_BIT_FUNC_CONTROLLINGTHEROLLERSHUTTER;
-        }
-        case SUPLA_CHANNELFNC_CONTROLLINGTHEROOFWINDOW: {
-          return getFuncList() & SUPLA_BIT_FUNC_CONTROLLINGTHEROOFWINDOW;
-        }
-        case SUPLA_CHANNELFNC_POWERSWITCH: {
-          return getFuncList() & SUPLA_BIT_FUNC_POWERSWITCH;
-        }
-        case SUPLA_CHANNELFNC_LIGHTSWITCH: {
-          return getFuncList() & SUPLA_BIT_FUNC_LIGHTSWITCH;
-        }
-        case SUPLA_CHANNELFNC_STAIRCASETIMER: {
-          return getFuncList() & SUPLA_BIT_FUNC_STAIRCASETIMER;
-        }
-        case SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND: {
-          return getFuncList() & SUPLA_BIT_FUNC_CONTROLLINGTHEFACADEBLIND;
-        }
-        case SUPLA_CHANNELFNC_TERRACE_AWNING: {
-          return getFuncList() & SUPLA_BIT_FUNC_TERRACE_AWNING;
-        }
-        case SUPLA_CHANNELFNC_PROJECTOR_SCREEN: {
-          return getFuncList() & SUPLA_BIT_FUNC_PROJECTOR_SCREEN;
-        }
-        case SUPLA_CHANNELFNC_CURTAIN: {
-          return getFuncList() & SUPLA_BIT_FUNC_CURTAIN;
-        }
-        case SUPLA_CHANNELFNC_VERTICAL_BLIND: {
-          return getFuncList() & SUPLA_BIT_FUNC_VERTICAL_BLIND;
-        }
-        case SUPLA_CHANNELFNC_ROLLER_GARAGE_DOOR: {
-          return getFuncList() & SUPLA_BIT_FUNC_ROLLER_GARAGE_DOOR;
-        }
-        case SUPLA_CHANNELFNC_PUMPSWITCH: {
-          return getFuncList() & SUPLA_BIT_FUNC_PUMPSWITCH;
-        }
-        case SUPLA_CHANNELFNC_HEATORCOLDSOURCESWITCH: {
-          return getFuncList() & SUPLA_BIT_FUNC_HEATORCOLDSOURCESWITCH;
-        }
-        default: {
-          return false;
-        }
-      }
-    }
+    case ChannelType::RELAY:
+      return functionsBitmap & relayFunctionBit(function);
     case ChannelType::VALVE_OPENCLOSE: {
       switch (function) {
         case SUPLA_CHANNELFNC_VALVE_OPENCLOSE: {
@@ -1906,13 +1917,7 @@ bool Channel::isHvacValueValid(const THVACValue *hvacValue) {
 }
 
 bool Channel::isRollerShutterRelayType() const {
-  return (functionsBitmap &
-          (SUPLA_BIT_FUNC_CONTROLLINGTHEROLLERSHUTTER |
-           SUPLA_BIT_FUNC_CONTROLLINGTHEROOFWINDOW |
-           SUPLA_BIT_FUNC_TERRACE_AWNING | SUPLA_BIT_FUNC_ROLLER_GARAGE_DOOR |
-           SUPLA_BIT_FUNC_CURTAIN | SUPLA_BIT_FUNC_PROJECTOR_SCREEN |
-           SUPLA_BIT_FUNC_VERTICAL_BLIND |
-           SUPLA_BIT_FUNC_CONTROLLINGTHEFACADEBLIND)) != 0;
+  return functionsBitmap & rollerShutterFunctionMask();
 }
 
 void Channel::setContainerFillValue(int8_t fillLevel) {

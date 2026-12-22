@@ -14,6 +14,7 @@
 #include <supla-common/log.h>
 #include <supla/clock/clock.h>
 #include <supla/protocol/supla_srpc.h>
+#include <supla/sensor/general_purpose_text.h>
 #include <supla/storage/storage.h>
 #include <timer_mock.h>
 #include <storage_mock.h>
@@ -752,6 +753,14 @@ TEST_F(SuplaDeviceTests, BeginStopsAtEmptyGUID) {
 
   EXPECT_FALSE(sd.begin());
   EXPECT_EQ(sd.getCurrentStatus(), STATUS_INVALID_GUID);
+}
+
+TEST_F(SuplaDeviceTests,
+       BeginRejectsGeneralPurposeTextBelowProtocolVersion30) {
+  Supla::Sensor::GeneralPurposeText sensor;
+  SuplaDeviceClass sd;
+
+  EXPECT_FALSE(sd.begin(29));
 }
 
 TEST_F(SuplaDeviceTests, BeginStopsAtEmptyAuthkey) {

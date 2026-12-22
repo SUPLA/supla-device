@@ -17,11 +17,11 @@ namespace Sensor {
  * The device publishes a UTF-8 text string (up to 250 bytes) which is sent to
  * the server as a TSuplaChannelExtendedValue with type
  * EV_TYPE_GENERAL_PURPOSE_TEXT. The payload starts with four metadata bytes.
- * This channel is read-only from the server.
+ * This channel is read-only from the server and requires protocol version 30
+ * or later.
  * The 8-byte channel value carries a monotonically increasing sequence counter
- * so the server receives the text when it changes and on periodic refresh.
- *
- * The current value is resent using the device's default 5-second interval.
+ * so the server receives the text when it changes. The current value is sent
+ * once after registration to synchronize the extended payload.
  *
  * Usage example:
  *   auto *gpt = new Supla::Sensor::GeneralPurposeText();
@@ -40,7 +40,7 @@ class GeneralPurposeText : public ElementWithChannelActions {
   Channel *getChannel() override;
   const Channel *getChannel() const override;
 
-  void iterateAlways() override;
+  void onRegistered(Supla::Protocol::SuplaSrpc *suplaSrpc) override;
   ApplyConfigResult applyChannelConfig(TSD_ChannelConfig *result,
                                        bool local) override;
   void fillChannelConfig(void *channelConfig, int *size,
@@ -48,8 +48,6 @@ class GeneralPurposeText : public ElementWithChannelActions {
 
  private:
   ChannelExtended channel;
-  uint32_t lastReadTime = 0;
-  bool hasTextValue = false;
 };
 
 };  // namespace Sensor

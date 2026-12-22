@@ -59,6 +59,7 @@
 
 namespace {
 constexpr uint32_t kIdentifySleepDeferMs = 6500;
+constexpr int kGeneralPurposeTextMinProtocolVersion = 30;
 }
 
 void SuplaDeviceClass::status(int newStatus,
@@ -159,6 +160,20 @@ bool SuplaDeviceClass::begin(unsigned char protoVersion) {
     status(STATUS_ALREADY_INITIALIZED, F("SuplaDevice is already initialized"));
     return false;
   }
+
+  if (protoVersion < kGeneralPurposeTextMinProtocolVersion ||
+      SUPLA_PROTO_VERSION < kGeneralPurposeTextMinProtocolVersion) {
+    for (auto channel = Supla::Channel::Begin(); channel != nullptr;
+         channel = channel->next()) {
+      if (channel->getChannelType() ==
+          SUPLA_CHANNELTYPE_GENERAL_PURPOSE_TEXT) {
+        SUPLA_LOG_ERROR(
+            "General Purpose Text requires protocol version 30 or later");
+        return false;
+      }
+    }
+  }
+
   initializationDone = true;
 
   SUPLA_LOG_INFO("Startup: platform=%d",

@@ -4,15 +4,9 @@
 #include "general_purpose_text.h"
 
 #include <supla-common/proto.h>
-#include <supla/time.h>
 
 namespace Supla {
 namespace Sensor {
-namespace {
-
-constexpr uint32_t kDefaultTextRefreshIntervalMs = 5000;
-
-}  // namespace
 
 GeneralPurposeText::GeneralPurposeText() {
   channel.setType(SUPLA_CHANNELTYPE_GENERAL_PURPOSE_TEXT);
@@ -20,11 +14,7 @@ GeneralPurposeText::GeneralPurposeText() {
 }
 
 void GeneralPurposeText::setValue(const char *text) {
-  bool changed = channel.setNewTextValue(text);
-  if (changed || !hasTextValue) {
-    lastReadTime = millis();
-  }
-  hasTextValue = true;
+  channel.setNewTextValue(text);
 }
 
 Channel *GeneralPurposeText::getChannel() {
@@ -35,19 +25,10 @@ const Channel *GeneralPurposeText::getChannel() const {
   return &channel;
 }
 
-void GeneralPurposeText::iterateAlways() {
-  if (!hasTextValue) {
-    return;
-  }
-
-  uint32_t now = millis();
-  if (now - lastReadTime < kDefaultTextRefreshIntervalMs) {
-    return;
-  }
-
-  if (channel.refreshTextValue()) {
-    lastReadTime = now;
-  }
+void GeneralPurposeText::onRegistered(
+    Supla::Protocol::SuplaSrpc *suplaSrpc) {
+  channel.refreshTextValue();
+  ElementWithChannelActions::onRegistered(suplaSrpc);
 }
 
 ApplyConfigResult GeneralPurposeText::applyChannelConfig(

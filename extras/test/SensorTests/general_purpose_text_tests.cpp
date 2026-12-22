@@ -9,7 +9,7 @@
 #include <cstring>
 #include <string>
 
-#include "simple_time.h"
+#include "supla_srpc_layer_mock.h"
 
 class GeneralPurposeTextTestsFixture : public ::testing::Test {
  protected:
@@ -35,7 +35,6 @@ TEST_F(GeneralPurposeTextTestsFixture, channelIsReadOnlyGeneralPurposeText) {
 }
 
 TEST_F(GeneralPurposeTextTestsFixture, publishesTextAndSkipsUnchangedValue) {
-  SimpleTime time;
   Supla::Sensor::GeneralPurposeText sensor;
   auto channel = sensor.getChannel();
 
@@ -71,7 +70,6 @@ TEST_F(GeneralPurposeTextTestsFixture, publishesTextAndSkipsUnchangedValue) {
 }
 
 TEST_F(GeneralPurposeTextTestsFixture, handlesEmptyAndTruncatedText) {
-  SimpleTime time;
   Supla::Sensor::GeneralPurposeText sensor;
   auto channel = sensor.getChannel();
 
@@ -109,7 +107,6 @@ TEST_F(GeneralPurposeTextTestsFixture, doesNotSupportChannelConfig) {
 }
 
 TEST_F(GeneralPurposeTextTestsFixture, truncatesUtf8AtCodePointBoundary) {
-  SimpleTime time;
   Supla::Sensor::GeneralPurposeText sensor;
   auto channel = sensor.getChannel();
 
@@ -137,19 +134,57 @@ TEST_F(GeneralPurposeTextTestsFixture, truncatesUtf8AtCodePointBoundary) {
 }
 
 TEST_F(GeneralPurposeTextTestsFixture,
-       periodicallyResendsTextUsingDefaultInterval) {
-  SimpleTime time;
+    registrationResendsCurrentTextWithoutChangingItsSequence) {
+  SuplaSrpcLayerMock srpc;
   Supla::Sensor::GeneralPurposeText sensor;
   auto channel = sensor.getChannel();
 
   sensor.setValue("current state");
+  auto sequence = channel->getValueInt64();
   channel->clearSendValue();
 
-  time.advance(4999);
-  sensor.iterateAlways();
-  EXPECT_FALSE(channel->isUpdateReady());
-
-  time.advance(1);
-  sensor.iterateAlways();
+  sensor.onRegistered(&srpc);
   EXPECT_TRUE(channel->isUpdateReady());
+  EXPECT_EQ(sequence, channel->getValueInt64());
+
+  channel->clearSendValue();
+  sensor.setValue("current state");
+  EXPECT_FALSE(channel->isUpdateReady());
+  EXPECT_EQ(sequence, channel->getValueInt64());
+
+  sensor.setValue("updated state");
+  EXPECT_TRUE(channel->isUpdateReady());
+  EXPECT_EQ(sequence + 1, channel->getValueInt64());
+}
+
+TEST_F(GeneralPurposeTextTestsFixture,
+    registrationDoesNotResendUninitializedText) {
+  SuplaSrpcLayerMock srpc;
+  Supla::Sensor::GeneralPurposeText sensor;
+  auto channel = sensor.getChannel();
+
+  sensor.onRegistered(&srpc);
+
+  EXPECT_FALSE(channel->isUpdateReady());
+  EXPECT_EQ(0, channel->getExtValue()->type);
+}
+
+TEST_F(GeneralPurposeTextTestsFixture,
+    registrationResendsInitializedEmptyTextWithoutChangingItsSequence) {
+  SuplaSrpcLayerMock srpc;
+  Supla::Sensor::GeneralPurposeText sensor;
+  auto channel = sensor.getChannel();
+
+  sensor.setValue(nullptr);
+  auto sequence = channel->getValueInt64();
+  channel->clearSendValue();
+
+  sensor.onRegistered(&srpc);
+
+  ASSERT_TRUE(channel->isUpdateReady());
+  EXPECT_EQ(sequence, channel->getValueInt64());
+  ASSERT_NE(nullptr, channel->getExtValue());
+  EXPECT_EQ(EV_TYPE_GENERAL_PURPOSE_TEXT, channel->getExtValue()->type);
+  EXPECT_EQ(SUPLA_GENERAL_PURPOSE_TEXT_PAYLOAD_HEADER_SIZE,
+      channel->getExtValue()->size);
 }

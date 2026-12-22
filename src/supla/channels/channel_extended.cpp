@@ -139,7 +139,7 @@ bool ChannelExtended::refreshTextValue() {
     return false;
   }
 
-  setNewValue(getValueInt64() + 1);
+  setSendValue();
   return true;
 }
 

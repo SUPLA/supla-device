@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <SuplaDevice.h>
+#include <board_mock.h>
 #include <config_mock.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -338,6 +339,29 @@ TEST_F(HtmlTagBuilderTests, ParsePostRequiresValidCsrfFirstField) {
   EXPECT_EQ(element.handledCount, 1);
   EXPECT_EQ(element.lastKey, "foo");
   server.resetParser();
+}
+
+TEST_F(HtmlTagBuilderTests, InterruptedPostRequiresRestartAfterFirstField) {
+  struct Device : SuplaDeviceClass {
+    using SuplaDeviceClass::checkIfLeaveCfgModeOrRestartIsNeeded;
+  } device;
+  BoardMock board;
+  DummyWebServer server;
+  CountingHtmlElement element;
+  server.setSuplaDeviceClass(&device);
+  time.advance(1000);
+  device.setLeaveCfgModeAfterInactivityMin(1);
+  device.enterConfigMode();
+
+  const std::string chunk =
+      std::string("csrf=") + server.getCsrfToken() + "&foo=bar&";
+  server.parsePost(chunk.c_str(), chunk.size(), false);
+  EXPECT_EQ(element.handledCount, 1);
+  server.resetParser();  // Connection lost before the final chunk.
+
+  EXPECT_CALL(board, deviceSoftwareReset()).Times(1);
+  time.advance(60001);
+  device.checkIfLeaveCfgModeOrRestartIsNeeded();
 }
 
 TEST_F(HtmlTagBuilderTests, ParsePostRejectsWhenCsrfIsNotFirstField) {

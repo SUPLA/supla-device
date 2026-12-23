@@ -237,6 +237,7 @@ class SuplaDeviceClass : public Supla::ActionHandler,
   // Shared reset/stop preparation; the caller selects the platform action.
   bool prepareForShutdown();
   void saveStateToStorage();
+  void extendCfgModeForPublicPage();
   void restartCfgModeTimeout(bool requireRestart);
   void resetToFactorySettings();
   bool resetToFactorySettingsChecked();
@@ -567,6 +568,7 @@ class SuplaDeviceClass : public Supla::ActionHandler,
   // true even if initialization procedure failed for some reason
   bool initializationDone = false;
   bool goToConfigModeAsap = false;
+  bool publicPageExtendedTimeout = false;
   bool selfTestFailed = false;
   int selfTestFailureReason = 0;
 

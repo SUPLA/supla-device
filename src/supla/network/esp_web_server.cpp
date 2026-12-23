@@ -62,7 +62,6 @@ void getFavicon() {
   }
   SUPLA_LOG_DEBUG("SERVER: get favicon.ico");
   if (serverInstance) {
-    serverInstance->notifyClientConnected();
     auto svr = serverInstance->getServerPtr();
     svr->setContentLength(CONTENT_LENGTH_UNKNOWN);
     svr->send(200, "image/x-icon", "");
@@ -84,7 +83,7 @@ void getHandler() {
 
   if (serverInstance && serverInstance->htmlGenerator) {
     Supla::EspSender sender(serverInstance->getServerPtr());
-    serverInstance->notifyClientConnected();
+    serverInstance->notifyPublicPageOpened();
     serverInstance->htmlGenerator->sendPage(&sender, serverInstance->dataSaved);
     serverInstance->dataSaved = false;
   }
@@ -98,7 +97,7 @@ void getBetaHandler() {
 
   if (serverInstance && serverInstance->htmlGenerator) {
     Supla::EspSender sender(serverInstance->getServerPtr());
-    serverInstance->notifyClientConnected();
+    serverInstance->notifyPublicPageOpened();
     serverInstance->htmlGenerator->sendBetaPage(&sender,
                                                 serverInstance->dataSaved);
     serverInstance->dataSaved = false;
@@ -162,7 +161,6 @@ Supla::EspWebServer::~EspWebServer() {
 }
 
 bool Supla::EspWebServer::handlePost(bool beta) {
-  notifyClientConnected(true);
   resetParser();
   if (beta) {
     setBetaProcessing();
@@ -174,6 +172,7 @@ bool Supla::EspWebServer::handlePost(bool beta) {
     return false;
   }
 
+  notifyClientConnected(true);
   for (int i = 1; i < server.args(); i++) {
     if (strcmp(server.argName(i).c_str(), "csrf") == 0) {
       continue;

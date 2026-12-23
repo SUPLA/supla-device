@@ -1154,6 +1154,7 @@ bool SuplaDeviceClass::iterateNetworkSetup() {
 
 void SuplaDeviceClass::enterConfigMode() {
   if (enterConfigModeTimestamp == 0) {
+    publicPageExtendedTimeout = false;
     enterConfigModeTimestamp = millis();
   }
 
@@ -1597,6 +1598,15 @@ int SuplaDeviceClass::generateHostname(char *buf, int macSize) {
   buf[31] = 0;
 
   return destIdx;
+}
+
+void SuplaDeviceClass::extendCfgModeForPublicPage() {
+  // Give the user time to fill in a form even near the inactivity deadline.
+  // All public pages share one extension per configuration session.
+  if (deviceMode == Supla::DEVICE_MODE_CONFIG && !publicPageExtendedTimeout) {
+    publicPageExtendedTimeout = true;
+    restartCfgModeTimeout(false);
+  }
 }
 
 void SuplaDeviceClass::restartCfgModeTimeout(bool requireRestart) {

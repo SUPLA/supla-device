@@ -186,6 +186,12 @@ void Supla::WebServer::setSuplaDeviceClass(SuplaDeviceClass *ptr) {
   sdc = ptr;
 }
 
+void Supla::WebServer::notifyPublicPageOpened() {
+  if (sdc) {
+    sdc->extendCfgModeForPublicPage();
+  }
+}
+
 void Supla::WebServer::notifyClientConnected(bool isPost) {
   if (sdc) {
     sdc->restartCfgModeTimeout(isPost);
@@ -294,6 +300,8 @@ void Supla::WebServer::parsePost(const char *postContent,
               break;
             }
             csrfValidated = true;
+            // Fields can take effect before the entire POST arrives.
+            notifyClientConnected(true);
             partialSize = 0;
             memset(key, 0, HTML_KEY_LENGTH);
             memset(value, 0, HTML_VAL_LENGTH);

@@ -566,7 +566,6 @@ esp_err_t getFavicon(httpd_req_t *req) {
   }
   SUPLA_LOG_DEBUG("SERVER: get favicon.ico");
   if (srvInst) {
-    srvInst->notifyClientConnected();
     srvInst->setCertificateCommonNameHeader(req);
   }
   httpd_resp_set_type(req, "image/x-icon");
@@ -644,7 +643,6 @@ esp_err_t loginHandler(httpd_req_t *req) {
   srvInst->setCertificateCommonNameHeader(req);
   srvInst->reloadSaltPassword();
 
-  srvInst->notifyClientConnected();
   if (!srvInst->isPasswordConfigured()) {
     SUPLA_LOG_DEBUG(
         "SERVER: login request without password configured redirect to setup");
@@ -663,6 +661,7 @@ esp_err_t loginHandler(httpd_req_t *req) {
       SUPLA_LOG_DEBUG("SERVER: not authorized, send login page");
       Supla::EspIdfSender sender(
           req, srvInst->getSendBufPtr(), Supla::EspIdfSender::kBufferSize);
+      srvInst->notifyPublicPageOpened();
       srvInst->htmlGenerator->sendLoginPage(&sender);
     }
     return ESP_OK;
@@ -750,6 +749,7 @@ esp_err_t setupHandler(httpd_req_t *req) {
       Supla::EspIdfSender sender(
           req, srvInst->getSendBufPtr(), Supla::EspIdfSender::kBufferSize);
       if (!srvInst->isPasswordConfigured()) {
+        srvInst->notifyPublicPageOpened();
         srvInst->htmlGenerator->sendSetupPage(&sender, false);
       } else if (srvInst->ensureAuthorized(
                      req, sessionCookie, sizeof(sessionCookie))) {
@@ -1308,7 +1308,6 @@ esp_err_t Supla::EspIdfWebServer::handleCustomPage(
   if (!httpOnly && !passwordConfigured &&
       page->factoryDefaultPolicy ==
           CustomPageFactoryDefaultPolicy::RedirectToSetup) {
-    notifyClientConnected(req->method == HTTP_POST);
     if (req->method == HTTP_POST) {
       char *postBody = nullptr;
       size_t postBodyLen = 0;
@@ -1325,11 +1324,8 @@ esp_err_t Supla::EspIdfWebServer::handleCustomPage(
     if (!ensureAuthorized(req, sessionCookie, sizeof(sessionCookie))) {
       return redirect(req, 303, loginOrSetupUrl(), "main");
     }
-    if (req->method == HTTP_POST) {
-      notifyClientConnected(true);
-    }
-  } else {
-    notifyClientConnected(req->method == HTTP_POST);
+  } else if (req->method == HTTP_GET) {
+    notifyPublicPageOpened();
   }
 
   if (req->method == HTTP_GET) {
@@ -1341,6 +1337,7 @@ esp_err_t Supla::EspIdfWebServer::handleCustomPage(
   if (!readCustomPostBody(req, &postBody, &postBodyLen)) {
     return ESP_OK;
   }
+  notifyClientConnected(true);
   CustomPostRequest postRequest(postBody, postBodyLen);
   esp_err_t result = postCallback(req, postRequest, page->userData);
   delete[] postBody;
@@ -1469,17 +1466,19 @@ bool Supla::EspIdfWebServer::ensureAuthorized(httpd_req_t *req,
                                               char *sessionCookie,
                                               int sessionCookieLen,
                                               bool loginFailed) {
-  notifyClientConnected();
   reloadSaltPassword();
 
   if (resolveWebServerMode() == WebServerMode::HttpOnly) {
-    // Plain HTTP mode keeps the legacy behavior without login.
+    if (req->method == HTTP_GET) {
+      notifyPublicPageOpened();
+    }
     return true;
   }
 
   size_t len = sessionCookieLen;
   if (httpd_req_get_cookie_val(req, "session", sessionCookie, &len) == ESP_OK) {
     if (isSessionCookieValid(sessionCookie)) {
+      notifyClientConnected();
       httpd_resp_set_hdr(req, "Auth-Status", "ok");
       // renew cookie
       SUPLA_LOG_DEBUG("SERVER: renewing session cookie");
@@ -1500,7 +1499,6 @@ bool Supla::EspIdfWebServer::ensureAuthorized(httpd_req_t *req,
 
 Supla::EspIdfWebServer::PostRequestResult Supla::EspIdfWebServer::handlePost(
     httpd_req_t *req, bool beta) {
-  notifyClientConnected(true);
   auto cfg = Supla::Storage::ConfigInstance();
   char email[SUPLA_EMAIL_MAXSIZE] = {};
   char ssid[MAX_SSID_SIZE] = {};
@@ -2244,6 +2242,7 @@ bool Supla::EspIdfWebServer::login(httpd_req_t *req,
     }
 
     if (passwordIsCorrect) {
+      notifyClientConnected();
       resetLoginAttempts(req);
       // save session cookie
       SUPLA_LOG_DEBUG("SERVER: setting session cookie");

@@ -44,6 +44,7 @@ class WebServer {
   virtual WebServerMode getWebServerMode() const;
   virtual WebServerMode resolveWebServerMode() const;
   void setSuplaDeviceClass(SuplaDeviceClass *);
+  void notifyPublicPageOpened();
   void notifyClientConnected(bool isPost = false);
   virtual void parsePost(const char *postContent,
                          int size,

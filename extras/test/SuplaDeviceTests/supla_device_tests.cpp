@@ -220,6 +220,30 @@ TEST_F(SuplaDeviceTests, ReportsRemainingCfgModeInactivityTime) {
   EXPECT_EQ(sd.getCfgModeInactivityTimeLeftMs(), 300000);
 }
 
+TEST_F(SuplaDeviceTests, PublicPagesExtendTimeoutOncePerConfigSession) {
+  SuplaDeviceClass sd;
+  time.advance(1000);
+  sd.setLeaveCfgModeAfterInactivityMin(5);
+  sd.enterConfigMode();
+
+  time.advance(290000);
+  sd.extendCfgModeForPublicPage();
+  EXPECT_EQ(sd.getCfgModeInactivityTimeLeftMs(), 300000);
+
+  time.advance(20000);
+  sd.extendCfgModeForPublicPage();
+  EXPECT_EQ(sd.getCfgModeInactivityTimeLeftMs(), 280000);
+
+  sd.restartCfgModeTimeout(false);
+  EXPECT_EQ(sd.getCfgModeInactivityTimeLeftMs(), 300000);
+
+  sd.leaveConfigModeWithoutRestart();
+  sd.enterConfigMode();
+  time.advance(290000);
+  sd.extendCfgModeForPublicPage();
+  EXPECT_EQ(sd.getCfgModeInactivityTimeLeftMs(), 300000);
+}
+
 TEST_F(SuplaDeviceTests, CfgModeInactivityTimeIsUnavailableOutsideCfgMode) {
   ConfigModeSuplaDevice sd;
 

@@ -52,6 +52,10 @@ class AsyncClient : public Client {
   void noteProgress(uint16_t minimumMs = 0);
   int connectImp(const char *host, uint16_t port) override;
   size_t writeImp(const uint8_t *data, size_t size) override;
+  // Bound synchronous retries in the device loop, including TLS flush.
+  uint16_t writeTimeoutMs() const {
+    return timeoutMs < 200 ? timeoutMs : 200;
+  }
   uint16_t timeoutMs = 10000;
   ConnectionError connectionError_ = ConnectionError::NONE;
   const char *connectionHost() const { return host_ ? host_ : ""; }

@@ -432,18 +432,18 @@ int Supla::Esp8266AsyncClient::transmit(const uint8_t *data, size_t size) {
 }
 
 size_t Supla::Esp8266AsyncClient::writeImp(const uint8_t *data, size_t size) {
+  const uint32_t started = millis();
   const size_t sent = AsyncClient::writeImp(data, size);
   if (!sent || !tls_) return sent;
   // Finish handing the existing TLS record buffer to lwIP before returning.
-  const uint32_t started = millis();
   while (!failed_ && (br_ssl_engine_current_state(&tls_->client.eng) &
                       BR_SSL_SENDREC)) {
-    pumpTls();
-    if (static_cast<uint32_t>(millis() - started) >= timeoutMs) {
+    if (static_cast<uint32_t>(millis() - started) >= writeTimeoutMs()) {
       connectionError_ = ConnectionError::CONNECTION_TIMEOUT;
       stop();
       return 0;
     }
+    pumpTls();
     if (br_ssl_engine_current_state(&tls_->client.eng) & BR_SSL_SENDREC)
       delay(1);
   }

@@ -192,8 +192,9 @@ Supla::ConnectionError Supla::AsyncClient::getConnectionError() const {
 size_t Supla::AsyncClient::writeImp(const uint8_t *data, size_t size) {
   if (!connected() || (!data && size)) return 0;
   const size_t total = size;
-  uint32_t progress = millis();
-  while (size) {
+  const uint32_t started = millis();
+  const uint32_t limit = writeTimeoutMs();
+  while (size && static_cast<uint32_t>(millis() - started) < limit) {
     const int sent = transmit(data, size);
     if (sent == 0 || (sent > 0 && static_cast<size_t>(sent) > size)) {
       connectionError_ = ConnectionError::CONNECTION_LOST;
@@ -201,18 +202,18 @@ size_t Supla::AsyncClient::writeImp(const uint8_t *data, size_t size) {
       return 0;
     }
     if (sent < 0) {
-      if (!connected() ||
-          static_cast<uint32_t>(millis() - progress) >= timeoutMs) {
-        connectionError_ = ConnectionError::CONNECTION_TIMEOUT;
-        stop();
-        return 0;
-      }
-      delay(10);
+      const uint32_t elapsed = millis() - started;
+      if (!connected() || elapsed >= limit) break;
+      delay(limit - elapsed < 10 ? limit - elapsed : 10);
       continue;
     }
     data += sent;
     size -= sent;
-    progress = millis();
+  }
+  if (size) {
+    connectionError_ = ConnectionError::CONNECTION_TIMEOUT;
+    stop();
+    return 0;
   }
   return total;
 }

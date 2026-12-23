@@ -173,11 +173,30 @@ TEST(AsyncClient, BlockedWriterTimesOutAndDoesNotReplayAfterReconnect) {
   client.next = Result::Connected;
   ASSERT_EQ(client.connectStep("server", 2016), Result::Connected);
   EXPECT_EQ(client.write("old", 3), 0U);
+  EXPECT_EQ(time.value, 30U);
   EXPECT_FALSE(client.connected());
   ASSERT_EQ(client.connectStep("server", 2016), Result::Connected);
   client.sendLimit = 512;
   ASSERT_EQ(client.write("fresh", 5), 5U);
   EXPECT_EQ(client.written, "fresh");
+}
+
+TEST(AsyncClient, PartialWritesShareOneTimeoutAcrossMillisWrap) {
+  SimpleTime time;
+  time.value = UINT32_MAX - 100U;
+  const uint32_t started = time.value;
+  StepClient client;
+  client.clock = &time;
+  client.next = Result::Connected;
+  client.sendLimit = 1;
+  ASSERT_EQ(client.connectStep("server", 2016), Result::Connected);
+  const std::string data(32, 'x');
+  EXPECT_EQ(client.write(data.data(), data.size()), 0U);
+  EXPECT_EQ(time.value - started, 200U);
+  EXPECT_EQ(client.written.size(), 20U);
+  EXPECT_FALSE(client.connected());
+  EXPECT_EQ(client.getConnectionError(),
+            Supla::ConnectionError::CONNECTION_TIMEOUT);
 }
 
 TEST(AsyncClient, ConnectedWriteHasNoSrpcSizeLimitAndPendingRejectsTx) {

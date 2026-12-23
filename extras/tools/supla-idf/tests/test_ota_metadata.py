@@ -1,12 +1,24 @@
 import json
 import os
 import shutil
+import struct
 
 import pytest
 
 from supla_tools.manifest import OtaIdentity
-from supla_tools.ota_metadata import verify_ota_version
+from supla_tools.ota_metadata import verify_board_build, verify_ota_version
 from supla_tools.versioning import VersionError
+
+
+def test_board_build_must_match_the_app_descriptor(tmp_path):
+    image = tmp_path / "app.bin"
+    image.write_bytes(struct.pack("<B31xI12x32s", 0xE9, 0xABCD5432, b"board_v02"))
+    verify_board_build(image, "board_v02")
+    with pytest.raises(VersionError, match="board version mismatch"):
+        verify_board_build(image, "board_v03")
+    image.write_bytes(b"")
+    with pytest.raises(VersionError, match="invalid ESP-IDF app descriptor"):
+        verify_board_build(image, "board_v02")
 
 
 @pytest.fixture

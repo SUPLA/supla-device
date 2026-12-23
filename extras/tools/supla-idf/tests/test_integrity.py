@@ -11,7 +11,7 @@ from supla_tools.manifest import Manifest
 
 
 class IntegrityTests(unittest.TestCase):
-    def _manifest(self, *, encrypted: bool = False) -> Manifest:
+    def _manifest(self, *, encrypted: bool = False, version_file: str | None = None) -> Manifest:
         return Manifest.from_dict(
             {
                 "format_version": 1,
@@ -24,7 +24,7 @@ class IntegrityTests(unittest.TestCase):
                     "flash_encryption": encrypted,
                     "sdkconfig": {"defaults": ["sdkconfig.defaults"], "production": []},
                     "partitions": "partitions.csv",
-                    "version_file": None,
+                    "version_file": version_file,
                     "extra_artifacts": [],
                 },
                 "products": {
@@ -103,6 +103,14 @@ class IntegrityTests(unittest.TestCase):
 
         self.assertFalse(report.ok)
         self.assertTrue(any("plaintext" in error for error in report.errors))
+
+    def test_invalid_board_version_is_reported(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._project(root)
+            (root / "board/version.txt").write_text("BOARD_NEW_02\n")
+            report = check_integrity(self._manifest(version_file="version.txt"), "fixture_board", root)
+        self.assertTrue(any("invalid board version" in error for error in report.errors))
 
     def test_invalid_partition_is_reported(self):
         with tempfile.TemporaryDirectory() as temporary:

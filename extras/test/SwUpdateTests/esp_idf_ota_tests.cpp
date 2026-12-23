@@ -13,6 +13,8 @@
 
 #include "esp_idf_ota_mock.h"
 
+extern "C" const char *supla_test_get_last_log();
+
 namespace {
 
 using ::testing::IsNull;
@@ -192,6 +194,50 @@ TEST_F(EspIdfOtaTests, DownloadsVerifiesAndActivatesUpdate) {
   EXPECT_TRUE(EspIdfOtaMock::wasOtaEndCalled());
   EXPECT_TRUE(EspIdfOtaMock::wasRsaVerificationCalled());
   EXPECT_TRUE(EspIdfOtaMock::wasBootPartitionSet());
+}
+
+TEST_F(EspIdfOtaTests, BoardBuildDecisionOnlyLogsAfterSignatureVerification) {
+  const struct {
+    const char *current;
+    const char *next;
+    const char *decision;
+  } cases[] = {
+      {"dev_v9", "dev_v10", "ALLOW (newer build)"},
+      {"dev_sw_27", "dev_sw_26", "WOULD REJECT (same or older build)"},
+      {"dev_sw_v04", "dev_sw_4", "WOULD REJECT (same or older build)"},
+      {"msbw_01_sw_v15", "msbw_02_sw_v01", "ALLOW (signed product migration)"},
+      {"legacy", "dev_v1", "ALLOW (unknown current build)"},
+      {nullptr, "dev_v1", "ALLOW (unknown current build)"},
+      {"legacy", "legacy", "WOULD REJECT (unknown target build format)"},
+      {nullptr, "legacy", "WOULD REJECT (unknown target build format)"},
+      {"dev_v1", nullptr, "WOULD REJECT (cannot read target descriptor)"},
+      {nullptr, nullptr, "WOULD REJECT (cannot read target descriptor)"},
+      {"dev_v1", "legacy", "WOULD REJECT (unknown target build format)"},
+      {"dev_v5", "dev _v1", "WOULD REJECT (unknown target build format)"},
+      {"dev_v5", "dev\t_sw_1", "WOULD REJECT (unknown target build format)"},
+      {"dev_v5", "d\xC2\xA0_v1", "WOULD REJECT (unknown target build format)"},
+      {"dev _v5", "dev_v1", "ALLOW (unknown current build)"},
+  };
+  for (const auto &test : cases) {
+    SCOPED_TRACE(test.current ? test.current : "<unavailable>");
+    SCOPED_TRACE(test.next ? test.next : "<unavailable>");
+    EspIdfOtaMock::reset();
+    EspIdfOtaMock::setBoardBuilds(test.current, test.next);
+    EspIdfOtaMock::setHttpResponse(AVAILABLE_UPDATE_RESPONSE);
+    EspIdfOtaMock::addHttpResponse(makeFirmware());
+    EspIdfOtaMock::setRsaVerificationResult(true);
+    SuplaDeviceClass sd;
+    uint8_t rsaPublicKey[512] = {};
+    sd.setRsaPublicKeyPtr(rsaPublicKey);
+    TestEspIdfOta update(Supla::SwUpdateMode::CheckAndUpdate, &sd);
+    ObserverMock observer;
+    EXPECT_CALL(observer, onSwUpdateProgress(0, 600));
+    EXPECT_CALL(observer, onSwUpdateProgress(600, 600));
+    EXPECT_CALL(observer, onSwUpdateFinished(true, IsNull()));
+    run(update, observer);
+    EXPECT_THAT(supla_test_get_last_log(), testing::HasSubstr(test.decision));
+    EXPECT_TRUE(EspIdfOtaMock::wasBootPartitionSet());
+  }
 }
 
 TEST_F(EspIdfOtaTests, HeaderReadFailureStopsBeforeParsingAndAllowsRetry) {

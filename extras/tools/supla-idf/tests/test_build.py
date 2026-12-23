@@ -286,7 +286,7 @@ def test_dev_data_cli_checks_live_layout_before_operating(tmp_path, monkeypatch)
     assert len(calls) == 1
 
 
-def _manifest() -> Manifest:
+def _manifest(*, version_file: str | None = None) -> Manifest:
     return Manifest.from_dict(
         {
             "format_version": 1,
@@ -299,7 +299,7 @@ def _manifest() -> Manifest:
                 "flash_encryption": True,
                 "sdkconfig": {"defaults": ["sdkconfig.defaults"], "production": ["sdkconfig.prod"]},
                 "partitions": "partitions.csv",
-                "version_file": None,
+                "version_file": version_file,
                 "extra_artifacts": [],
             },
             "products": {
@@ -319,6 +319,13 @@ def _project(root: Path) -> None:
     (board / "sdkconfig.defaults").write_text("CONFIG_FIXTURE=y\n", encoding="utf-8")
     (board / "sdkconfig.prod").write_text("CONFIG_FIXTURE=n\n", encoding="utf-8")
     write_required_board_artifacts(board)
+
+
+def test_build_rejects_unrecognized_board_build_before_compiling(tmp_path):
+    _project(tmp_path)
+    (tmp_path / "board/version.txt").write_text("BOARD_NEW_02\n")
+    with pytest.raises(BuildError, match="invalid board version"):
+        plan_build(_manifest(version_file="version.txt"), "board", tmp_path, tmp_path / "out", dry_run=True)
 
 
 def test_build_requires_device_data_archive(tmp_path):
@@ -720,7 +727,8 @@ def test_pinned_release_uses_raw_committed_inputs(embedded_toolkit: bool, monkey
             "assert not (component / 'local.c').exists()\n"
             "assert Path(os.environ['SUPLA_TOOLS_PATH']) == out.parent / 'toolkit-checkout'\n"
             "out.mkdir()\n"
-            "(out / 'fixture.bin').write_bytes(b'firmware')\n"
+            "(out / 'fixture.bin').write_bytes(struct.pack('<B31xI12x32s', 0xE9, 0xABCD5432, "
+            "Path('version.txt').read_bytes().strip()))\n"
             "for name in ('bootloader/bootloader.bin', 'partition_table/partition-table.bin', "
             "'ota_data_initial.bin', 'fixture.elf'):\n"
             "  artifact = out / name\n"

@@ -11,6 +11,9 @@
 #include "esp_partition.h"
 
 typedef uint32_t esp_ota_handle_t;
+typedef struct {
+  char version[32];
+} esp_app_desc_t;
 
 #define OTA_WITH_SEQUENTIAL_WRITES 0
 
@@ -18,6 +21,9 @@ typedef uint32_t esp_ota_handle_t;
 extern "C" {
 #endif
 
+const esp_app_desc_t *esp_app_get_description(void);
+esp_err_t esp_ota_get_partition_description(const esp_partition_t *partition,
+                                            esp_app_desc_t *description);
 const esp_partition_t *esp_ota_get_next_update_partition(
     const esp_partition_t *startFrom);
 esp_err_t esp_ota_begin(const esp_partition_t *partition,

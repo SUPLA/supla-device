@@ -20,7 +20,7 @@ from .build_runtime import (
 )
 from .flash_contract import firmware_image_members
 from .manifest import Manifest, ManifestError, load_manifest
-from .ota_metadata import is_normal_ota_version, release_description, verify_ota_version
+from .ota_metadata import is_normal_ota_version, release_description, verify_board_build, verify_ota_version
 from .paths import (
     PathSafetyError, bundled_supla_device, existing_directory, read_data_act_reports, read_device_data_archive,
     validate_output_directory,
@@ -29,7 +29,7 @@ from .project import project_inputs, select_manifest
 from .sbom import SbomError, generate_spdx
 from .sdkconfig import SdkconfigError, resolve_plan
 from .sdkconfig_normalize import GeneratedLayer, normalize_plan, write_generated_layers
-from .versioning import VersionError, read_supla_version, resolve_package_version
+from .versioning import VersionError, read_board_version, read_supla_version, resolve_package_version
 
 
 class BuildError(ValueError):
@@ -265,9 +265,11 @@ def plan_build(
     product = manifest.products[product_name]
     board = project / product.directory
     try:
+        if product.version_file is not None:
+            read_board_version(board, product.version_file)
         read_device_data_archive(board, product_name)
         read_data_act_reports(board, product_name)
-    except PathSafetyError as error:
+    except (PathSafetyError, VersionError) as error:
         raise BuildError(str(error)) from error
     output = Path(output_dir).expanduser()
     if local_debug:
@@ -827,7 +829,9 @@ def run_build(
                 plan.build_dir, source_project, version, process_environment,
                 identity=ota_product.ota if pinned_release else None,
             )
-            ota_metadata["firmware_sha256"] = _file_sha256(plan.build_dir / f"{plan.binary}.bin")
+            image = plan.build_dir / f"{plan.binary}.bin"
+            verify_board_build(image, version_resolution.board_version_raw)
+            ota_metadata["firmware_sha256"] = _file_sha256(image)
         except (VersionError, OSError) as error:
             warning = f"firmware OTA validation failed: {error}" if pinned_release else (
                 f"firmware OTA version could not be validated: {error}"

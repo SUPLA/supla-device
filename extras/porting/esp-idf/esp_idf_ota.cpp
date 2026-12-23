@@ -28,6 +28,74 @@ namespace {
 
 constexpr size_t UPDATE_URL_REWRITE_BUFFER_SIZE = 256;
 
+// Match supla-idf's <prefix>_vNN and <prefix>_sw_NN build numbers.
+struct BoardBuild {
+  size_t prefixLength = 0;
+  const char *digits = nullptr;
+};
+
+bool parseBoardBuild(const esp_app_desc_t &app, BoardBuild *build) {
+  const char *version = app.version;
+  const size_t length = strnlen(version, sizeof(app.version));
+  if (length == sizeof(app.version)) return false;
+  for (size_t i = 0; i < length; ++i) {
+    if (version[i] < '!' || version[i] > '~') return false;
+  }
+  size_t pos = length;
+  while (pos && version[pos - 1] >= '0' && version[pos - 1] <= '9') --pos;
+  if (pos == length) return false;
+
+  if (pos > 2 && memcmp(version + pos - 2, "_v", 2) == 0) {
+    build->prefixLength = pos - 2;
+  } else if (pos > 4 && memcmp(version + pos - 4, "_sw_", 4) == 0) {
+    build->prefixLength = pos - 1;  // Keep _sw, as in <prefix>_sw_vNN.
+  } else {
+    return false;
+  }
+  while (version[pos] == '0') ++pos;
+  build->digits = version + pos;
+  return true;
+}
+
+bool checkBoardBuild(const esp_partition_t *partition) {
+  esp_app_desc_t next = {};
+  if (esp_ota_get_partition_description(partition, &next) != ESP_OK) {
+    SUPLA_LOG_WARNING(
+        "SW update: WOULD REJECT (cannot read target descriptor)");
+    return false;
+  }
+
+  const auto *current = esp_app_get_description();
+  SUPLA_LOG_INFO("SW update: board build %.32s -> %.32s",
+                 current ? current->version : "<unavailable>", next.version);
+  BoardBuild from, to;
+  if (!parseBoardBuild(next, &to)) {
+    SUPLA_LOG_WARNING("SW update: WOULD REJECT (unknown target build format)");
+    return false;
+  }
+  // Allow recovery from legacy builds only with a valid target build.
+  if (!current || !parseBoardBuild(*current, &from)) {
+    SUPLA_LOG_INFO("SW update: ALLOW (unknown current build)");
+    return true;
+  }
+  if (from.prefixLength != to.prefixLength ||
+      memcmp(current->version, next.version, from.prefixLength) != 0) {
+    SUPLA_LOG_INFO("SW update: ALLOW (signed product migration)");
+    return true;
+  }
+
+  // Compare decimal digits without integer overflow or leading zeroes.
+  const size_t oldLength = strlen(from.digits);
+  const size_t newLength = strlen(to.digits);
+  if (newLength < oldLength ||
+      (newLength == oldLength && strcmp(to.digits, from.digits) <= 0)) {
+    SUPLA_LOG_WARNING("SW update: WOULD REJECT (same or older build)");
+    return false;
+  }
+  SUPLA_LOG_INFO("SW update: ALLOW (newer build)");
+  return true;
+}
+
 const char *rewriteUpdateHost(const char *url,
                               char *buffer,
                               size_t bufferSize) {
@@ -649,7 +717,11 @@ void Supla::EspIdfOta::iterate() {
     return;
   }
 
-  // RSA signature check done
+  // Diagnostic only until the build policy has been tested on devices.
+  if (!checkBoardBuild(updatePartition)) {
+    // fail("SW update: board build check failed");
+    // return;
+  }
   err = esp_ota_set_boot_partition(updatePartition);
   if (err != ESP_OK) {
     retryAllowed = true;

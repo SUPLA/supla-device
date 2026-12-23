@@ -25,6 +25,22 @@ report stops build planning for every profile, including debug and dry runs.
 For pinned releases, commit the reports in the producer repository before
 building so they are present in the source snapshot.
 
+## Board build number
+
+When the manifest specifies a `version_file` (default `version.txt`), build
+planning and integrity checks require one identifier of up to 31 printable
+ASCII characters without whitespace.
+Use `<prefix>_vNN` or the legacy `<prefix>_sw_NN` with a nonempty prefix and
+one or more decimal digits. A final newline in the file is optional.
+
+For example, `BOARD_NEW_v02` is valid and `BOARD_NEW_02` fails validation.
+`board_sw_v04` and `board_sw_4` both identify build 4 of `board_sw`.
+
+For products with OTA metadata, the build also checks that the application
+image contains the exact identifier from the file in `esp_app_desc_t.version`,
+including leading zeroes. A mismatch produces an OTA validation warning in
+ordinary builds and fails a pinned release.
+
 ## Local development
 
 Add the toolkit's `bin` directory to `PATH`. When the toolkit is under

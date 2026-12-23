@@ -44,6 +44,10 @@ struct HttpResponse {
 };
 
 struct MockState {
+  esp_app_desc_t current = {};
+  esp_app_desc_t next = {};
+  bool currentReadable = true;
+  bool nextReadable = true;
   std::vector<HttpResponse> responses;
   std::string requestBody;
   std::string requestUrl;
@@ -70,6 +74,20 @@ HttpResponse &getResponse(esp_http_client_handle_t client) {
 
 void EspIdfOtaMock::reset() {
   state = {};
+}
+
+void EspIdfOtaMock::setBoardBuilds(const char *current, const char *next) {
+  state.current = {};
+  state.next = {};
+  state.currentReadable = current != nullptr;
+  state.nextReadable = next != nullptr;
+  if (current) {
+    memcpy(state.current.version, current,
+           strnlen(current, sizeof(state.current.version)));
+  }
+  if (next) {
+    memcpy(state.next.version, next, strnlen(next, sizeof(state.next.version)));
+  }
 }
 
 void EspIdfOtaMock::setHttpResponse(const std::string &body,
@@ -315,6 +333,17 @@ esp_err_t esp_http_client_get_and_clear_last_tls_error(
   if (espTlsFlags) {
     *espTlsFlags = response.tlsFlags;
   }
+  return ESP_OK;
+}
+
+const esp_app_desc_t *esp_app_get_description() {
+  return state.currentReadable ? &state.current : nullptr;
+}
+
+esp_err_t esp_ota_get_partition_description(const esp_partition_t *partition,
+                                            esp_app_desc_t *description) {
+  if (partition != &updatePartition || !state.nextReadable) return ESP_FAIL;
+  *description = state.next;
   return ESP_OK;
 }
 

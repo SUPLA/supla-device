@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .manifest import Manifest, Product
 from .paths import PathSafetyError, existing_directory
+from .versioning import VersionError, read_board_version
 from .validators import PartitionEntry, ValidationError, parse_partition_table
 
 
@@ -181,6 +182,15 @@ def check_integrity(
                 code="file.missing",
                 message=f"{label} is missing: {path}",
                 path=path,
+            )
+
+    if product.version_file is not None and required_files["version_file"].is_file():
+        try:
+            read_board_version(board, product.version_file)
+        except VersionError as error:
+            _add_finding(
+                details, errors, warnings, severity="error", code="version.invalid",
+                message=str(error), path=required_files["version_file"],
             )
 
     board_cmake_text = ""

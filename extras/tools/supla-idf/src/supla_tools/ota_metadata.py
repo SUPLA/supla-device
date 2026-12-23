@@ -142,6 +142,19 @@ def _verify_cpp_identity(
         )
 
 
+def verify_board_build(image: Path, expected: str) -> None:
+    """Check the build ID that the device reads from the OTA image."""
+    # The first segment starts after the image and segment headers (24 + 8).
+    # esp_app_desc_t.version occupies bytes 16..47 of that segment.
+    with image.open("rb") as stream:
+        header = stream.read(80)
+    if len(header) != 80 or header[0] != 0xE9 or header[32:36] != b"\x32\x54\xcd\xab":
+        raise VersionError(f"invalid ESP-IDF app descriptor in {image}")
+    actual = header[48:80].split(b"\0", 1)[0]
+    if actual != expected.encode("utf-8"):
+        raise VersionError(f"board version mismatch in {image}: expected {expected!r}, found {actual!r}")
+
+
 def verify_ota_version(
     build_dir: Path, project: Path, version: str, environment: Mapping[str, str],
     *, identity: OtaIdentity | None = None,

@@ -99,11 +99,13 @@ class VersioningTests(unittest.TestCase):
 
     def test_rejects_malformed_board_version(self):
         with tempfile.TemporaryDirectory() as temporary:
-            project, supla = _inputs(Path(temporary), "abc_board_sw_release")
-            with self.assertRaises(VersionError):
-                resolve_package_version(
-                    _manifest(), "board", project, supla_device_dir=supla
-                )
+            project, supla = _inputs(Path(temporary))
+            for value in ("abc_board_sw_release", "BOARD_NEW_02", "board_v 02",
+                          "dev _v1", "dev\t_sw_1", "dev\u00a0_v1",
+                          "board_v1\n2", "board\0_v1", "x" * 29 + "_v1"):
+                with self.subTest(value=value), self.assertRaisesRegex(VersionError, "invalid board version"):
+                    (project / "board/version.txt").write_text(value)
+                    resolve_package_version(_manifest(), "board", project, supla_device_dir=supla)
 
     def test_cli_resolve_json_is_read_only(self):
         with tempfile.TemporaryDirectory() as temporary:

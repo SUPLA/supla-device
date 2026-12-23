@@ -13,6 +13,7 @@
 namespace EspIdfOtaMock {
 
 void reset();
+void setBoardBuilds(const char *current, const char *next);
 void setHttpResponse(const std::string &body,
                      const std::vector<size_t> &chunks = {});
 void addHttpResponse(const std::string &body,

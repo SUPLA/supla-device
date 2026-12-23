@@ -138,13 +138,20 @@ Supla::Client::ConnectResult Supla::AsyncClient::step(
     memcpy(host_, host, length + 1);
     port_ = port;
     noteProgress();
+    startedMs_ = progressMs_;
     if (log) logConnecting(host_, port);
     state_ = startTransport(host_, port);
-  } else if (static_cast<uint32_t>(millis() - progressMs_) >= budgetMs_) {
-    connectionError_ = ConnectionError::CONNECTION_TIMEOUT;
-    state_ = ConnectResult::Failed;
   } else {
-    state_ = pollTransport();
+    const uint32_t now = millis();
+    // Allow DNS plus one timeout each for TCP and TLS. Handshake traffic
+    // refreshes only the inactivity timer.
+    const uint32_t attemptBudgetMs = kDnsTimeoutMs + 2U * timeoutMs;
+    if (now - progressMs_ >= budgetMs_ || now - startedMs_ >= attemptBudgetMs) {
+      connectionError_ = ConnectionError::CONNECTION_TIMEOUT;
+      state_ = ConnectResult::Failed;
+    } else {
+      state_ = pollTransport();
+    }
   }
   if (state_ == ConnectResult::Failed) {
     if (connectionError_ == ConnectionError::NONE)

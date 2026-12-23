@@ -285,7 +285,7 @@ TEST(AsyncClient, HandshakeProgressRestartsInactivityDeadline) {
   client.setTimeoutMs(100);
   client.progressOnPoll = true;
   ASSERT_EQ(client.connectStep("server", 2016), Result::Pending);
-  // A slow but progressing handshake is not limited by total elapsed time.
+  // Progress allows a handshake to outlast a single inactivity timeout.
   for (int i = 0; i < 20; ++i) {
     time.advance(90);
     ASSERT_EQ(client.connectStep("server", 2016), Result::Pending) << i;
@@ -298,6 +298,32 @@ TEST(AsyncClient, HandshakeProgressRestartsInactivityDeadline) {
   EXPECT_EQ(client.getConnectionError(),
             Supla::ConnectionError::CONNECTION_TIMEOUT);
   EXPECT_EQ(client.starts, 1);
+}
+
+TEST(AsyncClient, HandshakeProgressCannotExtendTheWholeAttempt) {
+  SimpleTime time;
+  time.value = UINT32_MAX - 5000U;
+  StepClient client;
+  client.setTimeoutMs(3000);
+  client.progressOnPoll = true;
+  ASSERT_EQ(client.connectStep("server", 2016), Result::Pending);
+  // The attempt expires at 10 s + 2 * 3 s, even across millis() wrap.
+  for (int i = 0; i < 7; ++i) {
+    time.advance(2000);
+    ASSERT_EQ(client.connectStep("server", 2016), Result::Pending);
+  }
+  time.advance(1999);
+  ASSERT_EQ(client.connectStep("server", 2016), Result::Pending);
+  time.advance(1);
+  EXPECT_EQ(client.connectStep("server", 2016), Result::Failed);
+  EXPECT_EQ(client.getConnectionError(),
+            Supla::ConnectionError::CONNECTION_TIMEOUT);
+
+  ASSERT_EQ(client.connectStep("server", 2016), Result::Pending);
+  time.advance(2000);
+  client.next = Result::Connected;
+  EXPECT_EQ(client.connectStep("server", 2016), Result::Connected);
+  EXPECT_EQ(client.starts, 2);
 }
 
 TEST(AsyncClient, ResolverPhaseKeepsTenSecondAllowance) {

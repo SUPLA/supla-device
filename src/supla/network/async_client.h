@@ -62,6 +62,7 @@ class AsyncClient : public Client {
   void reportFailure();
 
   char *host_ = nullptr;  // Heap copy, held until stop().
+  uint32_t startedMs_ = 0;
   uint32_t progressMs_ = 0;
   // TLS codes fit 16 bits (mbedTLS up to 0x7FFF, BearSSL up to 0x3FF).
   int16_t tlsError_ = 0;

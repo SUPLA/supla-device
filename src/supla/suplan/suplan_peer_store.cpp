@@ -298,21 +298,37 @@ bool SupLanPeerStore::valid(const uint8_t *bytes, size_t length) {
          expected <= SUPLAN_MAX_TOTAL_EXPECTED_ENTRIES &&
          bindings <= SUPLAN_MAX_RESOURCE_BINDINGS;
 }
-void SupLanPeerStore::discardAssociations(
+uint8_t SupLanPeerStore::discardAssociations(
     uint32_t localSource, uint32_t rootEpoch,
-    const SupLan::PeerContext &replaced) {
+    const SupLan::PeerContext &replaced, uint32_t revokeRevision) {
   for (size_t p = kHeader; p < size_ - 2;) {
     SupLan::PeerContext context;
-    if (data_[p] != Bindings &&
-        SupLan::decodePeerContext(data_ + p + 6, &context) &&
-        (relation(context, replaced) ||
-         (data_[p] == Source && context.source.nodeId == localSource &&
-          context.rootEpoch != rootEpoch))) {
+    const auto record = data_ + p + 4;
+    if (data_[p] == Bindings ||
+        !SupLan::decodePeerContext(record + 2, &context)) {
+      p += 3 + half(data_ + p + 1);
+      continue;
+    }
+    const bool match = relation(context, replaced);
+    if (match && revokeRevision && context.rootEpoch == replaced.rootEpoch) {
+      if (replaced.peerGeneration < context.peerGeneration)
+        return SUPLA_SUPLAN_RESULT_STALE_GENERATION;
+      if (replaced.peerGeneration == context.peerGeneration) {
+        const auto revision = getUint32(record + 29);
+        if (revokeRevision < revision)
+          return SUPLA_SUPLAN_RESULT_STALE_REVISION;
+        if (revokeRevision == revision && record[33])
+          return SUPLA_SUPLAN_RESULT_REVISION_CONFLICT;
+      }
+    }
+    if (match || (data_[p] == Source && context.source.nodeId == localSource &&
+                  context.rootEpoch != rootEpoch)) {
       remove(p);
     } else {
       p += 3 + half(data_ + p + 1);
     }
   }
+  return SUPLA_SUPLAN_RESULT_OK;
 }
 bool SupLanPeerStore::prune(const SupLan::PeerContext &context,
                             const SupLan::AclEntry *expected,

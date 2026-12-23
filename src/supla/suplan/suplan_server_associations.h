@@ -54,9 +54,9 @@ class ServerAssociations {
   uint8_t validate(const SupLan::PeerContext &context, uint32_t revision,
                    const SupLan::AclEntry *entries, uint16_t count,
                    bool destination) const;
-  bool persist(int &slot, const SupLan::PeerContext &context, uint32_t revision,
-               const SupLan::AclEntry *entries, uint8_t count, bool destination,
-               const uint8_t *key);
+  uint8_t persist(int &slot, const SupLan::PeerContext &context,
+                  uint32_t revision, const SupLan::AclEntry *entries,
+                  uint8_t count, bool destination, const uint8_t *key);
   bool decodeRecord(const uint8_t *record, SupLan::PeerContext *context,
                     SupLan::AclEntry *entries) const;
   static bool owns(void *self, const SupLan::PeerContext &context,
@@ -72,6 +72,7 @@ class ServerAssociations {
   // 0xff means unmanaged/free; persistent slot numbers never escape this class.
   uint8_t slots_[SUPLAN_MAX_PERSISTENT_PEERS];
   bool busy_ = false;
+  bool removalPending_ = false;
   bool storageReady_ = false;
   bool bindingsStored_ = false;
   bool loadAttempted_ = false;

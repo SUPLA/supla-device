@@ -69,8 +69,11 @@ void ServerAssociations::scopeChanged(ServerIdentity *identity) {
     if (state->identity_ == identity) state->identityChanged();
 }
 void ServerAssociations::storageChanged(Config *config, bool bindings) {
-  for (auto state = first_; state; state = state->next_)
-    if (state->config_ == config) state->bindingsStored_ = bindings;
+  for (auto state = first_; state; state = state->next_) {
+    if (state->config_ != config) continue;
+    state->bindingsStored_ = bindings;
+    state->removalPending_ = false;
+  }
 }
 ServerAssociations::ServerAssociations(PeerTable *peers, Runtime *runtime)
     : peers_(peers), runtime_(runtime) {
@@ -197,17 +200,29 @@ uint8_t ServerAssociations::validate(const PeerContext &context,
   return SUPLA_SUPLAN_RESULT_OK;
 }
 
-bool ServerAssociations::persist(int &slot, const PeerContext &context,
-                                 uint32_t revision, const AclEntry *entries,
-                                 uint8_t count, bool destination,
-                                 const uint8_t *key) {
+uint8_t ServerAssociations::persist(int &slot, const PeerContext &context,
+                                    uint32_t revision, const AclEntry *entries,
+                                    uint8_t count, bool destination,
+                                    const uint8_t *key) {
+  constexpr uint8_t error = SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR;
   const int prefix = destination ? kDestinationPrefix : kSourcePrefix;
   const int size = count ? prefix + 6 * count + 2 : 0;
   SupLanPeerStore store(config_);
-  if (!store.load(size ? size + 4 : 0)) return false;
-  if (destination && !store.prune(context, entries, count)) return false;
-  store.discardAssociations(identity_->serverDeviceId(), identity_->rootEpoch(),
-                            context);
+  if (!store.load(size ? size + 4 : 0)) return error;
+  const auto previousSize = store.size();
+  const auto result = store.discardAssociations(
+      identity_->serverDeviceId(), identity_->rootEpoch(), context,
+      count ? 0 : revision);
+  if (result != SUPLA_SUPLAN_RESULT_OK) return result;
+  if (destination && !store.prune(context, entries, count)) return error;
+  if (!count && slot < 0) {
+    // Both operations above only remove records on revocation. A failed
+    // commit can leave the removal visible in RAM but missing on disk.
+    if (store.size() == previousSize && !removalPending_)
+      return SUPLA_SUPLAN_RESULT_OK;
+    removalPending_ = !store.save();
+    return removalPending_ ? error : SUPLA_SUPLAN_RESULT_OK;
+  }
   if (slot < 0) {
     for (uint16_t candidate = 0; candidate < SUPLAN_MAX_PERSISTENT_PEERS;
          ++candidate) {
@@ -224,7 +239,7 @@ bool ServerAssociations::persist(int &slot, const PeerContext &context,
   const auto type = destination ? SupLanPeerStore::Destination
                                 : SupLanPeerStore::Source;
   uint8_t *record;
-  if (slot < 0 || !store.prepareRecord(type, slot, size, &record)) return false;
+  if (slot < 0 || !store.prepareRecord(type, slot, size, &record)) return error;
   if (count) {
     record[0] = 1;
     record[1] = type;
@@ -240,7 +255,7 @@ bool ServerAssociations::persist(int &slot, const PeerContext &context,
     }
     seal(record, size);
   }
-  return store.save();
+  return store.save() ? SUPLA_SUPLAN_RESULT_OK : error;
 }
 
 bool ServerAssociations::decodeRecord(const uint8_t *record,
@@ -451,7 +466,14 @@ uint8_t ServerAssociations::apply(const TSuplaSuplanPeerContext &wire,
   if (identical) {
     return SUPLA_SUPLAN_RESULT_OK;
   }
-  if (!count && index < 0) return SUPLA_SUPLAN_RESULT_OK;
+  // A failed first commit may have stored a grant without activating it.
+  if (!count && index < 0) {
+    int slot = -1;
+    busy_ = true;
+    result = persist(slot, context, revision, nullptr, 0, destination, nullptr);
+    busy_ = false;
+    return result;
+  }
   if (count + peers_->entryCount(destination) - (old ? old->aclCount : 0) >
       (destination ? SUPLAN_MAX_TOTAL_EXPECTED_ENTRIES
                    : SUPLAN_MAX_TOTAL_ACL_ENTRIES)) {
@@ -473,15 +495,15 @@ uint8_t ServerAssociations::apply(const TSuplaSuplanPeerContext &wire,
                                    &context, identity_->rootKey(), &material);
   if (count && !derived) return SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR;
   busy_ = true;
-  const bool saved = persist(slot, context, revision, decoded, count,
-                             destination, material.peerKey);
-  if (!saved) {
-    SUPLA_LOG_WARNING("SupLAN association persistence failed role=%s revision=%"
+  result = persist(slot, context, revision, decoded, count, destination,
+                   material.peerKey);
+  if (result != SUPLA_SUPLAN_RESULT_OK) {
+    SUPLA_LOG_WARNING("SupLAN association not saved role=%s revision=%"
         PRIu32 " resources=%u", destination ? "Destination" : "Source",
         revision, count);
     busy_ = false;
     memset(&material, 0, sizeof(material));
-    return SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR;
+    return result;
   }
   // The complete topology and association are durable together. Only now
   // detach obsolete runtime contributors; no second persistent write.

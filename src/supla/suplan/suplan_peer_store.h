@@ -34,13 +34,16 @@ class SupLanPeerStore {
   // extra: bounded space for records this transaction will insert.
   // Inspection may reject invalid data without erasing or committing it.
   bool load(size_t extra = 0, bool discardInvalid = true);
+  size_t size() const { return size_; }
   const uint8_t *get(Type type, uint8_t slot, size_t *size) const;
   // Reserve the final TLV in this transaction. Fill its body before save()
   // or any further mutation. Zero length removes the record.
   bool prepareRecord(Type type, uint8_t slot, size_t length, uint8_t **body);
   bool replace(Type type, uint8_t slot, const uint8_t *record, size_t size);
-  void discardAssociations(uint32_t localSource, uint32_t rootEpoch,
-                           const SupLan::PeerContext &replaced);
+  // A nonzero revocation revision must supersede the stored grant.
+  uint8_t discardAssociations(uint32_t localSource, uint32_t rootEpoch,
+                              const SupLan::PeerContext &replaced,
+                              uint32_t revokeRevision);
   bool prune(const SupLan::PeerContext &context,
              const SupLan::AclEntry *expected,
              uint16_t count);

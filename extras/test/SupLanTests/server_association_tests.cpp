@@ -465,6 +465,52 @@ TEST_F(ServerAssociationTests, FailedCommitRetriesThroughNormalWritePath) {
   EXPECT_EQ(peers.get(0)->aclRevision, 2u);
 }
 
+TEST_F(ServerAssociationTests, RevokeAfterFailedFirstCommitSurvivesReboot) {
+  config.failCommit = true;
+  ASSERT_EQ(dst(), SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
+  ASSERT_EQ(peers.size(), 0);
+  config.failCommit = false;
+  ASSERT_TRUE(config.commit());  // An unrelated save persists the grant.
+
+  ++destination.AclRevision;
+  destination.PeerKeySize = 0;
+  destination.ResourceCount = 0;
+  config.failCommit = true;
+  EXPECT_EQ(dst(), SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
+  config.failCommit = false;
+  ASSERT_EQ(dst(), SUPLA_SUPLAN_RESULT_OK);
+  reboot();
+  EXPECT_EQ(peers.size(), 0);
+}
+
+TEST_F(ServerAssociationTests, StoredGrantRejectsStaleRevocationWithoutPeer) {
+  destination.PeerContext.PeerGeneration = 2;
+  destination.AclRevision = 5;
+  config.failCommit = true;
+  ASSERT_EQ(dst(), SUPLA_SUPLAN_RESULT_PERSISTENCE_ERROR);
+  ASSERT_EQ(peers.size(), 0);
+  config.failCommit = false;
+  ASSERT_TRUE(config.commit());
+  const int writes = config.writes;
+
+  destination.PeerKeySize = 0;
+  destination.ResourceCount = 0;
+  destination.PeerContext.PeerGeneration = 1;
+  destination.AclRevision = 6;
+  EXPECT_EQ(dst(), SUPLA_SUPLAN_RESULT_STALE_GENERATION);
+  destination.PeerContext.PeerGeneration = 2;
+  destination.AclRevision = 4;
+  EXPECT_EQ(dst(), SUPLA_SUPLAN_RESULT_STALE_REVISION);
+  destination.AclRevision = 5;
+  EXPECT_EQ(dst(), SUPLA_SUPLAN_RESULT_REVISION_CONFLICT);
+  EXPECT_EQ(config.writes, writes);
+
+  destination.AclRevision = 6;
+  ASSERT_EQ(dst(), SUPLA_SUPLAN_RESULT_OK);
+  reboot();
+  EXPECT_EQ(peers.size(), 0);
+}
+
 TEST_F(ServerAssociationTests, RevokeCannotIgnoreUnreadableWholeStore) {
   ASSERT_EQ(src(), SUPLA_SUPLAN_RESULT_OK);
   source.AclRevision = 2;

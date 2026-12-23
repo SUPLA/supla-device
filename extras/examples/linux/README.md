@@ -1499,7 +1499,9 @@ In order to disable time expiration check, please set `expiration_time_sec` to 0
    field.
 3. `MQTT` - use subscribe topic from MQTT broker. Requires defining the [`mqtt`](#mqtt-broker-connection)
    section. A subscribed topic name containing status information is provided by
-   `state_topic`. If we need more simple data that are in different subtopics,
+   `state_topic`. Both `state_topic` and `sub_topics` require exact names.
+   MQTT wildcards (`+` and `#`) are unsupported.
+   If we need more simple data that are in different subtopics,
    we can define them as a `sub_topics` array and assign them an index in this array
    in the parameters, just like with the `Simple` parser (index counting starts with 0).
    I.e. please take a look at `th5` channel above.

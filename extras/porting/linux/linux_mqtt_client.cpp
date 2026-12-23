@@ -139,13 +139,16 @@ void Supla::LinuxMqttClient::publishCallback(void**,
   auto* application_message =
       reinterpret_cast<const char*>(published->application_message);
   std::string topic_name_string(topic_name, published->topic_name_size);
-  std::string application_message_string(application_message,
-                                         published->application_message_size);
 
   {
     std::lock_guard<std::mutex> lock(topicsMutex);
-    auto& message = topics[topic_name_string];
-    message.content = application_message_string;
+    const auto it = topics.find(topic_name_string);
+    if (it == topics.end()) {
+      return;
+    }
+    auto& message = it->second;
+    message.content.assign(application_message,
+                           published->application_message_size);
     message.received = true;
     message.updatedMs = millis();
     if (message.updatedMs == 0) message.updatedMs = 1;

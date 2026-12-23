@@ -167,6 +167,7 @@ TEST_F(LinuxMqttTests, ReturnsIndependentCopyOfLatestMessage) {
   EXPECT_TRUE(client->getMessage(topic, message));
   EXPECT_EQ(message, "last");
   client->unsubscribeTopic(topic);
+  receive(topic, "late");
   EXPECT_FALSE(client->getMessage(topic, message));
 }
 
@@ -185,14 +186,26 @@ TEST_F(LinuxMqttTests, CombinesTopicsInConfiguredOrderIncludingEmptyMessages) {
   EXPECT_EQ(source.getContent(), "last");
 }
 
-TEST_F(LinuxMqttTests, RetainsExistingExactLookupForWildcardSubscription) {
-  Supla::Source::Mqtt source(config, {"mqtt-test/wildcard/#"});
-  receive("mqtt-test/wildcard/child", "child");
-  EXPECT_TRUE(source.getContent().empty());
+TEST_F(LinuxMqttTests, RejectsWildcardsInYamlSourceTopics) {
+  for (const char* fields : {"state_topic: 'sensors/#'",
+                             "state_topic: sensors/+, sub_topics: [temp]",
+                             "state_topic: sensors, sub_topics: [temp, '#']"}) {
+    SCOPED_TRACE(fields);
+    config.config = YAML::Load(std::string(
+        "mqtt: {host: localhost, use_ssl: false}\n"
+        "sources: {data: {type: MQTT, ") + fields + "}}\n"
+        "channels: [{type: VirtualRelay}]\n");
+    EXPECT_FALSE(config.loadChannels());
+  }
+}
+
+TEST_F(LinuxMqttTests, IgnoresMessagesOutsideExactSubscriptions) {
+  Supla::Source::Mqtt source(config, {"mqtt-test/state"});
+  receive("mqtt-test/state", "current");
+  receive("mqtt-test/state/child", "child");
+  EXPECT_EQ(source.getContent(), "current");
   std::string message;
-  EXPECT_TRUE(client->getMessage("mqtt-test/wildcard/child", message));
-  EXPECT_EQ(message, "child");
-  client->unsubscribeTopic("mqtt-test/wildcard/child");
+  EXPECT_FALSE(client->getMessage("mqtt-test/state/child", message));
 }
 
 TEST_F(LinuxMqttTests, InitializationUsesSnapshotOutsideMapLock) {

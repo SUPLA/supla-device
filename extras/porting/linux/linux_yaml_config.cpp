@@ -3240,6 +3240,12 @@ Supla::Source::Source* Supla::LinuxYamlConfig::addSource(
       } else {
         allSubTopics.push_back(base_state_topic);
       }
+      for (const auto& topic : allSubTopics) {
+        if (topic.find_first_of("+#") != std::string::npos) {
+          SUPLA_LOG_ERROR("Config: MQTT source topic cannot contain wildcards");
+          return nullptr;
+        }
+      }
       src = new Supla::Source::Mqtt(*this, allSubTopics, documentIds,
                                     expirationTimeSec);
     } else if (type == "HTTP") {

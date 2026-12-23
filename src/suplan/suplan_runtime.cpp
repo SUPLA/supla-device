@@ -2780,11 +2780,15 @@ void Runtime::processSessionInit(const Endpoint &source, const uint8_t *data,
     clearPendingHandshake(&pending_[existingInitiator]);
   }
   const int existingResponder = findPendingForPeer(peerIndex, false);
+  // Replacing an unconfirmed attempt must not postpone local recovery.
+  const uint32_t deadline = existingResponder >= 0
+      ? pending_[existingResponder].expiresAtMs
+      : datagrams_->nowMs() + kPendingHandshakeTimeoutMs;
   if (existingResponder >= 0) {
     PendingHandshake *old = &pending_[existingResponder];
-    if (endpointEqual(old->endpoint, source) &&
-        memcmp(old->initFrame, data, kSessionInitSize) == 0) {
-      if (sendRaw(source, old->acceptFrame, sizeof(old->acceptFrame),
+    // A duplicate INIT cannot redirect the reply or extend the deadline.
+    if (memcmp(old->initFrame, data, kSessionInitSize) == 0) {
+      if (sendRaw(old->endpoint, old->acceptFrame, sizeof(old->acceptFrame),
                   kTxKindSessionAccept)) {
         ++diagnostics_.sessionAcceptTx;
       }
@@ -2830,7 +2834,7 @@ void Runtime::processSessionInit(const Endpoint &source, const uint8_t *data,
     clearPendingHandshake(response);
     return;
   }
-  response->expiresAtMs = datagrams_->nowMs() + kPendingHandshakeTimeoutMs;
+  response->expiresAtMs = deadline;
   if (sendRaw(source, response->acceptFrame, sizeof(response->acceptFrame),
               kTxKindSessionAccept)) {
     ++diagnostics_.sessionAcceptTx;

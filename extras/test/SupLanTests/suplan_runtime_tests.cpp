@@ -4976,6 +4976,72 @@ TEST(SupLanHandshake, LostFirstActionFrameConfirmsSessionOnBoundedRetry) {
   EXPECT_EQ(pair.runtimeA.poolDiagnostics().retries.used, 0U);
 }
 
+TEST(SupLanHandshake, DuplicateInitFromNewPortKeepsEndpointAndDeadline) {
+  using namespace Supla::SupLan;  // NOLINT(build/namespaces)
+  RuntimePair pair;
+  pair.peersB.get(pair.peerB)->endpoint = pair.endpointA;
+  pair.peersB.get(pair.peerB)->endpointState = kPeerEndpointLocateCandidate;
+  ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
+  pair.runtimeB.iterate();
+  ASSERT_EQ(pair.network.packets.size(), 1U);
+  auto retry = pair.network.packets.front();
+  pair.runtimeA.iterate();
+  ASSERT_EQ(pair.runtimeA.diagnostics().sessionAcceptTx, 1U);
+  const auto accept = pair.network.history.back();
+  pair.network.packets.clear();
+
+  pair.network.now += kPendingHandshakeTimeoutMs - 1;
+  ++retry.source.port;
+  pair.network.packets.push_back(retry);
+  pair.runtimeA.iterate();
+  ASSERT_EQ(pair.runtimeA.diagnostics().sessionAcceptTx, 2U);
+  EXPECT_EQ(pair.network.history.back().bytes, accept.bytes);
+  EXPECT_EQ(pair.network.history.back().destination.port, pair.endpointB.port);
+  pair.network.packets.clear();
+
+  ++pair.network.now;
+  pair.runtimeA.iterate();
+  EXPECT_EQ(pair.runtimeA.poolDiagnostics().pending.used, 0U);
+  pair.peersA.get(pair.peerA)->endpoint = pair.endpointB;
+  pair.peersA.get(pair.peerA)->endpointState = kPeerEndpointLocateCandidate;
+  queueSourceAction(pair);
+  EXPECT_EQ(pair.runtimeA.diagnostics().sessionInitTx, 1U);
+  pair.pump(20);
+  EXPECT_EQ(pair.appB.actionCalls, 1);
+}
+
+TEST(SupLanHandshake, ReplacementInitKeepsOriginalResponderDeadline) {
+  using namespace Supla::SupLan;  // NOLINT(build/namespaces)
+  RuntimePair pair;
+  pair.network.now = 0U - kPendingHandshakeTimeoutMs;  // Deadline wraps to 0.
+  const auto startRead = [&]() {
+    pair.peersB.get(pair.peerB)->endpoint = pair.endpointA;
+    pair.peersB.get(pair.peerB)->endpointState = kPeerEndpointLocateCandidate;
+    ASSERT_TRUE(pair.runtimeB.requestRead(pair.peerB, pair.resource));
+    pair.runtimeB.iterate();
+    pair.runtimeA.iterate();
+    pair.network.packets.clear();  // Lose ACCEPT before confirmation.
+  };
+  startRead();
+  ASSERT_EQ(pair.runtimeA.diagnostics().sessionAcceptTx, 1U);
+  const auto firstAccept = pair.network.history.back().bytes;
+  pair.runtimeB.clearPeer(pair.peerB);
+  pair.network.now += kPendingHandshakeTimeoutMs - 1;
+  startRead();
+  ASSERT_EQ(pair.runtimeA.diagnostics().sessionAcceptTx, 2U);
+  ASSERT_NE(pair.network.history.back().bytes, firstAccept);
+
+  pair.peersA.get(pair.peerA)->endpoint = pair.endpointB;
+  pair.peersA.get(pair.peerA)->endpointState = kPeerEndpointLocateCandidate;
+  queueSourceAction(pair);
+  EXPECT_EQ(pair.runtimeA.diagnostics().sessionInitTx, 0U);
+  ++pair.network.now;
+  pair.runtimeA.iterate();
+  EXPECT_EQ(pair.runtimeA.diagnostics().sessionInitTx, 1U);
+  pair.pump(20);
+  EXPECT_EQ(pair.appB.actionCalls, 1);
+}
+
 TEST(SupLanHandshake, SourceAlsoWaitsForItsExistingResponderAttempt) {
   using namespace Supla::SupLan;  // NOLINT(build/namespaces)
   RuntimePair pair;

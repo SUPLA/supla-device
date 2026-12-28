@@ -38,7 +38,6 @@ class ChannelHandle : public LocalAction, public ActionHandler,
   // call observationsChanged() in the SDK loop context when that data changes.
   // Active handles will be observed on the next iterateAll() pass.
   ChannelState state() override;
-  ChannelState channelState() { return state(); }
   Channel *localChannel() override;
   // Effective permission for this handle, independent of transport/session
   // readiness and snapshot availability. CONTROL also grants READ.
@@ -74,7 +73,7 @@ class ChannelHandle : public LocalAction, public ActionHandler,
   bool hasPermission(uint8_t permission, Channel **local = nullptr);
   class Cursor;
   void observe();
-  void baselineConditions();
+  void baselineState() override;
   Device::RemoteChannelManager *manager() const;
   RemoteChannelKey key() const { return {id_, delivery()}; }
   ChannelResolutionKind resolutionKind() const {

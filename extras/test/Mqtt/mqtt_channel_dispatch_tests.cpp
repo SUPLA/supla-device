@@ -807,6 +807,50 @@ TEST_F(MqttChannelDispatchTests,
   mqtt.publishChannelSetup(thermometer.getChannelNumber());
 }
 
+TEST_F(MqttChannelDispatchTests, HumidityOnlyAndInvalidComponents) {
+  SuplaDeviceClass sd;
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  ChannelElementMock sensor;
+  auto channel = sensor.getChannel();
+  channel->setType(SUPLA_CHANNELTYPE_HUMIDITYSENSOR);
+  channel->setDefaultFunction(SUPLA_CHANNELFNC_HUMIDITY);
+  const int number = sensor.getChannelNumber();
+  mqtt.test_setChannelsCount(255);
+  EXPECT_CALL(mqtt, publishTest(StrEq(expectedDiscoveryTopic("sensor", number,
+                                                            0)),
+                                HasSubstr("state/humidity"), 0, true));
+  mqtt.publishHADiscovery(number);
+  const auto humidity = expectedChannelTopic(number, "state/humidity");
+  const auto temperature = expectedChannelTopic(number, "state/temperature");
+  EXPECT_CALL(mqtt, publishTest(StrEq(humidity), StrEq("0.00"), 0, true));
+  channel->setNewValue(-275.0, 0.0);
+  mqtt.publishChannelState(number);
+  expectEmptyState(mqtt, number, "state/humidity");
+  channel->setNewValue(-275.0, -1.0);
+  mqtt.publishChannelState(number);
+
+  channel->setType(SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR);
+  channel->setDefaultFunction(SUPLA_CHANNELFNC_HUMIDITYANDTEMPERATURE);
+  expectEmptyState(mqtt, number, "state/temperature");
+  EXPECT_CALL(mqtt, publishTest(StrEq(humidity), StrEq("23.50"), 0, true));
+  channel->setNewValue(-275.0, 23.5);
+  mqtt.publishChannelState(number);
+  EXPECT_CALL(mqtt, publishTest(StrEq(temperature), StrEq("20.00"), 0, true));
+  expectEmptyState(mqtt, number, "state/humidity");
+  channel->setNewValue(20.0, 101.0);
+  mqtt.publishChannelState(number);
+  expectEmptyState(mqtt, number, "state/temperature");
+  expectEmptyState(mqtt, number, "state/humidity");
+  channel->setStateOnlineAndNotAvailable();
+  mqtt.publishChannelState(number);
+  channel->setNewValue(20.0, 55.0);
+  channel->setStateFirmwareUpdateOngoing();
+  EXPECT_CALL(mqtt, publishTest(StrEq(temperature), StrEq("20.00"), 0, true));
+  EXPECT_CALL(mqtt, publishTest(StrEq(humidity), StrEq("55.00"), 0, true));
+  mqtt.publishChannelState(number);
+}
+
 TEST_F(MqttChannelDispatchTests,
        SleepingHumidityAndBinarySensorUseValidityAndNonRetainedState) {
   SuplaDeviceClass sd;
@@ -866,6 +910,9 @@ TEST_F(MqttChannelDispatchTests,
                           0,
                           false));
   humidity.getChannel()->setNewValue(19.0, 44.0);
+  mqtt.publishChannelState(humidity.getChannelNumber());
+  // Sleeping devices rely on expiration and never write retained state.
+  humidity.getChannel()->setNewValue(-275.0, -1.0);
   mqtt.publishChannelState(humidity.getChannelNumber());
   mqtt.publishChannelState(binary.getChannelNumber());
 }
@@ -1951,6 +1998,42 @@ TEST_F(MqttChannelDispatchTests, subscribeChannelSkipsReadOnlyTypes) {
   mqtt.subscribeChannel(electricityMeter.getChannelNumber());
   mqtt.subscribeChannel(actionTrigger.getChannelNumber());
   mqtt.subscribeChannel(binarySensor.getChannelNumber());
+}
+
+TEST_F(MqttChannelDispatchTests, UnassignedPairPublishesRelayState) {
+  SuplaDeviceClass sd;
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  Supla::Control::RelayRollerShutterPair pair(1, 2);
+  ASSERT_TRUE(pair.setDefaultFunctions(SUPLA_CHANNELFNC_NONE,
+                                       SUPLA_CHANNELFNC_LIGHTSWITCH));
+  mqtt.test_setChannelsCount(255);
+  const int number = pair.getChannelNumber();
+  expectEmptyState(mqtt, number, "state/tilt");
+  expectEmptyState(mqtt, number, "state/is_calibrating");
+  expectEmptyState(mqtt, number, "state/shut");
+  EXPECT_CALL(mqtt, publishTest(StrEq(expectedChannelTopic(number, "state/on")),
+                                StrEq("false"), 0, true));
+  mqtt.publishChannelState(number);
+}
+
+TEST_F(MqttChannelDispatchTests, InvalidBlindClearsRetainedState) {
+  SuplaDeviceClass sd;
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  ChannelElementMock blind;
+  configureRollerRelay(blind.getChannel(),
+                       SUPLA_CHANNELFNC_CONTROLLINGTHEFACADEBLIND);
+  mqtt.test_setChannelsCount(255);
+  const int number = blind.getChannelNumber();
+  TDSC_FacadeBlindValue value = {};
+  value.tilt = 101;
+  blind.getChannel()->setNewValue(value);
+  expectEmptyState(mqtt, number, "state/on");
+  expectEmptyState(mqtt, number, "state/tilt");
+  expectEmptyState(mqtt, number, "state/is_calibrating");
+  expectEmptyState(mqtt, number, "state/shut");
+  mqtt.publishChannelState(number);
 }
 
 TEST_F(MqttChannelDispatchTests,
@@ -4203,6 +4286,23 @@ TEST_F(MqttChannelDispatchTests, processDataHvacToggleTurnsOffActiveHvac) {
   const auto actionTopic =
       expectedChannelTopic(hvac.getChannelNumber(), "execute_action");
   EXPECT_TRUE(mqtt.processData(actionTopic.c_str(), "toggle"));
+}
+
+TEST_F(MqttChannelDispatchTests, HvacCommandsDoNotInferStateDuringUpdate) {
+  SuplaDeviceClass sd;
+  StrictMock<MqttTestMock> mqtt(&sd);
+  initMqtt(sd, mqtt);
+  ChannelElementMock hvac;
+  hvac.getChannel()->setType(SUPLA_CHANNELTYPE_HVAC);
+  hvac.getChannel()->setDefaultFunction(SUPLA_CHANNELFNC_HVAC_THERMOSTAT);
+  hvac.getChannel()->setStateFirmwareUpdateOngoing();
+  mqtt.test_setChannelsCount(255);
+  const int number = hvac.getChannelNumber();
+  EXPECT_CALL(hvac, handleNewValueFromServer(_)).Times(0);
+  EXPECT_TRUE(mqtt.processData(
+      expectedChannelTopic(number, "execute_action").c_str(), "toggle"));
+  EXPECT_TRUE(mqtt.processData(
+      expectedChannelTopic(number, "set/temperature_setpoint").c_str(), "20"));
 }
 
 TEST_F(MqttChannelDispatchTests, processDataHvacToggleUsesSemanticIsOnState) {

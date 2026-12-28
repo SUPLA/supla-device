@@ -9,6 +9,7 @@
 
 #include <supla-common/proto.h>
 #include <supla/local_action.h>
+#include "channel_state.h"
 #include "channel_types.h"
 
 namespace Supla {
@@ -26,11 +27,10 @@ enum class BatteryState : uint8_t {
 
 namespace Device { class ServerIdentity; }
 
-class ChannelState;
 class Channel : public LocalAction {
  public:
   explicit Channel(int number = -1);
-  ChannelState channelState();
+  ChannelState state() const { return ChannelState(this); }
   bool setValue(const uint8_t value[8], uint32_t durationMs = 0);
   bool executeAction(uint32_t actionId, const uint8_t *params = nullptr,
                      size_t length = 0);
@@ -67,6 +67,8 @@ class Channel : public LocalAction {
   bool restoreChannelNumber(int newChannelNumber);
 
   void setNewValue(double dbl);
+  // Resume conditions on the new reading before notifying change handlers.
+  void setNewValueAndStateOnline(double dbl);
   void setNewValue(double temp, double humi);
   void setNewValue(int32_t value);
   void setNewValue(bool value);
@@ -87,6 +89,11 @@ class Channel : public LocalAction {
   void setStateOnlineAndNotAvailable();
   void setStateFirmwareUpdateOngoing();
   void setStateOfflineRemoteWakeupNotSupported();
+  // ONLINE_BUT_NOT_AVAILABLE is online but has no usable reading.
+  uint8_t getOfflineFlag() const { return offlineFlag; }
+  bool isValueAvailable() const {
+    return ChannelState::allowsReading(offlineFlag);
+  }
   bool isStateOnline() const;
   bool isStateOnlineAndNotAvailable() const;
   bool isStateOfflineRemoteWakeupNotSupported() const;
@@ -174,12 +181,14 @@ class Channel : public LocalAction {
    */
   bool isValveMotorProblemFlagActive() const;
 
-  double getValueDouble();
-  double getValueDoubleFirst();
-  double getValueDoubleSecond();
-  int32_t getValueInt32();
-  uint64_t getValueInt64();
-  virtual bool getValueBool();
+  // Low-level access to stored values, including sentinels. Use
+  // state() for a validated reading in application code.
+  double getValueDouble() const;
+  double getValueDoubleFirst() const;
+  double getValueDoubleSecond() const;
+  int32_t getValueInt32() const;
+  uint64_t getValueInt64() const;
+  virtual bool getValueBool() const;
   // Either output may be omitted. A unit-only query identifies the
   // capability even when the counter has no configured conversion rate.
   virtual bool getImpulseCounterValue(double *value, const char **unit);
@@ -189,10 +198,6 @@ class Channel : public LocalAction {
   uint8_t getValueColorBrightness() const;
   uint8_t getValueBrightness() const;
   uint8_t getValueWhiteTemperature() const;
-  double getLastTemperature();
-  uint8_t getValueClosingPercentage() const;
-  uint8_t getValueTilt() const;
-  bool getValueIsCalibrating() const;
 
   void setHvacIsOn(bool isOn);
   void setHvacIsOnPercent(uint8_t percent);
@@ -305,6 +310,7 @@ class Channel : public LocalAction {
   static bool isTimedFunction(uint32_t function) {
     return isStaircaseFunction(function) || isImpulseFunction(function);
   }
+  static bool isBinarySensorFunction(uint32_t function);
   static bool isOpenClosedBinarySensorFunction(uint32_t function);
 
   static constexpr uint32_t kTiltFunctionMask =
@@ -400,13 +406,15 @@ class Channel : public LocalAction {
    */
   uint8_t getDefaultIcon() const;
 
-  void fillRawValue(void *value);
-  int8_t *getValuePtr();
+  void fillRawValue(void *value) const;
+  const int8_t *getValuePtr() const;
 
   void setSubDeviceId(uint8_t subDeviceId);
   uint8_t getSubDeviceId() const;
 
+  // Supported functions and the active value layout are separate concerns.
   bool isRollerShutterRelayType() const;
+  bool isRollerShutterMode() const;
   void setRelayOvercurrentCutOff(bool value);
   bool isRelayOvercurrentCutOff() const;
   void setRelayMode(uint8_t mode);
@@ -421,6 +429,7 @@ class Channel : public LocalAction {
   void clearSendValue();
 
  protected:
+  void setDoubleValue(double dbl, bool markOnline);
   bool changeChannelNumber(int newChannelNumber, bool restore);
   void setSendValue();
   bool isValueUpdateReady() const;
@@ -468,7 +477,7 @@ class Channel : public LocalAction {
   // registration parameter
   ChannelType channelType = ChannelType::NOT_SET;
 
-  uint8_t state = 0;
+  uint8_t offlineFlag = SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE;
   uint8_t defaultIcon = 0;
   uint8_t subDeviceId = 0;
 

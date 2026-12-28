@@ -461,8 +461,8 @@ TEST(ElectricityMeterTests, ClearMeasurmentsInCaseOfError) {
 
   em.updateChannelValues();
 
-  TElectricityMeter_Value *emValue =
-      reinterpret_cast<TElectricityMeter_Value *>(
+  const auto *emValue =
+      reinterpret_cast<const TElectricityMeter_Value *>(
           Supla::RegisterDevice::getChannelValuePtr(number));
 
   EXPECT_EQ(emValue->total_forward_active_energy, 2);

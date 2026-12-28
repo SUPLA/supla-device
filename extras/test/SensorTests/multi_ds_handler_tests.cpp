@@ -9,6 +9,8 @@
 #include <simple_time.h>
 
 #include <supla/channel.h>
+#include <supla/condition.h>
+#include <supla/events.h>
 #include <supla/correction.h>
 #include <supla/device/server_identity.h>
 #include <supla/storage/key_value.h>
@@ -212,6 +214,46 @@ TEST_F(MultiDsHandlerTests, OfflineSensorReturnsOnlineOnlyAfterValidReading) {
   handler.setTemperature(28.5);
   EXPECT_DOUBLE_EQ(sensor->getValue(), 28.5);
   EXPECT_TRUE(sensor->getChannel()->isStateOnline());
+}
+
+TEST_F(MultiDsHandlerTests, RecoveryBaselinesTheFirstValidTemperature) {
+  SimpleTime time;
+  class Counter : public Supla::ActionHandler {
+   public:
+    void handleAction(int, int) override {
+      ++count;
+      if (channel) temperature = channel->state().temperature();
+    }
+    Supla::Channel *channel = nullptr;
+    double temperature = 0;
+    int count = 0;
+  } above, observer;
+  TestMultiDsHandler handler;
+  auto sensor = handler.add(1);
+  ASSERT_NE(sensor, nullptr);
+  sensor->addAction(1, above, OnGreater(20.0));
+  auto sample = [&](double value) {
+    handler.setTemperature(value);
+    time.advance(1001);
+    sensor->iterateAlways();
+  };
+
+  sample(25.0);
+  ASSERT_EQ(above.count, 1);
+  sample(-127.0);
+  sample(85.0);
+  observer.channel = sensor->getChannel();
+  sensor->addAction(3, observer, Supla::ON_CHANGE);
+  EXPECT_FALSE(sensor->getChannel()->isStateOnline());
+  sample(25.0);
+  EXPECT_DOUBLE_EQ(sensor->getChannel()->state().temperature(), 25.0);
+  EXPECT_EQ(observer.count, 1);
+  EXPECT_DOUBLE_EQ(observer.temperature, 25.0);
+  EXPECT_EQ(above.count, 1);
+  sample(-127.0);
+  sample(15.0);
+  sample(25.0);
+  EXPECT_EQ(above.count, 2);
 }
 
 TEST_F(MultiDsHandlerTests, RefreshIntervalSetterUsesConfiguredInterval) {

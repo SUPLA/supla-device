@@ -67,7 +67,7 @@ void loop() {
   lastLogMs = now;
 
   const auto state = thermometer.state();
-  const double temperature = state.getValueDouble();
+  const double temperature = state.temperature();
   bool peerReachable = false;
   bool transportReady = false;
   for (auto p = Supla::Protocol::ProtocolLayer::first(); p; p = p->next()) {
@@ -90,8 +90,7 @@ void loop() {
       peerReachable ? "known" : "unavailable",
       age,
       static_cast<unsigned long>(state.validityTimeSec()));
-  if (state.availableFor(Supla::ChannelCapability::Temperature) &&
-      isfinite(temperature)) {
+  if (isfinite(temperature)) {
     Serial.printf("SupLAN remote temperature (cached snapshot): %.2f C\n", temperature);
   } else {
     Serial.println("SupLAN remote temperature unavailable");

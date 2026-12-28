@@ -58,9 +58,6 @@ Supla::ApplyConfigResult GeneralPurposeMeter::applyChannelConfig(
   GPMMeterSpecificConfig oldMeterConfig = {};
   memcpy(&oldMeterConfig, &meterSpecificConfig, sizeof(meterSpecificConfig));
 
-  setValueDivider(config->ValueDivider, false);
-  setValueMultiplier(config->ValueMultiplier, false);
-  setValueAdded(config->ValueAdded, false);
   setValuePrecision(config->ValuePrecision, false);
   setNoSpaceBeforeValue(config->NoSpaceBeforeValue, false);
   setNoSpaceAfterValue(config->NoSpaceAfterValue, false);
@@ -72,6 +69,8 @@ Supla::ApplyConfigResult GeneralPurposeMeter::applyChannelConfig(
   setIncludeValueAddedInHistory(config->IncludeValueAddedInHistory, false);
   setFillMissingData(config->FillMissingData, false);
   setRefreshIntervalMs(config->RefreshIntervalMs, false);
+  setScaling(config->ValueDivider, config->ValueMultiplier,
+             config->ValueAdded, false);
 
   if (memcmp(&oldConfig, &commonConfig, sizeof(commonConfig)) != 0 ||
       memcmp(&oldMeterConfig, &meterSpecificConfig,

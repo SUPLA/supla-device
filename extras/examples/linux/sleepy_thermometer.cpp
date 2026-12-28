@@ -67,7 +67,7 @@ bool SleepyThermometer::initialize() {
     return false;
   }
   const double temperature = 20.0 + ((cycle_ - 1) % 4) * 0.5;
-  if (channel->getValueDouble() != temperature) {
+  if (channel->state().temperature() != temperature) {
     failed_ = true;
     log("SYNC_FAILED", "reason=thermometer_value_does_not_match_cycle");
     return false;

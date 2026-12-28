@@ -342,8 +342,8 @@ TEST_F(RollerShutterInterfaceFixture, rsLocalMovement) {
   EXPECT_EQ(rs.getChannelNumber(), 0);
 
   TDSC_RollerShutterValue value = {};
-  TDSC_RollerShutterValue *valuePtr =
-      reinterpret_cast<TDSC_RollerShutterValue *>(
+  const auto *valuePtr =
+      reinterpret_cast<const TDSC_RollerShutterValue *>(
           Supla::RegisterDevice::getChannelValuePtr(0));
   EXPECT_EQ(0, memcmp(valuePtr, &value, SUPLA_CHANNELVALUE_SIZE));
 
@@ -908,8 +908,9 @@ TEST_F(RollerShutterInterfaceFixture, facadeBlindLocalMovement) {
   EXPECT_EQ(rs.getChannelNumber(), 0);
 
   TDSC_FacadeBlindValue value = {};
-  TDSC_FacadeBlindValue *valuePtr = reinterpret_cast<TDSC_FacadeBlindValue *>(
-      Supla::RegisterDevice::getChannelValuePtr(0));
+  const auto *valuePtr =
+      reinterpret_cast<const TDSC_FacadeBlindValue *>(
+          Supla::RegisterDevice::getChannelValuePtr(0));
   EXPECT_EQ(0, memcmp(valuePtr, &value, SUPLA_CHANNELVALUE_SIZE));
 
   rs.onInit();

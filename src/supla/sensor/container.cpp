@@ -404,16 +404,6 @@ enum Supla::Sensor::SensorState Container::sensorState(uint8_t slot) const {
   return value ? SensorState::Active : SensorState::Inactive;
 }
 
-enum Supla::Sensor::SensorState Container::getSensorState(
-    const uint8_t channelNumber) const {
-  if (channelNumber == 255) return SensorState::Unknown;
-  const ChannelState state(Channel::GetByChannelNumber(channelNumber));
-  bool value;
-  if (!state.availableFor(ChannelCapability::ContainerLevel) ||
-      !state.binary(&value)) return SensorState::Offline;
-  return value ? SensorState::Active : SensorState::Inactive;
-}
-
 bool Container::isAlarmingUsed() const {
   return isWarningAboveLevelSet() || isAlarmAboveLevelSet() ||
          isWarningBelowLevelSet() || isAlarmBelowLevelSet();

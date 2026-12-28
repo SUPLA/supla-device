@@ -112,9 +112,12 @@ void loop() {
           -1, "The Device", "Hello World! I'm your device with notifications!");
     }
 
-    Supla::Notification::SendF(0, "Home", "Current temperature %0.2f",
-        t1->getChannel()->getValueDouble());
-    if (t2->getChannel()->getValueDouble() < 5) {
+    const double inside = t1->getChannel()->state().temperature();
+    if (isfinite(inside)) {
+      Supla::Notification::SendF(
+          0, "Home", "Current temperature %0.2f", inside);
+    }
+    if (t2->getChannel()->state().temperature() < 5) {
       Supla::Notification::Send(1, "Outside", "It is cold outside!");
     }
   }

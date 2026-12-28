@@ -3,7 +3,7 @@
 
 #include "channel.h"
 
-#include <supla/channels/channel_state.h>
+#include <supla/channels/channel_value.h>
 #include <supla/element.h>
 #include <supla/log_wrapper.h>
 #include <supla/protocol/protocol_layer.h>
@@ -74,9 +74,6 @@ int Supla::Channel::getStartingChannelNumber() {
 uint32_t Channel::registrationChanges = 0;
 uint32_t Channel::identityChanges = 0;
 
-Supla::ChannelState Channel::channelState() {
-  return Supla::ChannelState(this);
-}
 bool Channel::setValue(const uint8_t input[8], uint32_t durationMs) {
   if (!input) return false;
   auto element = Supla::Element::getElementByChannelNumber(channelNumber);
@@ -235,6 +232,14 @@ bool Channel::changeChannelNumber(int newChannelNumber, bool restore) {
 }
 
 void Channel::setNewValue(double dbl) {
+  setDoubleValue(dbl, false);
+}
+
+void Channel::setNewValueAndStateOnline(double dbl) {
+  setDoubleValue(dbl, true);
+}
+
+void Channel::setDoubleValue(double dbl, bool markOnline) {
   if (channelType == ChannelType::THERMOMETER) {
     // for thermometer value must be greater than -273
     if (dbl > -273) {
@@ -251,12 +256,10 @@ void Channel::setNewValue(double dbl) {
   }
 
   char newValue[SUPLA_CHANNELVALUE_SIZE] = {};
-  if (sizeof(double) == 8) {
-    memcpy(newValue, &dbl, 8);
-  } else if (sizeof(double) == 4) {
-    float2DoublePacked(dbl, reinterpret_cast<uint8_t *>(newValue));
-  }
-  if (setNewValue(newValue)) {
+  ChannelValue::putDouble(newValue, dbl);
+  const bool changed = setNewValue(newValue);
+  if (markOnline) setStateOnline();
+  if (changed) {
     runAction(ON_CHANGE);
     runAction(ON_SECONDARY_CHANNEL_CHANGE);
     const double scaled = (round)(dbl * 100.0);
@@ -539,9 +542,7 @@ bool Channel::isStateInfoUpdateReady() const {
 
 void Channel::sendUpdate() {
   if (isValueUpdateReady()) {
-    if (channelType == ChannelType::RELAY &&
-        !(defaultFunction ? isRollerShutterFunction(defaultFunction)
-                          : isRollerShutterRelayType())) {
+    if (channelType == ChannelType::RELAY && !isRollerShutterMode()) {
       logRelayChannelValue(channelNumber, "update",
           reinterpret_cast<const TRelayChannel_Value *>(value));
     }
@@ -550,7 +551,7 @@ void Channel::sendUpdate() {
         proto != nullptr; proto = proto->next()) {
       proto->sendChannelValueChanged(channelNumber,
           value,
-          state,
+          offlineFlag,
           validityTimeSec);
     }
 
@@ -646,21 +647,20 @@ void Channel::setNewValue(uint8_t red,
                    uint8_t colorBrightness,
                    uint8_t brightness,
                    uint8_t whiteTemperature) {
-  char newValue[SUPLA_CHANNELVALUE_SIZE] = {};
-  newValue[0] = brightness;
-  newValue[1] = colorBrightness;
-  newValue[2] = blue;
-  newValue[3] = green;
-  newValue[4] = red;
-  // 5-6 not used in DS direction
-  newValue[7] = whiteTemperature;
+  TRGBW_Value newValue = {};
+  newValue.brightness = brightness;
+  newValue.colorBrightness = colorBrightness;
+  newValue.B = blue;
+  newValue.G = green;
+  newValue.R = red;
+  newValue.whiteTemperature = whiteTemperature;
   auto prevWhiteTemp = getValueWhiteTemperature();
   auto prevBright = getValueBrightness();
   auto prevColorBright = getValueColorBrightness();
   auto prevRed = getValueRed();
   auto prevGreen = getValueGreen();
   auto prevBlue = getValueBlue();
-  if (setNewValue(newValue)) {
+  if (setNewValue(reinterpret_cast<const char *>(&newValue))) {
     runAction(ON_CHANGE);
     runAction(ON_SECONDARY_CHANNEL_CHANGE);
     bool sendTurnOn = false;
@@ -772,97 +772,52 @@ uint32_t Channel::getChannelType() const {
   return channelTypeToProtoType(channelType);
 }
 
-double Channel::getValueDouble() {
-  double valueDouble;
-  if (sizeof(double) == 8) {
-    memcpy(&valueDouble, value, 8);
-  } else if (sizeof(double) == 4) {
-    valueDouble = doublePacked2float(reinterpret_cast<uint8_t *>(value));
-  }
-
-  return valueDouble;
+double Channel::getValueDouble() const {
+  return ChannelValue(value).asDouble();
 }
 
-double Channel::getValueDoubleFirst() {
-  int32_t valueInt = 0;
-  memcpy(&valueInt, value, 4);
-
-  return valueInt / 1000.0;
+double Channel::getValueDoubleFirst() const {
+  return ChannelValue(value).first();
 }
 
-double Channel::getValueDoubleSecond() {
-  int32_t valueInt = 0;
-  memcpy(&valueInt, value + 4, 4);
-
-  return valueInt / 1000.0;
+double Channel::getValueDoubleSecond() const {
+  return ChannelValue(value).second();
 }
 
-int32_t Channel::getValueInt32() {
-  int32_t valueInt = 0;
-  memcpy(&valueInt, value, sizeof(valueInt));
-  return valueInt;
+int32_t Channel::getValueInt32() const {
+  return ChannelValue(value).asInt32();
 }
 
-uint64_t Channel::getValueInt64() {
-  uint64_t valueInt = 0;
-  memcpy(&valueInt, value, sizeof(valueInt));
-  return valueInt;
+uint64_t Channel::getValueInt64() const {
+  return ChannelValue(value).asUInt64();
 }
 
-bool Channel::getValueBool() {
-  return value[0] != 0;
+bool Channel::getValueBool() const {
+  return ChannelValue(value).asBool();
 }
 
 uint8_t Channel::getValueRed() const {
-  return value[4];
+  return ChannelValue(value).red();
 }
 
 uint8_t Channel::getValueGreen() const {
-  return value[3];
+  return ChannelValue(value).green();
 }
 
 uint8_t Channel::getValueBlue() const {
-  return value[2];
+  return ChannelValue(value).blue();
 }
 
 uint8_t Channel::getValueColorBrightness() const {
-  return value[1];
+  return ChannelValue(value).colorBrightness();
 }
 
 uint8_t Channel::getValueBrightness() const {
-  return value[0];
+  return ChannelValue(value).brightness();
 }
 
 uint8_t Channel::getValueWhiteTemperature() const {
-  return value[7];
-}
-
-uint8_t Channel::getValueClosingPercentage() const {
-  return value[0] >= 0 ? value[0] : 0;
-}
-
-bool Channel::getValueIsCalibrating() const {
-  return value[0] == -1;
-}
-
-uint8_t Channel::getValueTilt() const {
-  return value[1] >= 0 ? value[1] : 0;
-}
-
-#define TEMPERATURE_NOT_AVAILABLE -275.0
-
-double Channel::getLastTemperature() {
-  switch (channelType) {
-    case ChannelType::THERMOMETER: {
-      return getValueDouble();
-    }
-    case ChannelType::HUMIDITYANDTEMPSENSOR: {
-      return getValueDoubleFirst();
-    }
-    default: {
-      return TEMPERATURE_NOT_AVAILABLE;
-    }
-  }
+  return ChannelValue(value).whiteTemperature();
 }
 
 void Channel::setValidityTimeSec(uint32_t timeSec) {
@@ -1538,7 +1493,7 @@ uint8_t Channel::getHvacIsOnRaw() const {
 bool Channel::getHvacIsOnBool() const {
   auto value = getValueHvac();
   if (value != nullptr) {
-    return value->IsOn == 1 || value->IsOn > 2;
+    return ChannelValue::hvacOn(*value);
   }
   return false;
 }
@@ -1611,64 +1566,68 @@ uint16_t Channel::getHvacFlags() const {
 }
 
 void Channel::setStateOffline() {
-  if (state != SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE) {
+  if (offlineFlag != SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE) {
     SUPLA_LOG_DEBUG("Channel[%d] go offline", channelNumber);
-    state = SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE;
+    offlineFlag = SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE;
     setSendValue();
   }
 }
 
 void Channel::setStateOnline() {
-  if (state != SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE) {
+  if (offlineFlag != SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE) {
     SUPLA_LOG_DEBUG("Channel[%d] go online", channelNumber);
-    state = SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE;
+    const bool resume = !isValueAvailable();
+    offlineFlag = SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE;
     setSendValue();
+    // Values may have changed while conditions were suspended.
+    if (resume) baselineActions();
   }
 }
 
 void Channel::setStateOnlineAndNotAvailable() {
-  if (state != SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE) {
+  if (offlineFlag != SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE) {
     SUPLA_LOG_DEBUG("Channel[%d] is online and NOT available", channelNumber);
-    state = SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE;
+    offlineFlag = SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE;
     setSendValue();
   }
 }
 
 void Channel::setStateOfflineRemoteWakeupNotSupported() {
-  if (state != SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE_REMOTE_WAKEUP_NOT_SUPPORTED) {
+  if (!isStateOfflineRemoteWakeupNotSupported()) {
     SUPLA_LOG_DEBUG("Channel[%d] is offline (remote wakeup not supported)",
                     channelNumber);
-    state = SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE_REMOTE_WAKEUP_NOT_SUPPORTED;
+    offlineFlag =
+        SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE_REMOTE_WAKEUP_NOT_SUPPORTED;
     setSendValue();
   }
 }
 
 void Channel::setStateFirmwareUpdateOngoing() {
-  if (state != SUPLA_CHANNEL_OFFLINE_FLAG_FIRMWARE_UPDATE_ONGOING) {
+  if (offlineFlag != SUPLA_CHANNEL_OFFLINE_FLAG_FIRMWARE_UPDATE_ONGOING) {
     SUPLA_LOG_DEBUG("Channel[%d] is online (firmware update ongoing)",
                     channelNumber);
-    state = SUPLA_CHANNEL_OFFLINE_FLAG_FIRMWARE_UPDATE_ONGOING;
+    const bool resume = !isValueAvailable();
+    offlineFlag = SUPLA_CHANNEL_OFFLINE_FLAG_FIRMWARE_UPDATE_ONGOING;
     setSendValue();
+    if (resume) baselineActions();
   }
 }
 
 bool Channel::isStateOnline() const {
-  return state == SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE ||
-         state == SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE ||
-         state == SUPLA_CHANNEL_OFFLINE_FLAG_FIRMWARE_UPDATE_ONGOING;
+  return isValueAvailable() || isStateOnlineAndNotAvailable();
 }
 
 bool Channel::isStateOnlineAndNotAvailable() const {
-  return state == SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE;
+  return offlineFlag == SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE;
 }
 
 bool Channel::isStateOfflineRemoteWakeupNotSupported() const {
-  return state ==
+  return offlineFlag ==
          SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE_REMOTE_WAKEUP_NOT_SUPPORTED;
 }
 
 bool Channel::isStateFirmwareUpdateOngoing() const {
-  return state == SUPLA_CHANNEL_OFFLINE_FLAG_FIRMWARE_UPDATE_ONGOING;
+  return offlineFlag == SUPLA_CHANNEL_OFFLINE_FLAG_FIRMWARE_UPDATE_ONGOING;
 }
 
 void Channel::setInitialCaption(const char *caption) {
@@ -1718,7 +1677,7 @@ void Channel::fillDeviceChannelStruct(
   deviceChannelStruct->FuncList = getFuncList();  // also sets ActionTriggerCaps
   deviceChannelStruct->Default = getDefaultFunction();
   deviceChannelStruct->Flags = getFlags();
-  deviceChannelStruct->Offline = state;
+  deviceChannelStruct->Offline = offlineFlag;
   deviceChannelStruct->ValueValidityTimeSec = validityTimeSec;
   deviceChannelStruct->DefaultIcon = getDefaultIcon();
   memcpy(deviceChannelStruct->value, value, SUPLA_CHANNELVALUE_SIZE);
@@ -1740,21 +1699,21 @@ void Channel::fillDeviceChannelStruct(
   deviceChannelStruct->FuncList = getFuncList();  // also sets ActionTriggerCaps
   deviceChannelStruct->Default = getDefaultFunction();
   deviceChannelStruct->Flags = getFlags();
-  deviceChannelStruct->Offline = state;
+  deviceChannelStruct->Offline = offlineFlag;
   deviceChannelStruct->ValueValidityTimeSec = validityTimeSec;
   deviceChannelStruct->DefaultIcon = getDefaultIcon();
   deviceChannelStruct->SubDeviceId = getSubDeviceId();
   memcpy(deviceChannelStruct->value, value, SUPLA_CHANNELVALUE_SIZE);
 }
 
-void Channel::fillRawValue(void *valueToFill) {
+void Channel::fillRawValue(void *valueToFill) const {
   if (valueToFill == nullptr) {
     return;
   }
   memcpy(valueToFill, value, SUPLA_CHANNELVALUE_SIZE);
 }
 
-int8_t *Channel::getValuePtr() {
+const int8_t *Channel::getValuePtr() const {
   return value;
 }
 
@@ -1829,6 +1788,28 @@ bool Channel::isOpenClosedBinarySensorFunction(uint32_t function) {
   }
 }
 
+bool Channel::isBinarySensorFunction(uint32_t function) {
+  if (isOpenClosedBinarySensorFunction(function)) return true;
+  switch (function) {
+    case SUPLA_CHANNELFNC_NOLIQUIDSENSOR:
+    case SUPLA_CHANNELFNC_HOTELCARDSENSOR:
+    case SUPLA_CHANNELFNC_ALARMARMAMENTSENSOR:
+    case SUPLA_CHANNELFNC_MAILSENSOR:
+    case SUPLA_CHANNELFNC_CONTAINER_LEVEL_SENSOR:
+    case SUPLA_CHANNELFNC_FLOOD_SENSOR:
+    case SUPLA_CHANNELFNC_BINARY_SENSOR:
+    case SUPLA_CHANNELFNC_MOTION_SENSOR:
+    case SUPLA_CHANNELFNC_SMOKE_SENSOR:
+    case SUPLA_CHANNELFNC_CARBON_MONOXIDE_SENSOR:
+    case SUPLA_CHANNELFNC_GAS_SENSOR: {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+}
+
 bool Channel::isFunctionValid(uint32_t function) const {
   if (function == 0) {
     // function 0 -> 'disabled' - assume it is always valid
@@ -1837,27 +1818,8 @@ bool Channel::isFunctionValid(uint32_t function) const {
 
   switch (channelType) {
     // TODO(klew): add other functions
-    case ChannelType::BINARYSENSOR: {
-      if (isOpenClosedBinarySensorFunction(function)) return true;
-      switch (function) {
-        case SUPLA_CHANNELFNC_NOLIQUIDSENSOR:
-        case SUPLA_CHANNELFNC_HOTELCARDSENSOR:
-        case SUPLA_CHANNELFNC_ALARMARMAMENTSENSOR:
-        case SUPLA_CHANNELFNC_MAILSENSOR:
-        case SUPLA_CHANNELFNC_CONTAINER_LEVEL_SENSOR:
-        case SUPLA_CHANNELFNC_FLOOD_SENSOR:
-        case SUPLA_CHANNELFNC_BINARY_SENSOR:
-        case SUPLA_CHANNELFNC_MOTION_SENSOR:
-        case SUPLA_CHANNELFNC_SMOKE_SENSOR:
-        case SUPLA_CHANNELFNC_CARBON_MONOXIDE_SENSOR:
-        case SUPLA_CHANNELFNC_GAS_SENSOR: {
-          return true;
-        }
-        default: {
-          return false;
-        }
-      }
-    }
+    case ChannelType::BINARYSENSOR:
+      return isBinarySensorFunction(function);
     case ChannelType::RELAY:
       return functionsBitmap & relayFunctionBit(function);
     case ChannelType::VALVE_OPENCLOSE: {
@@ -1918,6 +1880,12 @@ bool Channel::isHvacValueValid(const THVACValue *hvacValue) {
 
 bool Channel::isRollerShutterRelayType() const {
   return functionsBitmap & rollerShutterFunctionMask();
+}
+
+bool Channel::isRollerShutterMode() const {
+  if (defaultFunction) return isRollerShutterFunction(defaultFunction);
+  // A mixed relay/shutter pair starts in relay mode without a function.
+  return functionsBitmap && !(functionsBitmap & ~rollerShutterFunctionMask());
 }
 
 void Channel::setContainerFillValue(int8_t fillLevel) {
@@ -2000,32 +1968,24 @@ void Channel::setContainerSoundAlarmOn(bool soundAlarmOn) {
 }
 
 int8_t Channel::getContainerFillValue() const {
-  auto container = reinterpret_cast<const TContainerChannel_Value *>(value);
-  if (container->level > 0 && container->level <= 101) {
-    return container->level - 1;
-  }
-  return -1;
+  return ChannelValue(value).fillLevel();
 }
 
 bool Channel::isContainerAlarmActive() const {
-  auto container = reinterpret_cast<const TContainerChannel_Value *>(value);
-  return container->flags & CONTAINER_FLAG_ALARM_LEVEL;
+  return ChannelValue(value).containerFlags() & CONTAINER_FLAG_ALARM_LEVEL;
 }
 
 bool Channel::isContainerWarningActive() const {
-  auto container = reinterpret_cast<const TContainerChannel_Value *>(value);
-  return container->flags & CONTAINER_FLAG_WARNING_LEVEL;
+  return ChannelValue(value).containerFlags() & CONTAINER_FLAG_WARNING_LEVEL;
 }
 
 bool Channel::isContainerInvalidSensorStateActive() const {
-    auto container = reinterpret_cast<const TContainerChannel_Value *>(value);
-  return container->flags & CONTAINER_FLAG_INVALID_SENSOR_STATE;
+  return ChannelValue(value).containerFlags() &
+         CONTAINER_FLAG_INVALID_SENSOR_STATE;
 }
 
-
 bool Channel::isContainerSoundAlarmOn() const {
-  auto container = reinterpret_cast<const TContainerChannel_Value *>(value);
-  return container->flags & CONTAINER_FLAG_SOUND_ALARM_ON;
+  return ChannelValue(value).containerFlags() & CONTAINER_FLAG_SOUND_ALARM_ON;
 }
 
 void Channel::setValveOpenState(uint8_t openState) {
@@ -2114,15 +2074,8 @@ void Channel::setValveMotorProblemFlag(bool active) {
 }
 
 uint8_t Channel::getValveOpenState() const {
-  auto valve = reinterpret_cast<const TValve_Value *>(value);
-  if (getChannelType() == SUPLA_CHANNELTYPE_VALVE_OPENCLOSE) {
-    return valve->closed == 0 ? 100 : 0;
-  } else if (getChannelType() == SUPLA_CHANNELTYPE_VALVE_PERCENTAGE) {
-    if (valve->closed <= 100) {
-      return 100 - valve->closed;
-    }
-  }
-  return 0;
+  const auto percent = ChannelValue(value).valveOpenPercent(getChannelType());
+  return percent < 0 ? 0 : percent;
 }
 
 bool Channel::isValveOpen() const {
@@ -2130,18 +2083,15 @@ bool Channel::isValveOpen() const {
 }
 
 bool Channel::isValveFloodingFlagActive() const {
-  auto valve = reinterpret_cast<const TValve_Value *>(value);
-  return valve->flags & SUPLA_VALVE_FLAG_FLOODING;
+  return ChannelValue(value).valveFlags() & SUPLA_VALVE_FLAG_FLOODING;
 }
 
 bool Channel::isValveManuallyClosedFlagActive() const {
-  auto valve = reinterpret_cast<const TValve_Value *>(value);
-  return valve->flags & SUPLA_VALVE_FLAG_MANUALLY_CLOSED;
+  return ChannelValue(value).valveFlags() & SUPLA_VALVE_FLAG_MANUALLY_CLOSED;
 }
 
 bool Channel::isValveMotorProblemFlagActive() const {
-  auto valve = reinterpret_cast<const TValve_Value *>(value);
-  return valve->flags & SUPLA_VALVE_FLAG_MOTOR_PROBLEM;
+  return ChannelValue(value).valveFlags() & SUPLA_VALVE_FLAG_MOTOR_PROBLEM;
 }
 
 void Channel::onRegistered() {

@@ -246,6 +246,13 @@ add_executable(supladevicetests
   ${ESP_IDF_SPI_DOUBLE_SRC}
 )
 
+# Optional host coverage for the Arduino-only AQI.eco adapter.
+if(SUPLA_TEST_ARDUINOJSON_INCLUDE_DIR)
+  target_sources(supladevicetests PRIVATE AqiEcoTests/aqi_eco_tests.cpp)
+  target_include_directories(supladevicetests SYSTEM PRIVATE
+    "${SUPLA_TEST_ARDUINOJSON_INCLUDE_DIR}")
+endif()
+
 add_executable(sd4linuxtests
   ${SD4LINUX_TEST_SRC}
   ${DOUBLE_SRC}

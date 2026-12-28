@@ -185,6 +185,134 @@ State updates:
 Channels may also be marked as online/offline using the Channel API,
 which is useful for gateway-like devices and integrations.
 
+### Reading a value
+
+Call `state()` on a `Supla::Channel` or a [remote Channel handle](../howto/remote-channels.md).
+Both return a borrowed `Supla::ChannelState` for the latest stored value.
+The read does not poll hardware, request a packet, register a Channel or
+clear a pending update. Obtain a fresh view each time you handle an event.
+
+```cpp
+#include <math.h>
+#include <supla/channels/channel.h>
+
+void checkTemperature(const Supla::Channel &channel) {
+  const auto state = channel.state();
+  const double celsius = state.temperature();
+  if (!isfinite(celsius)) return;
+  // A finite reading, including 0 °C, can be used here.
+}
+```
+
+| Read | Result |
+| --- | --- |
+| `available()` | The source is usable and online. A particular measurement may still be invalid. |
+| `availableFor(capability)` | Checks availability and the type and function for the requested role. Typed readers perform this check themselves. |
+| `temperature()`, `humidity()` | Degrees Celsius and percent relative humidity. Each component is checked independently. |
+| `numeric()` | Primary measurement for thresholds. Uses calculated values for general-purpose measurements and meters, the logical state for binary inputs, and the level in percent for containers. |
+| `numeric(true)` | Selects humidity on a combined sensor or color brightness on a combined dimmer/RGB controller. A single-component Channel keeps its primary reading. |
+| `readNumeric(&value, secondary)` | Returns `false` for an unavailable source or unsupported reading and leaves the output unchanged. Returns `true` for a supported reading, including `NaN` for an invalid sample. The default for `secondary` is `false`. |
+| `binary(&active)`, `relay(&on)` | Separate `bool` outputs for a sensor and a relay. Sensor inversion is applied exactly once. |
+| `shutter(&position)` | `ChannelState::Shutter` with position and tilt. Position −1 means calibration. Tilt −1 means unused or calibrating. Either field outside −1 to 100 causes the read to fail. |
+| `valve(&valve)` | `ChannelState::Valve` with `openPercent` from 0 to 100 and valve flags. An on/off valve returns 0 or 100. |
+| `container(&tank)` | `ChannelState::Container` with `level` in percent and alarm flags. Level −1 means unknown. Flags are still readable. |
+| `counter(&count)` | Exact `uint64_t` impulse count. Use this for counters that exceed the precision of `double`. |
+| `rgbw(&light)` | `TRGBW_Value` with brightness, color brightness, B/G/R and white temperature. |
+| `hvac(&value)`, `hvacDemand(&active)` | `THVACValue`, or a `bool` indicating a heating or cooling request. |
+| `value(bytes)` | Copies the eight effective bytes when available, including any invalid-reading sentinel. |
+
+Floating-point reads return `NaN` for unavailable, invalid or unsupported
+values. Check `isfinite()`. Reads with an output pointer return `true` on
+success and leave the output untouched on failure. A successful read can
+return zero or `false`. A disabled remote function (`NONE`) has no typed
+reading. Local Channels can be used by type before a function is assigned.
+
+When a local relay has no assigned function, it uses the shutter layout only
+if its function list is nonempty and contains only shutter functions.
+A mixed relay/shutter pair defaults to relay mode.
+
+A plain hygrometer reports humidity as its primary reading. A combined
+sensor reports temperature first. A shutter uses the relay Channel type
+but has a position instead of a binary state. Use `shutter()` for it.
+Shutter position measures how far the shutter is closed. Valve opening
+measures how far the valve is open. Read both with their named readers.
+
+### Storage, transport and extended values
+
+- `ChannelReference` stores identity. Resolving a reference or reading a
+  handle supplies a view. Keep the reference or handle between events.
+- `Channel::fillRawValue()` copies the stored bytes for native device
+  logic and server transport. Low-level `Channel::getValue…` accessors
+  can expose sentinels, offline data and unscaled measurements.
+  `BinarySensorChannel::getValueBool()` includes the configured inversion.
+- Local views and SupLAN snapshots apply the same binary inversion and
+  general-purpose conversion. Snapshots carry the result, so the receiving
+  side must not convert it again. A bare local general-purpose Channel
+  without an associated calculator returns its stored number locally.
+  Snapshot export fails until the calculator is available.
+- `ONLINE` and `FIRMWARE_UPDATE_ONGOING` both allow readings. During an
+  update, HVAC can keep using the last valid temperature and accept new
+  samples. The update flag does not extend a remote sample's lifetime or
+  turn an invalid sample into a valid one. Use `state().isFirmwareUpdateOngoing()`
+  to distinguish an update from normal operation. Temporary unlock and valve
+  flood detection still ignore sensor edges during an update.
+- `ONLINE_BUT_NOT_AVAILABLE` counts as online for `isStateOnline()` but has
+  no usable reading. An unavailable source does not fire `OnInvalid`
+  or reset an already fired threshold. Conditions also ignore unsupported
+  readings. For example, an electricity meter needs a getter for a specific
+  quantity such as voltage. An online sensor can supply an
+  invalid measurement, which can fire `OnInvalid`. SupLAN peer delivery
+  marks a temperature or humidity sensor unavailable when none of its
+  supported components is valid. An explicit offline flag takes precedence.
+- Electricity meter phase readings use the extended V3 value.
+  `Sensor::ElectricityMeter` provides `readVoltageV()`, `readCurrentA()`,
+  `readPowerActiveW()`, `readPowerApparentVA()` and `readPowerReactiveVar()`.
+  Conditions can use a newer local sample during adaptive reporting.
+  MQTT reads the published sample. Remote eight-byte views carry no phase
+  history. Phase indices start at zero. Pass `true` as the third argument
+  to a current or power reader for the sum of all three phases. A relay
+  compares its native current threshold in hundredths of an ampere using
+  the same meter sample and integer milliamperes.
+
+### Migrating existing code
+
+Use `channel.state()` in place of `channel.channelState()`. Replace
+`Channel::getLastTemperature()` with `state().temperature()` and check for
+a finite result. The driver-level wire sentinel stays unchanged.
+Raw reads are const. Custom overrides of `Channel::getValueBool()` must
+be `const` as well. `getValuePtr()` returns a read-only pointer. Use
+`setNewValue()` when changing the local value.
+
+| Previous `ChannelState` read | Replacement |
+| --- | --- |
+| `getValueDouble()`, `getValueDoubleFirst()` | A named reading such as `temperature()`, or `numeric()` for a generic threshold |
+| `getValueDoubleSecond()` | `humidity()` or `numeric(true)` |
+| `numeric(secondary, &valid)` | `numeric(secondary)` followed by `isfinite()` |
+| `getValueBool(&value)` | `binary(&value)` or `relay(&value)` according to the expected role |
+| `getValueInt64(&value)` | `counter(&value)` |
+
+For shutters, replace the local closing percentage, calibration and tilt
+getters with `state().shutter(&position)`. Review conditions on general-purpose
+Channels that used thresholds in raw units. They now compare the calculated
+measurement, just like conditions attached through a handle.
+
+`WeatherSender::addSensor()` takes a `Channel *` or a
+`Sensor::GeneralPurposeChannelBase *`. Use the actual source type instead of
+a `LocalAction *`. Custom meter conditions can call
+`Sensor::ElectricityMeter::measurementFor(element)` and the unit-specific
+readers in place of the old protected `ConditionGetter::getMeasurement()`.
+Container subclasses should use `sensorState(slot)` for a configured input.
+The protected `Condition::readStateValue(&value, &valid)` returns whether
+there is an available source to evaluate. Check `valid` separately.
+
+If you maintain a custom source list, include
+`src/supla/sensor/electricity_meter_readings.cpp` alongside the meter
+driver. Arduino and the SDK CMake source list already include it.
+The packed number conversion helpers in `<supla/tools.h>` are available
+only on targets with a four-byte `double` and in SDK tests. Targets with
+an eight-byte `double` copy the value directly. The old `IEEE754tools.h`
+bitfield definitions have been removed.
+
 ---
 
 ## Platform considerations

@@ -474,14 +474,19 @@ TEST_F(RelayHvacFixture, observedDemandSurvivesUnavailableStates) {
   ASSERT_NE(aggregator, nullptr);
 
   aggregator->registerHvac(&hvac1);
+  hvac1.getChannel()->setStateFirmwareUpdateOngoing();
+  for (bool heating : {true, false}) {
+    hvac1.getChannel()->setHvacFlagHeating(heating);
+    time.advance(2000);
+    aggregator->iterateAlways();
+    EXPECT_EQ(gpio1Value, heating ? 1 : 0);
+  }
   using StateSetter = void (Supla::Channel::*)();
   const StateSetter unavailableStates[] = {
       &Supla::Channel::setStateOffline,
       &Supla::Channel::setStateOfflineRemoteWakeupNotSupported,
-      &Supla::Channel::setStateOnlineAndNotAvailable,
-      &Supla::Channel::setStateFirmwareUpdateOngoing};
-  for (unsigned int i = 0; i < 4; ++i) {
-    SCOPED_TRACE(i);
+      &Supla::Channel::setStateOnlineAndNotAvailable};
+  for (auto setUnavailable : unavailableStates) {
     auto channel = hvac1.getChannel();
     channel->setStateOnline();
     channel->setHvacFlagHeating(true);
@@ -489,7 +494,7 @@ TEST_F(RelayHvacFixture, observedDemandSurvivesUnavailableStates) {
     aggregator->iterateAlways();
     ASSERT_EQ(gpio1Value, 1);
 
-    (channel->*unavailableStates[i])();
+    (channel->*setUnavailable)();
     // Unusable live values must not replace the last observed demand.
     channel->setHvacFlagHeating(false);
     time.advance(2000);
@@ -500,7 +505,7 @@ TEST_F(RelayHvacFixture, observedDemandSurvivesUnavailableStates) {
     aggregator->iterateAlways();
     EXPECT_EQ(gpio1Value, 1);
     // Repeated unavailability must not extend the grace period.
-    (channel->*unavailableStates[i])();
+    (channel->*setUnavailable)();
     time.advance(60 * 1000);
     aggregator->iterateAlways();
     EXPECT_EQ(gpio1Value, 0);
@@ -511,7 +516,7 @@ TEST_F(RelayHvacFixture, observedDemandSurvivesUnavailableStates) {
     EXPECT_EQ(gpio1Value, 0);
     // A demand never sampled while usable does not start a fallback.
     channel->setHvacFlagHeating(true);
-    (channel->*unavailableStates[i])();
+    (channel->*setUnavailable)();
     time.advance(2000);
     aggregator->iterateAlways();
     EXPECT_EQ(gpio1Value, 0);

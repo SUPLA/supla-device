@@ -1232,6 +1232,13 @@ TEST_F(SupLanBindings, HvacAuxBinaryMasterShareCacheAndNeverInventFalse) {
                                      sizeof(temperature), time.value);
   EXPECT_EQ(hvac->getPrimaryTemp(), 2125);
   EXPECT_EQ(hvac->getSecondaryTemp(), 2125);
+  temperature.Offline = SUPLA_CHANNEL_OFFLINE_FLAG_FIRMWARE_UPDATE_ONGOING;
+  adapter.remoteResources()->receive(0, {1, 1001},
+                                     reinterpret_cast<uint8_t *>(&temperature),
+                                     sizeof(temperature), time.value);
+  EXPECT_EQ(hvac->getPrimaryTemp(), 2125);
+  EXPECT_EQ(hvac->getSecondaryTemp(), 2125);
+  temperature.Offline = SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE;
   peers.get(0)->endpointState = kPeerEndpointNone;
   EXPECT_EQ(hvac->getSecondaryTemp(), 2125);
   time.advance(2000);

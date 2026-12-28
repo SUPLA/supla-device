@@ -446,6 +446,8 @@ class GeneralPurposeChannelBase : public ChannelElement {
   ///@}
 
  protected:
+  void setScaling(int32_t divider, int32_t multiplier, int64_t added,
+                  bool local);
   void saveConfig();
   virtual void setChannelRefreshIntervalMs(uint16_t intervalMs);
 

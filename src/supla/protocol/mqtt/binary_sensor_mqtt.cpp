@@ -24,15 +24,16 @@ class BinarySensorMqttHandler : public MqttChannelHandler {
   void mqttPublishChannelState(Mqtt *mqtt, Element *, Channel *ch) override {
     auto topic = MqttTopic("channels") / ch->getChannelNumber() / "state";
     const int sensorStateRetain = ch->isSleepingEnabled() ? 0 : 1;
-    if (ch->getDefaultFunction() == 0) {
+    bool active;
+    if (!ch->getDefaultFunction() || !ch->state().binary(&active)) {
       return;
     }
     // publish binary sensor state
     if (Channel::isOpenClosedBinarySensorFunction(ch->getDefaultFunction())) {
-      mqtt->publishOpenClosed(topic.c_str(), ch->getValueBool(), -1,
+      mqtt->publishOpenClosed(topic.c_str(), active, -1,
                               sensorStateRetain);
     } else {
-      mqtt->publishOnOff(topic.c_str(), ch->getValueBool(), -1,
+      mqtt->publishOnOff(topic.c_str(), active, -1,
                          sensorStateRetain);
     }
   }

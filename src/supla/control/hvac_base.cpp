@@ -3015,20 +3015,6 @@ _supla_int16_t HvacBase::getSecondaryTemp() {
   return INT16_MIN;
 }
 
-_supla_int16_t HvacBase::getTemperature(int channelNo) {
-  if (channelNo >= 0 && channelNo != getChannelNumber()) {
-    auto el = Supla::Element::getElementByChannelNumber(channelNo);
-
-    if (!el) {
-      return INT16_MIN;
-    }
-
-    return Supla::Sensor::toHundredths(el->getChannel()->getLastTemperature(),
-                                       TEMPERATURE_NOT_AVAILABLE);
-  }
-  return INT16_MIN;
-}
-
 void HvacBase::setOutput(int value, bool force) {
   if (primaryOutput == nullptr) {
     return;

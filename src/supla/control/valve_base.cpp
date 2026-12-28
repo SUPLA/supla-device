@@ -130,7 +130,9 @@ bool ValveBase::isFloodDetected() {
     const auto state = consumeChannelState(sensorReference(i),
         0x30000 + (getChannelNumber() + 1) * 32 + i);
     bool value;
-    if (!state.availableFor(ChannelCapability::FloodDetection) ||
+    // Rearm flood detection after OTA instead of acting on a cached edge.
+    if (state.isFirmwareUpdateOngoing() ||
+        !state.availableFor(ChannelCapability::FloodDetection) ||
         !state.binary(&value)) {
       previousSensorState[i] = false;
       continue;

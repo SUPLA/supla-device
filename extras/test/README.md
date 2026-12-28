@@ -42,6 +42,14 @@ Adjust the source paths if the existing dependency checkouts are elsewhere.
 Both offline settings and the source overrides persist in this build's CMake
 cache. No dependency downloads or updates are needed on subsequent builds.
 
+## Optional AQI.eco tests
+
+To test the serialized HTTP request with a mock client, configure the host
+build with `-DSUPLA_TEST_ARDUINOJSON_INCLUDE_DIR=/path/to/ArduinoJson/src`
+(the directory containing `ArduinoJson.h`, tested with ArduinoJson 6.21.5).
+Build `supladevicetests` and run it with `--gtest_filter='AqiEcoTests.*'`.
+These tests do not connect to AQI.eco.
+
 ## Optional HTTP integration tests
 
 The six redirect tests exercise the real libcurl transport using local TCP

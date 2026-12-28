@@ -8,7 +8,6 @@
 #include <math.h>
 #include <string.h>
 #include <supla/channels/channel.h>
-#include <supla/element.h>
 #include <supla/sensor/thermometer_driver.h>
 #include <supla/suplet/thermometer_group.h>
 #include <supla/time.h>
@@ -55,15 +54,14 @@ void ThermometerGroup::iterateAlways() {
   lastRefreshMs = millis();
   GroupValue value = calculateGroupValue();
   if (!value.hasOnlineSource) {
+    getChannel()->setStateOffline();
     setValue(TEMPERATURE_NOT_AVAILABLE);
     getChannel()->setNewValue(TEMPERATURE_NOT_AVAILABLE);
-    getChannel()->setStateOffline();
     return;
   }
 
-  getChannel()->setStateOnline();
   setValue(value.value);
-  getChannel()->setNewValue(value.value);
+  getChannel()->setNewValueAndStateOnline(value.value);
 }
 
 double ThermometerGroup::calculateValue() const {
@@ -75,19 +73,14 @@ ThermometerGroup::GroupValue ThermometerGroup::calculateGroupValue() const {
   uint8_t validValueCount = 0;
 
   for (uint8_t i = 0; i < config.sourceCount; i++) {
-    auto element =
-        Supla::Element::getElementByChannelNumber(config.sourceChannels[i]);
-    if (element == nullptr || element->getChannel() == nullptr) {
-      continue;
-    }
-
-    if (!element->getChannel()->isStateOnline()) {
-      continue;
-    }
+    auto source = Channel::GetByChannelNumber(config.sourceChannels[i]);
+    if (!source) continue;
+    const auto state = source->state();
+    if (!state.availableFor(ChannelCapability::Temperature)) continue;
     result.hasOnlineSource = true;
 
-    double value = element->getChannel()->getValueDouble();
-    if (!isValidTemperature(value)) {
+    const double value = state.temperature();
+    if (!isfinite(value)) {
       continue;
     }
 
@@ -120,10 +113,6 @@ ThermometerGroup::GroupValue ThermometerGroup::calculateGroupValue() const {
 
 const ThermometerGroupConfig &ThermometerGroup::getConfig() const {
   return config;
-}
-
-bool ThermometerGroup::isValidTemperature(double value) {
-  return !isnan(value) && value > TEMPERATURE_NOT_AVAILABLE;
 }
 
 bool parseThermometerGroupConfig(const uint8_t *data,

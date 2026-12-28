@@ -93,9 +93,8 @@ void loop() {
   SuplaDevice.iterate();
 
   const auto state = thermometer.state();
-  const double temperature = state.getValueDouble();
-  if (state.availableFor(Supla::ChannelCapability::Temperature) &&
-      isfinite(temperature)) {
+  const double temperature = state.temperature();
+  if (isfinite(temperature)) {
     // Use temperature, in degrees Celsius.
   } else {
     // No usable temperature. Show "unavailable" or apply your safe fallback.
@@ -104,28 +103,19 @@ void loop() {
 }
 ```
 
-This reads the latest received value. Calling `state()` does not take a new
-physical measurement. Printing every five seconds does not mean polling the
-Source or Server every five seconds; the SDK manages communication separately.
-`channelState()` is an alias for `state()`.
+Calling `state()` reads the latest received value. The SDK manages the
+communication schedule independently of the frequency of your reads.
 
 ### Available values and their types
 
-| `ChannelState` method | Meaning |
-| --- | --- |
-| `available()` | The view currently exposes usable, online data. This alone does not validate a particular numeric value or its type. |
-| `availableFor(capability)` | Additionally checks whether the Channel type/function supports the requested role, e.g. `Temperature`. |
-| `getValueDouble()` / `getValueDoubleFirst()` | First numeric value; returns `NaN` for unavailable, invalid or unsupported data. Check `isfinite()`. |
-| `getValueDoubleSecond()` | Second component where defined; e.g. humidity for a temperature/humidity Channel. Check `isfinite()`. |
-| `getValueBool(&value)` | Reads a binary sensor or relay into a `bool`; returns whether the read succeeded. |
-| `getValueInt64(&value)` | Reads an impulse counter into a `uint64_t`; returns whether the read succeeded. |
-| `binary(&value)` / `hvac(&value)` | Role-checked reads of a binary sensor or `THVACValue`; returns whether the read succeeded. |
-| `value(bytes)` | Copies the raw eight-byte value when available; decoding depends on the Channel type. |
-| `type()` / `function()` | Channel metadata, not a guarantee of available data. |
-| `receivedMs()` / `validityTimeSec()` | Remote snapshot reception time on the monotonic SDK clock and the advertised validity. |
+Local Channels and remote handles share the
+[typed ChannelState readers](../concepts/channels.md#reading-a-value).
+Use `type()` and `function()` for metadata. Use `receivedMs()` for the reception
+time on the SDK monotonic clock and `validityTimeSec()` for the advertised
+validity. Obtain the current view before checking availability.
 
-For a binary sensor or relay, distinguish a successful read of **false/OFF**
-from a failed read:
+Use the return value of `binary()` to check whether the input was read
+successfully.
 
 ```cpp
 Supla::RemoteChannel binaryInput(23456, Supla::READ);
@@ -133,7 +123,7 @@ Supla::RemoteChannel binaryInput(23456, Supla::READ);
 void readBinaryInput() {
   const auto state = binaryInput.state();
   bool active = false;
-  if (state.getValueBool(&active)) {
+  if (state.binary(&active)) {
     // active may legitimately be false. The read itself succeeded.
   } else {
     // Unavailable data or an incompatible Channel type.
@@ -141,8 +131,8 @@ void readBinaryInput() {
 }
 ```
 
-The return value of `getValueBool()` is read success, not the sensor state.
-The same rule applies to the other getters with output pointers.
+For a relay, use `state.relay(&on)`. Both methods leave the output
+untouched if the read fails.
 
 ### Lifetime and freshness
 
@@ -157,6 +147,10 @@ For an available remote snapshot, its reception age can be calculated as
 `uint32_t ageMs = millis() - state.receivedMs();`. This is delivery age, not the
 age of the Source's physical measurement. A zero timestamp by itself does not
 prove that no snapshot exists; use availability checks.
+
+An SDK snapshot marked `FIRMWARE_UPDATE_ONGOING` remains readable during
+OTA. The transition between this flag and `ONLINE` preserves condition
+history. Normal authorization and expiration checks still apply.
 
 D2D snapshots expire according to the Source's SupLAN validity (default 180 s).
 The Source can override this, including zero to disable timed expiration.

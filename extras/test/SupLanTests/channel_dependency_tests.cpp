@@ -21,6 +21,7 @@
 #include <supla/control/hvac_config.h>
 #include <supla/device/register_device.h>
 #include <supla/protocol/supla_srpc.h>
+#include <supla/protocol/weathersender.h>
 #include <supla/suplan/resource_binding_manager.h>
 #include <supla/sensor/general_purpose_measurement.h>
 #include <supla/sensor/general_purpose_meter.h>
@@ -80,7 +81,7 @@ TEST(ChannelDependency, CommonStateDecodesTemperatureHumidityAndAvailability) {
   EXPECT_DOUBLE_EQ(remote.temperature(), -12.125);
   snapshot.Offline = SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE;
   EXPECT_FALSE(remote.available());
-  EXPECT_EQ(remote.temperature(), TEMPERATURE_NOT_AVAILABLE);
+  EXPECT_TRUE(std::isnan(remote.temperature()));
   channel.setStateOnlineAndNotAvailable();
   EXPECT_FALSE(ChannelState(&channel).available());
 }
@@ -1262,6 +1263,39 @@ TEST(ChannelDependency, ServerConfigPersistenceFailureKeepsRuntimeActive) {
   EXPECT_EQ(storage.getBlobSize("0_hvac_cfg2"), -1);
 }
 
+TEST(ChannelDependency, WeatherSenderUsesTypedAndCalculatedReadings) {
+  resetChannels();
+  SimpleTime time;
+  DurableHvacConfig storage;
+  class Sender : public Protocol::WeatherSender {
+   public:
+    Sender() : WeatherSender(nullptr) {}
+    bool sendData() override { return true; }
+  } sender;
+  Channel sensor;
+  sensor.setType(SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR);
+  sensor.setNewValue(-2.5, 0.0);
+  sender.addSensor(TEMP, &sensor);
+  sender.addSensor(HUMI, &sensor);
+  EXPECT_DOUBLE_EQ(sender.getSensorValue(TEMP), -2.5);
+  EXPECT_DOUBLE_EQ(sender.getSensorValue(HUMI), 0.0);
+  sensor.setStateOffline();
+  EXPECT_TRUE(std::isnan(sender.getSensorValue(TEMP)));
+  EXPECT_TRUE(std::isnan(sender.getSensorValue(HUMI)));
+  EXPECT_TRUE(std::isnan(sender.getSensorValue(-1)));
+  EXPECT_TRUE(std::isnan(sender.getSensorValue(MAXSENSORS)));
+  EXPECT_TRUE(std::isnan(sender.getSensorValue(LIGHT)));
+
+  Sensor::GeneralPurposeMeasurement pm;
+  pm.setDefaultValueMultiplier(2000);
+  pm.setDefaultValueDivider(1000);
+  pm.onLoadConfig(nullptr);
+  pm.onInit();
+  pm.getChannel()->setNewValue(8.5);
+  sender.addSensor(PM10, &pm);
+  EXPECT_DOUBLE_EQ(sender.getSensorValue(PM10), 17.0);
+}
+
 TEST(ChannelDependency, EffectiveSnapshotsLeaveSourcePendingValueUntouched) {
   resetChannels();
   SimpleTime time;
@@ -1278,6 +1312,8 @@ TEST(ChannelDependency, EffectiveSnapshotsLeaveSourcePendingValueUntouched) {
   double effective;
   std::memcpy(&effective, snapshot.value, sizeof(effective));
   EXPECT_DOUBLE_EQ(effective, measurement.getCalculatedValue());
+  EXPECT_DOUBLE_EQ(measurement.getChannel()->state().numeric(), 25.0);
+  EXPECT_DOUBLE_EQ(ChannelState(&snapshot, true).numeric(), 25.0);
   EXPECT_NE(effective, 12.5);
   EXPECT_EQ(measurement.getChannel()->isUpdateReady(), pending);
   uint8_t raw[8];
@@ -1581,6 +1617,97 @@ class HandleCounter : public ActionHandler {
   int lastEvent = -1;
   int lastAction = -1;
 };
+
+TEST(ChannelDependency, ConditionUsesTheSameScaledValueAsTheSnapshot) {
+  resetChannels();
+  SimpleTime time;
+  DurableHvacConfig storage;
+  Sensor::GeneralPurposeMeasurement measurement;
+  measurement.setDefaultValueDivider(1000);
+  measurement.setDefaultValueMultiplier(2000);
+  measurement.onLoadConfig(nullptr);
+  measurement.onInit();
+  HandleCounter client;
+  measurement.addAction(1, client, OnGreater(20.0));
+  auto channel = measurement.getChannel();
+  channel->setNewValue(12.5);
+  EXPECT_EQ(client.count, 1);
+  channel->setStateOffline();
+  channel->setNewValue(1.0);
+  channel->setNewValue(12.5);
+  channel->setStateOnline();
+  channel->setNewValue(13.0);
+  EXPECT_EQ(client.count, 1);
+
+  channel->setStateOffline();
+  channel->setNewValue(1.0);
+  channel->setStateOnline();
+  EXPECT_EQ(client.count, 1);
+  channel->setNewValue(12.5);
+  EXPECT_EQ(client.count, 2);
+
+  channel->setNewValue(1.0);
+  channel->setStateOnlineAndNotAvailable();
+  channel->setNewValue(12.5);
+  channel->setStateOnline();
+  channel->setNewValue(13.0);
+  EXPECT_EQ(client.count, 2);
+}
+
+TEST(ChannelDependency, ScalingChangesReevaluateLocalConditions) {
+  resetChannels();
+  SimpleTime time;
+  DurableHvacConfig storage;
+  Sensor::GeneralPurposeMeasurement measurement;
+  measurement.onLoadConfig(nullptr);
+  measurement.onInit();
+  measurement.getChannel()->setNewValue(12.5);
+  HandleCounter client;
+  measurement.addAction(1, client, OnGreater(20.0));
+  measurement.setValueMultiplier(2000);
+  EXPECT_EQ(client.count, 1);
+  measurement.setValueDivider(2000);
+  measurement.setValueAdded(10000);
+  EXPECT_EQ(client.count, 2);
+  EXPECT_DOUBLE_EQ(measurement.getChannel()->getValueDouble(), 12.5);
+}
+
+template <typename SensorType, typename Config>
+void checkBatchScaling() {
+  resetChannels();
+  SimpleTime time;
+  DurableHvacConfig storage;
+  SensorType sensor;
+  sensor.onLoadConfig(nullptr);
+  sensor.onInit();
+  sensor.getChannel()->setNewValue(12.5);
+  HandleCounter changes, threshold;
+  sensor.addAction(1, changes, ON_CHANGE);
+  sensor.addAction(2, threshold, OnGreater(20.0));
+  TSD_ChannelConfig request = {};
+  request.ConfigSize = sizeof(Config);
+  auto config = reinterpret_cast<Config *>(request.Config);
+  // Applying the divider alone would transiently cross the threshold.
+  config->ValueDivider = 500;
+  config->ValueMultiplier = 500;
+  sensor.applyChannelConfig(&request, false);
+  EXPECT_EQ(changes.count, 0);
+  EXPECT_EQ(threshold.count, 0);
+  config->ValueMultiplier = 1500;
+  config->ValueAdded = -5000;
+  sensor.applyChannelConfig(&request, false);
+  EXPECT_EQ(changes.count, 1);
+  EXPECT_EQ(threshold.count, 1);
+  EXPECT_DOUBLE_EQ(sensor.getChannel()->state().numeric(), 32.5);
+}
+
+TEST(ChannelDependency, BatchScalingPublishesOnlyTheFinalReading) {
+  checkBatchScaling<Sensor::GeneralPurposeMeasurement,
+                    TChannelConfig_GeneralPurposeMeasurement>();
+  checkBatchScaling<Sensor::GeneralPurposeMeter,
+                    TChannelConfig_GeneralPurposeMeter>();
+}
+
 TEST(ChannelHandle, BeforeIdentityNoSlotsOrSpeculativeLocalChannel) {
   resetChannels();
   SuplaDeviceClass device;
@@ -1658,6 +1785,29 @@ TEST(ChannelHandle, LocalFacadeOwnsOnlyItsTrampolineAndNeverEnsures) {
   EXPECT_EQ(direct.count, before + 2);
   EXPECT_EQ(Channel::GetByChannelNumber(0), first.getChannel());
 }
+TEST(ChannelHandle, LocalConditionResumesBeforeNextLoop) {
+  resetChannels();
+  SimpleTime time;
+  DurableHvacConfig storage;
+  Sensor::VirtualThermometer first, second;
+  ServerIdentity identity;
+  bootstrapIdentity(&identity, &storage);
+  auto channel = first.getChannel();
+  channel->setNewValue(10.0);
+  HandleCounter counter;
+  ChannelHandle handle(601, kPermissionRead);
+  handle.addAction(1, counter, ON_CHANGE, OnGreater(20));
+  ChannelHandle::iterateAll();
+  channel->setNewValue(25.0);
+  ASSERT_EQ(counter.count, 1);
+  channel->setStateOffline();
+  channel->setNewValue(10.0);
+  channel->setStateOnline();
+  EXPECT_EQ(counter.count, 1);
+  channel->setNewValue(25.0);
+  EXPECT_EQ(counter.count, 2);
+}
+
 TEST(ChannelHandle, SharedRemoteLifetimeReconfigureAndConditionBaseline) {
   resetChannels();
   SimpleTime time;
@@ -1718,8 +1868,11 @@ TEST(ChannelHandle, SharedRemoteLifetimeReconfigureAndConditionBaseline) {
   publish(NAN);
   EXPECT_EQ(invalid.count, 1);
   publish(19);
+  snapshot.Offline = SUPLA_CHANNEL_OFFLINE_FLAG_FIRMWARE_UPDATE_ONGOING;
   publish(21);
   EXPECT_EQ(counter.count, 1);
+  EXPECT_EQ(resources.snapshotSummary(0).available, 1);
+  snapshot.Offline = SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE;
   ASSERT_TRUE(handle->configure(601, kPermissionRead));
   ChannelHandle::iterateAll();
   EXPECT_EQ(handle->accessStatus(), ChannelAccessStatus::LOCAL_CHANNEL);
@@ -2661,7 +2814,6 @@ TEST_F(R1PeerPresence, FullSnapshotRawValuesAndMetadataStayLossless) {
     EXPECT_EQ(view.validityTimeSec(), UINT32_MAX);
     const uint8_t offlineFlags[] = {SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE,
         SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE,
-        SUPLA_CHANNEL_OFFLINE_FLAG_FIRMWARE_UPDATE_ONGOING,
         SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE_REMOTE_WAKEUP_NOT_SUPPORTED};
     for (uint8_t offline : offlineFlags) {
       snapshot.Offline = offline;

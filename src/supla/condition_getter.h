@@ -5,7 +5,6 @@
 #define SRC_SUPLA_CONDITION_GETTER_H_
 
 #include <stdint.h>
-#include <supla-common/proto.h>
 
 namespace Supla {
 
@@ -15,11 +14,7 @@ class ConditionGetter {
  public:
   virtual ~ConditionGetter() {}
   virtual double getValue(Supla::Element *element, bool *isValid) = 0;
- protected:
-  const TElectricityMeter_Measurement *getMeasurement(Supla::Element *element,
-      _supla_int_t *measuredValues);
 };
-
 
 };  // namespace Supla
 

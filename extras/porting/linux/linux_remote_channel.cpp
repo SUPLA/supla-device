@@ -56,12 +56,12 @@ nlohmann::json LinuxRemoteChannel::describe(const Reading& reading,
     result["raw"] = reading.bytes;
     bool binary;
     uint64_t counter;
-    if (state.getValueBool(&binary)) {
+    if (state.binary(&binary) || state.relay(&binary)) {
       result["value"] = binary;
-    } else if (state.getValueInt64(&counter)) {
+    } else if (state.counter(&counter)) {
       result["value"] = counter;
     } else {
-      const auto value = state.getValueDouble();
+      const auto value = state.numeric();
       if (std::isfinite(value)) result["value"] = value;
     }
   }

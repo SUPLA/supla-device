@@ -331,7 +331,7 @@ TEST_F(MqttProcessDataTests, executeActionTests) {
         return 0;
       });
 
-  Supla::RegisterDevice::getChannelValuePtr(0)[0] = 1;
+  el1.getChannel()->setNewValue(true);
   EXPECT_TRUE(mqtt.processData(
       "supla/devices/my-device-0405ab/channels/0/execute_action", "toGGle"));
 

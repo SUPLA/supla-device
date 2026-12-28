@@ -67,3 +67,21 @@ TEST(OnInvalidTests, OnInvalidCondition) {
 
   delete cond;
 }
+
+TEST(OnInvalidTests, UnsupportedScalarDoesNotFireOrResetAnInvalidCondition) {
+  Supla::RegisterDevice::resetToDefaults();
+  testing::StrictMock<ActionHandlerMock> client;
+  Supla::ChannelElement element;
+  auto channel = element.getChannel();
+  element.addAction(1, client, OnInvalid());
+  channel->setType(SUPLA_CHANNELTYPE_ELECTRICITY_METER);
+  element.runAction(Supla::ON_CHANGE);
+
+  channel->setType(SUPLA_CHANNELTYPE_THERMOMETER);
+  EXPECT_CALL(client, handleAction(Supla::ON_CHANGE, 1)).Times(1);
+  channel->setNewValue(-275.0);
+  channel->setType(SUPLA_CHANNELTYPE_ELECTRICITY_METER);
+  element.runAction(Supla::ON_CHANGE);
+  channel->setType(SUPLA_CHANNELTYPE_THERMOMETER);
+  element.runAction(Supla::ON_CHANGE);
+}

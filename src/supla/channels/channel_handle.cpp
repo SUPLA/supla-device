@@ -4,6 +4,7 @@
 #ifndef ARDUINO_ARCH_AVR
 #include <string.h>
 #include <supla/channels/channel.h>
+#include <supla/channels/channel_value.h>
 #include <supla/condition.h>
 #include <supla/control/action_trigger.h>
 #include <supla/element.h>
@@ -263,8 +264,11 @@ void ChannelHandle::addAction(uint16_t action, ActionHandler *client,
                               bool alwaysEnabled) {
   if (client) addAction(action, *client, event, condition, alwaysEnabled);
 }
-void ChannelHandle::baselineConditions() {
-  baselineActions();
+void ChannelHandle::baselineState() {
+  // A local channel may deliver its next change before iterateAll().
+  if (!localChannel()) return;
+  baselineValid_ = false;
+  observe();
 }
 void ChannelHandle::handleAction(int event, int number) {
   auto channel = localChannel();
@@ -311,36 +315,42 @@ void ChannelHandle::observe() {
   if (continuous && resolutionKind() == ChannelResolutionKind::kRemote &&
       memcmp(baseline_, bytes, 8)) {
     events[count++] = ON_CHANGE;
-    if ((view.type() == SUPLA_CHANNELTYPE_BINARYSENSOR ||
-         view.type() == SUPLA_CHANNELTYPE_RELAY) &&
-        (baseline_[0] != 0) != (bytes[0] != 0))
-      events[count++] = bytes[0] ? ON_TURN_ON : ON_TURN_OFF;
-    if (view.type() == SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR &&
-        memcmp(baseline_ + 4, bytes + 4, 4))
-      events[count++] = ON_SECONDARY_CHANNEL_CHANGE;
+    const ChannelValue before(baseline_);
+    const ChannelValue after(bytes);
     const auto type = view.type();
+    if (before.asBool() != after.asBool() &&
+        (view.availableFor(ChannelCapability::BinaryState) ||
+         view.availableFor(ChannelCapability::Relay))) {
+      events[count++] = after.asBool() ? ON_TURN_ON : ON_TURN_OFF;
+    }
+    if (type == SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR &&
+        before.secondMilli() != after.secondMilli()) {
+      events[count++] = ON_SECONDARY_CHANNEL_CHANGE;
+    }
     if (type == SUPLA_CHANNELTYPE_DIMMER ||
         type == SUPLA_CHANNELTYPE_RGBLEDCONTROLLER ||
         type == SUPLA_CHANNELTYPE_DIMMERANDRGBLED) {
       events[count++] = ON_SECONDARY_CHANNEL_CHANGE;
       bool turnedOn = false;
       bool turnedOff = false;
-      if (baseline_[0] != bytes[0]) {
+      if (before.brightness() != after.brightness()) {
         events[count++] = ON_DIMMER_BRIGHTNESS_CHANGE;
-        if (!baseline_[0] || !bytes[0]) {
-          events[count++] = bytes[0] ? ON_DIMMER_TURN_ON : ON_DIMMER_TURN_OFF;
-          turnedOn |= bytes[0] != 0;
-          turnedOff |= bytes[0] == 0;
+        if (!before.brightness() || !after.brightness()) {
+          events[count++] =
+              after.brightness() ? ON_DIMMER_TURN_ON : ON_DIMMER_TURN_OFF;
+          turnedOn |= after.brightness() != 0;
+          turnedOff |= after.brightness() == 0;
         }
       }
-      if (baseline_[7] != bytes[7])
+      if (before.whiteTemperature() != after.whiteTemperature())
         events[count++] = ON_WHITE_TEMPERATURE_CHANGE;
-      if (baseline_[1] != bytes[1]) {
+      if (before.colorBrightness() != after.colorBrightness()) {
         events[count++] = ON_COLOR_BRIGHTNESS_CHANGE;
-        if (!baseline_[1] || !bytes[1]) {
-          events[count++] = bytes[1] ? ON_COLOR_TURN_ON : ON_COLOR_TURN_OFF;
-          turnedOn |= bytes[1] != 0;
-          turnedOff |= bytes[1] == 0;
+        if (!before.colorBrightness() || !after.colorBrightness()) {
+          events[count++] =
+              after.colorBrightness() ? ON_COLOR_TURN_ON : ON_COLOR_TURN_OFF;
+          turnedOn |= after.colorBrightness() != 0;
+          turnedOff |= after.colorBrightness() == 0;
         }
       }
       const uint16_t on[3] = {ON_BLUE_TURN_ON, ON_GREEN_TURN_ON,
@@ -350,10 +360,10 @@ void ChannelHandle::observe() {
       const uint16_t change[3] = {ON_BLUE_CHANGE, ON_GREEN_CHANGE,
           ON_RED_CHANGE};
       for (uint8_t color = 0; color < 3; ++color) {
-        const bool wasOn = baseline_[1] && baseline_[color + 2];
-        const bool isOn = bytes[1] && bytes[color + 2];
+        const bool wasOn = before.colorBrightness() && before.color(color);
+        const bool isOn = after.colorBrightness() && after.color(color);
         if (wasOn != isOn) events[count++] = isOn ? on[color] : off[color];
-        if (baseline_[color + 2] != bytes[color + 2])
+        if (before.color(color) != after.color(color))
           events[count++] = change[color];
       }
       if (turnedOn) events[count++] = ON_TURN_ON;
@@ -362,11 +372,10 @@ void ChannelHandle::observe() {
       THVACValue previous, current;
       memcpy(&previous, baseline_, sizeof(previous));
       memcpy(&current, bytes, sizeof(current));
-      if (previous.IsOn != current.IsOn &&
-          ((!previous.IsOn || previous.IsOn == 2) !=
-           (!current.IsOn || current.IsOn == 2)))
-        events[count++] = (!current.IsOn || current.IsOn == 2)
-                             ? ON_TURN_OFF : ON_TURN_ON;
+      if (ChannelValue::hvacOn(previous) != ChannelValue::hvacOn(current)) {
+        events[count++] =
+            ChannelValue::hvacOn(current) ? ON_TURN_ON : ON_TURN_OFF;
+      }
       if (previous.Mode != current.Mode) {
         switch (current.Mode) {
           case SUPLA_HVAC_MODE_OFF: events[count++] = ON_HVAC_MODE_OFF; break;
@@ -407,7 +416,7 @@ void ChannelHandle::observe() {
   const uint32_t sourceId = id_;
   uint32_t registry = registryRevision_;
   ChannelHandle *handle = this;
-  if (!continuous) baselineConditions();
+  if (!continuous) baselineActions();
   for (uint8_t i = 0; i < count; ++i) {
     if (registry != registryRevision_) handle = after(token - 1, token);
     registry = registryRevision_;

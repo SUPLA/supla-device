@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: AC SOFTWARE SP. Z O.O.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cmath>
+
 #include "resource_binding_fixture.h"
 
 namespace BindingTest {
@@ -40,6 +42,47 @@ TEST_F(SupLanD2dValidity,
   channel->setValidityTimeSec(0);
   EXPECT_FALSE(channel->isSleepingEnabled());
   EXPECT_EQ(channel->getSupLanValidityTimeSec(), 0U);
+}
+
+TEST_F(SupLanD2dValidity, CombinedSensorKeepsTheOtherValidComponent) {
+  auto channel = sensor->getChannel();
+  channel->setType(SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR);
+  channel->setDefaultFunction(SUPLA_CHANNELFNC_HUMIDITYANDTEMPERATURE);
+  TDS_SuplaDeviceChannel_E snapshot;
+  const ChannelState reading(&snapshot, true);
+  auto read = [&]() {
+    bool eventOnly = false;
+    size_t size = 0;
+    return adapter.readResource({1, 601}, &eventOnly,
+        reinterpret_cast<uint8_t *>(&snapshot), sizeof(snapshot), &size);
+  };
+
+  channel->setNewValue(-275.0, 0.0);
+  ASSERT_TRUE(read());
+  EXPECT_TRUE(std::isnan(reading.temperature()));
+  EXPECT_DOUBLE_EQ(reading.humidity(), 0.0);
+  channel->setNewValue(0.0, -1.0);
+  ASSERT_TRUE(read());
+  EXPECT_DOUBLE_EQ(reading.temperature(), 0.0);
+  EXPECT_TRUE(std::isnan(reading.humidity()));
+  channel->setNewValue(-275.0, -1.0);
+  ASSERT_TRUE(read());
+  EXPECT_EQ(snapshot.Offline,
+            SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE);
+  EXPECT_TRUE(channel->state().available());
+  channel->setStateFirmwareUpdateOngoing();
+  ASSERT_TRUE(read());
+  EXPECT_EQ(snapshot.Offline,
+             SUPLA_CHANNEL_OFFLINE_FLAG_FIRMWARE_UPDATE_ONGOING);
+  EXPECT_TRUE(std::isnan(reading.temperature()));
+  channel->setNewValue(21.25, 50.0);
+  ASSERT_TRUE(read());
+  EXPECT_TRUE(reading.isFirmwareUpdateOngoing());
+  EXPECT_DOUBLE_EQ(reading.temperature(), 21.25);
+  EXPECT_DOUBLE_EQ(reading.humidity(), 50.0);
+  channel->setStateOffline();
+  ASSERT_TRUE(read());
+  EXPECT_EQ(snapshot.Offline, SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE);
 }
 
 TEST_F(SupLanD2dValidity, D2dLeaseSurvivesSessionLossButExpiresAt180Seconds) {
@@ -179,8 +222,9 @@ TEST_F(SupLanD2dValidity,
     pump();
     EXPECT_EQ(receiver.state.Offline,
               SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE);
-    EXPECT_EQ(thermometer.getChannel()->getLastTemperature(),
+    EXPECT_EQ(thermometer.getChannel()->getValueDouble(),
               TEMPERATURE_NOT_AVAILABLE);
+    EXPECT_TRUE(std::isnan(thermometer.getChannel()->state().temperature()));
   }
   datagrams.linked = nullptr;
 }

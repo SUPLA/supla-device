@@ -23,7 +23,6 @@
 #include <linux_mqtt_client.h>
 #include <linux_timers.h>
 #include <linux_yaml_config.h>
-#include <supla/IEEE754tools.h>
 #include <supla/action_handler.h>
 #include <supla/actions.h>
 #include <supla/at_channel.h>

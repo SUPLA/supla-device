@@ -908,8 +908,8 @@ TEST_F(RollerShutterFixture, notCalibratedStartup) {
 
   TDSC_RollerShutterValue value = {};
   value.position = -1;
-  TDSC_RollerShutterValue *valuePtr =
-      reinterpret_cast<TDSC_RollerShutterValue *>(
+  const auto *valuePtr =
+      reinterpret_cast<const TDSC_RollerShutterValue *>(
           Supla::RegisterDevice::getChannelValuePtr(0));
   EXPECT_EQ(0, memcmp(valuePtr, &value, SUPLA_CHANNELVALUE_SIZE));
 

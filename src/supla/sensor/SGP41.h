@@ -58,8 +58,9 @@ class SGP41 : public Element {
     float temperature = TEMPERATURE_NOT_AVAILABLE;
     float humidity = HUMIDITY_NOT_AVAILABLE;
     if (th != nullptr) {
-      temperature = th->getChannel()->getLastTemperature();
-      humidity = th->getChannel()->getValueDoubleSecond();
+      const auto state = th->getChannel()->state();
+      temperature = state.temperature();
+      humidity = state.humidity();
     }
     uint16_t srawVoc = 0;
     uint16_t srawNox = 0;

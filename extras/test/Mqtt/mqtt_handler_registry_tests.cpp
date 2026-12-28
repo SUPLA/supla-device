@@ -73,6 +73,7 @@ TEST_F(MqttHandlerRegistryTests, MqttInitRegistersLinkedHandlers) {
                          SUPLA_CHANNELTYPE_RELAY,
                          SUPLA_CHANNELTYPE_THERMOMETER,
                          SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR,
+                         SUPLA_CHANNELTYPE_HUMIDITYSENSOR,
                          SUPLA_CHANNELTYPE_ACTIONTRIGGER,
                          SUPLA_CHANNELTYPE_BINARYSENSOR,
                          SUPLA_CHANNELTYPE_ELECTRICITY_METER,

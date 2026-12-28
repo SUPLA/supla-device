@@ -1142,9 +1142,7 @@ TEST_F(ActionTriggerTests, AttachToMonostableButton) {
     at.iterateConnected();
   }
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 0);
   EXPECT_EQ(propInRegister->disablesLocalOperation,
@@ -1228,9 +1226,7 @@ TEST_F(ActionTriggerTests, AttachToBistableButton) {
     at.iterateConnected();
   }
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 2);
   EXPECT_EQ(propInRegister->disablesLocalOperation, SUPLA_ACTION_CAP_TOGGLE_x1);
@@ -1308,9 +1304,7 @@ TEST_F(ActionTriggerTests, AttachToMotionSensorButton) {
     at.iterateConnected();
   }
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 2);
   EXPECT_EQ(propInRegister->disablesLocalOperation,
@@ -1652,9 +1646,7 @@ TEST_F(ActionTriggerTests, ManageLocalActionsForMonostableButtonOnPress) {
     at.iterateConnected();
   }
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 0);
   EXPECT_EQ(propInRegister->disablesLocalOperation,
@@ -1791,9 +1783,7 @@ TEST_F(ActionTriggerTests,
     at.iterateConnected();
   }
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 0);
   EXPECT_EQ(propInRegister->disablesLocalOperation,
@@ -1927,9 +1917,7 @@ TEST_F(ActionTriggerTests, ManageLocalActionsForMonostableButtonOnRelease) {
     at.iterateConnected();
   }
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 0);
   EXPECT_EQ(propInRegister->disablesLocalOperation,
@@ -2066,9 +2054,7 @@ TEST_F(ActionTriggerTests,
     at.iterateConnected();
   }
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 0);
   EXPECT_EQ(propInRegister->disablesLocalOperation,
@@ -2207,9 +2193,7 @@ TEST_F(ActionTriggerTests,
     at.iterateConnected();
   }
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 0);
   EXPECT_EQ(propInRegister->disablesLocalOperation, SUPLA_ACTION_CAP_HOLD);
@@ -2338,9 +2322,7 @@ TEST_F(ActionTriggerTests, ManageLocalActionsForBistableButton) {
     at.iterateConnected();
   }
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 0);
   EXPECT_EQ(propInRegister->disablesLocalOperation, SUPLA_ACTION_CAP_TOGGLE_x1 |
@@ -2614,9 +2596,7 @@ TEST_F(ActionTriggerTests,
     at.iterateConnected();
   }
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 0);
   EXPECT_EQ(propInRegister->disablesLocalOperation, SUPLA_ACTION_CAP_TOGGLE_x1);
@@ -2748,9 +2728,7 @@ TEST_F(ActionTriggerTests, AlwaysEnabledLocalAction) {
     at.iterateConnected();
   }
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 0);
   EXPECT_EQ(propInRegister->disablesLocalOperation,
@@ -2859,9 +2837,7 @@ TEST_F(ActionTriggerTests, RemoveSomeActionsFromATAttachWithStorage) {
     at.iterateConnected();
   }
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 0);
   EXPECT_EQ(propInRegister->disablesLocalOperation,
@@ -2954,9 +2930,7 @@ TEST_F(ActionTriggerTests, ManageLocalActionsForMonostableButtonWithCfg) {
     at.iterateConnected();
   }
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 0);
   EXPECT_EQ(propInRegister->disablesLocalOperation,
@@ -3119,9 +3093,7 @@ TEST_F(ActionTriggerTests, ActionHandlingType_PublishAllDisableAllTest) {
     at.iterateConnected();
   }
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 0);
   EXPECT_EQ(propInRegister->disablesLocalOperation,
@@ -3280,9 +3252,7 @@ TEST_F(ActionTriggerTests, ActionHandlingType_PublishAllDisableNoneTest) {
   }
   ////
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 0);
   EXPECT_EQ(propInRegister->disablesLocalOperation,
@@ -3516,9 +3486,7 @@ TEST_F(ActionTriggerTests, MqttSendAtTest) {
   testing::Mock::VerifyAndClearExpectations(&srpc);
   testing::Mock::VerifyAndClearExpectations(&mqtt);
 
-  TActionTriggerProperties *propInRegister =
-      reinterpret_cast<TActionTriggerProperties *>(
-          Supla::RegisterDevice::getChannelValuePtr(at.getChannelNumber()));
+  const auto *propInRegister = actionTriggerValue(at);
 
   EXPECT_EQ(propInRegister->relatedChannelNumber, 0);
   EXPECT_EQ(propInRegister->disablesLocalOperation,

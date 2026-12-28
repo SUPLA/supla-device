@@ -4,6 +4,8 @@
 #include <gtest/gtest.h>
 #include <simple_time.h>
 #include <supla/channels/channel.h>
+#include <supla/condition.h>
+#include <supla/events.h>
 #include <supla/element.h>
 #include <supla/sensor/thermometer_driver.h>
 #include <supla/suplet/manager.h>
@@ -109,6 +111,67 @@ TEST_F(SupletThermometerGroupFixture, CalculatesAverageMinAndMax) {
   auto maxConfig = makeConfig(Supla::Suplet::ThermometerGroupMode::Max);
   auto max = new Supla::Suplet::ThermometerGroup(2, 12, maxConfig);
   EXPECT_DOUBLE_EQ(max->calculateValue(), 25.5);
+}
+
+TEST_F(SupletThermometerGroupFixture, ReadsSelectedChannelAndIgnoresHumidity) {
+  Supla::Channel combined(2);
+  combined.setType(SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR);
+  combined.setNewValue(-5.0, 100.0);
+  addSource(4, 15.0);
+  Supla::Channel humidity(6);
+  humidity.setType(SUPLA_CHANNELTYPE_HUMIDITYSENSOR);
+  humidity.setNewValue(90.0, 90.0);
+
+  auto config = makeConfig(Supla::Suplet::ThermometerGroupMode::Avg);
+  auto group = new Supla::Suplet::ThermometerGroup(2, 10, config);
+  EXPECT_DOUBLE_EQ(group->calculateValue(), 5.0);
+  combined.setStateOnlineAndNotAvailable();
+  EXPECT_DOUBLE_EQ(group->calculateValue(), 15.0);
+}
+
+TEST_F(SupletThermometerGroupFixture, UpdatingSourceRemainsReadable) {
+  class Counter : public Supla::ActionHandler {
+   public:
+    void handleAction(int, int) override {
+      ++count;
+      if (channel) temperature = channel->state().temperature();
+    }
+    Supla::Channel *channel = nullptr;
+    double temperature = 0;
+    int count = 0;
+  } invalid, above, observer;
+  auto source = addSource(2, 20.5)->getChannel();
+  auto config = makeConfig(Supla::Suplet::ThermometerGroupMode::Avg);
+  auto group = new Supla::Suplet::ThermometerGroup(2, 10, config);
+  group->addAction(1, invalid, OnInvalid());
+  group->addAction(2, above, OnGreater(20.0));
+  source->setStateFirmwareUpdateOngoing();
+  time.advance(201);
+  group->iterateAlways();
+  EXPECT_DOUBLE_EQ(group->getChannel()->state().temperature(), 20.5);
+  source->setStateOnlineAndNotAvailable();
+  time.advance(201);
+  group->iterateAlways();
+  EXPECT_FALSE(group->getChannel()->state().available());
+  EXPECT_EQ(invalid.count, 0);
+  ASSERT_EQ(above.count, 1);
+
+  observer.channel = group->getChannel();
+  group->addAction(3, observer, Supla::ON_CHANGE);
+  source->setStateOnline();
+  time.advance(201);
+  group->iterateAlways();
+  EXPECT_DOUBLE_EQ(group->getChannel()->state().temperature(), 20.5);
+  EXPECT_EQ(above.count, 1);
+  EXPECT_EQ(observer.count, 1);
+  EXPECT_DOUBLE_EQ(observer.temperature, 20.5);
+  source->setNewValue(19.0);
+  time.advance(201);
+  group->iterateAlways();
+  source->setNewValue(21.0);
+  time.advance(201);
+  group->iterateAlways();
+  EXPECT_EQ(above.count, 2);
 }
 
 TEST_F(SupletThermometerGroupFixture, IgnoresOfflineSources) {

@@ -1549,7 +1549,7 @@ int runAutomaticEndpoint(int socket, bool source, bool reboot,
     }
     bool on = false;
     const bool receivedControl = controlMode &&
-        thermometer.state().getValueBool(&on) && on;
+        thermometer.state().relay(&on) && on;
     if (!source && controlMode && !commanded &&
         thermometer.state().available()) {
       uint8_t value[8] = {1};

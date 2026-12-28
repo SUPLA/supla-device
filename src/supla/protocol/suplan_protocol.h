@@ -191,7 +191,6 @@ class SupLan : public ProtocolLayer, public Supla::SupLan::ApplicationPort {
   bool restoreBindings();
   static void putSuplaUint32(uint8_t output[4], uint32_t value);
   static uint32_t getSuplaUint32(const uint8_t input[4]);
-  static uint8_t channelOfflineState(const Supla::Channel *channel);
 
   Device::RemoteResourceManager *resources_ = nullptr;
   Device::ServerAssociations *associations() const {

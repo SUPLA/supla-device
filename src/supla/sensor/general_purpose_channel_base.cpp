@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <supla/events.h>
 #include <supla/log_wrapper.h>
 #include <supla/protocol/protocol_layer.h>
 #include <supla/storage/config.h>
@@ -76,9 +77,9 @@ void GeneralPurposeChannelBase::getFormattedValue(char *result, int maxSize) {
     noSpaceAfterValue = true;
   }
 
-  double calculatedValue = getCalculatedValue();
+  const double calculatedValue = channel.state().numeric();
 
-  if (isnan(calculatedValue)) {
+  if (!isfinite(calculatedValue)) {
     snprintf(result,
              maxSize,
              "%s%s---%s%s",
@@ -93,7 +94,7 @@ void GeneralPurposeChannelBase::getFormattedValue(char *result, int maxSize) {
              unitBefore,
              noSpaceBeforeValue ? noSpace : space,
              precision,
-             getCalculatedValue(),
+             calculatedValue,
              noSpaceAfterValue ? noSpace : space,
              unitAfter);
   }
@@ -122,9 +123,8 @@ void GeneralPurposeChannelBase::onLoadConfig(SuplaDeviceClass *sdc) {
   }
 
   if (!configLoaded) {
-    setValueAdded(getDefaultValueAdded(), false);
-    setValueMultiplier(getDefaultValueMultiplier(), false);
-    setValueDivider(getDefaultValueDivider(), false);
+    setScaling(getDefaultValueDivider(), getDefaultValueMultiplier(),
+               getDefaultValueAdded(), false);
     setValuePrecision(getDefaultValuePrecision(), false);
     char unit[SUPLA_GENERAL_PURPOSE_UNIT_SIZE] = {};
     getDefaultUnitBeforeValue(unit);
@@ -319,32 +319,44 @@ void GeneralPurposeChannelBase::setRefreshIntervalMs(int32_t intervalMs,
   }
 }
 
-void GeneralPurposeChannelBase::setValueDivider(int32_t divider, bool local) {
-  auto oldDivider = getValueDivider();
+void GeneralPurposeChannelBase::setScaling(int32_t divider,
+                                           int32_t multiplier,
+                                           int64_t added,
+                                           bool local) {
+  if (divider == commonConfig.divider &&
+      multiplier == commonConfig.multiplier &&
+      added == commonConfig.added) {
+    return;
+  }
+  const double previous = initDone ? getCalculatedValue() : NAN;
   commonConfig.divider = divider;
-  if (divider != oldDivider && local) {
+  commonConfig.multiplier = multiplier;
+  commonConfig.added = added;
+  if (local) {
     setAndSaveConfigChangeFlag(true);
     saveConfig();
   }
+
+  // A configuration update can change the reading without changing raw bytes.
+  if (!initDone || !channel.isValueAvailable()) return;
+  const double current = getCalculatedValue();
+  if (previous != current && (isfinite(previous) || isfinite(current))) {
+    channel.runAction(ON_CHANGE);
+    channel.runAction(ON_SECONDARY_CHANNEL_CHANGE);
+  }
+}
+
+void GeneralPurposeChannelBase::setValueDivider(int32_t divider, bool local) {
+  setScaling(divider, getValueMultiplier(), getValueAdded(), local);
 }
 
 void GeneralPurposeChannelBase::setValueMultiplier(int32_t multiplier,
                                                    bool local) {
-  auto oldMultiplier = getValueMultiplier();
-  commonConfig.multiplier = multiplier;
-  if (multiplier != oldMultiplier && local) {
-    setAndSaveConfigChangeFlag(true);
-    saveConfig();
-  }
+  setScaling(getValueDivider(), multiplier, getValueAdded(), local);
 }
 
 void GeneralPurposeChannelBase::setValueAdded(int64_t added, bool local) {
-  auto oldAdded = getValueAdded();
-  commonConfig.added = added;
-  if (added != oldAdded && local) {
-    setAndSaveConfigChangeFlag(true);
-    saveConfig();
-  }
+  setScaling(getValueDivider(), getValueMultiplier(), added, local);
 }
 
 void GeneralPurposeChannelBase::setValuePrecision(uint8_t precision,
@@ -445,9 +457,6 @@ Supla::ApplyConfigResult GeneralPurposeChannelBase::applyChannelConfig(
   GPMCommonConfig oldConfig = {};
   memcpy(&oldConfig, &commonConfig, sizeof(commonConfig));
 
-  setValueDivider(config->ValueDivider, false);
-  setValueMultiplier(config->ValueMultiplier, false);
-  setValueAdded(config->ValueAdded, false);
   setValuePrecision(config->ValuePrecision, false);
   setNoSpaceBeforeValue(config->NoSpaceBeforeValue, false);
   setNoSpaceAfterValue(config->NoSpaceAfterValue, false);
@@ -456,6 +465,8 @@ Supla::ApplyConfigResult GeneralPurposeChannelBase::applyChannelConfig(
   setUnitBeforeValue(config->UnitBeforeValue, false);
   setUnitAfterValue(config->UnitAfterValue, false);
   setRefreshIntervalMs(config->RefreshIntervalMs, false);
+  setScaling(config->ValueDivider, config->ValueMultiplier,
+             config->ValueAdded, false);
 
   if (memcmp(&oldConfig, &commonConfig, sizeof(commonConfig)) != 0) {
     saveConfig();

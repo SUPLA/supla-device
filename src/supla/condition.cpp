@@ -29,135 +29,48 @@ void Supla::Condition::setStateSource(ChannelStateProvider *src) {
   source = nullptr;
   alreadyFired = false;
 }
-double Supla::Condition::readStateValue(bool *valid) {
-  *valid = false;
-  if (!stateSource) return 0;
-  const auto view = stateSource->state();
-  if (!view.available()) return 0;
-  if (!getter) return view.numeric(useAlternativeValue, valid);
-  auto channel = stateSource->localChannel();
-  auto element = channel ? Element::getElementByChannelNumber(
-                              channel->getChannelNumber()) : nullptr;
-  return element ? getter->getValue(element, valid) : 0;
-}
-void Supla::Condition::baseline() {
-  alreadyFired = false;
-  if (!stateSource || !stateSource->state().available()) return;
-  bool valid = false;
-  const double value = readStateValue(&valid);
-  alreadyFired = condition(value, valid);
-}
-void Supla::Condition::handleAction(int event, int action) {
-  if (stateSource) {
-    if (event != ON_CHANGE && event != ON_SECONDARY_CHANNEL_CHANGE &&
-        (event != ON_COUNTDOWN_TIMER || !stateSource->localChannel())) return;
-    const auto view = stateSource->state();
-    if (!view.available()) return;
-    bool valid = false;
-    const double value = readStateValue(&valid);
-    if (client && checkConditionFor(value, valid))
-      client->handleAction(event, action);
-    return;
+
+// An unavailable source is not an invalid measurement. In particular a
+// disconnected peer must not trigger OnInvalid or reset a condition latch.
+bool Supla::Condition::readStateValue(double *value, bool *valid) {
+  const auto view = stateSource
+                        ? stateSource->state()
+                        : ChannelState(source ? source->getChannel() : nullptr);
+  if (!view.available()) return false;
+  if (!getter) {
+    if (!view.readNumeric(value, useAlternativeValue)) return false;
+    *valid = isfinite(*value);
+  } else {
+    Element *element = source;
+    if (stateSource) {
+      auto channel = stateSource->localChannel();
+      if (channel) {
+        element =
+            Element::getElementByChannelNumber(channel->getChannelNumber());
+      }
+    }
+    if (!element) return false;
+    *value = getter->getValue(element, valid);
   }
-  if (!source) return;
-  if (event == Supla::ON_CHANGE ||
-      event == Supla::ON_SECONDARY_CHANNEL_CHANGE ||
-      event == Supla::ON_COUNTDOWN_TIMER) {
-    if (!source->getChannel()) {
-      return;
-    }
+  return true;
+}
 
-    int channelType = source->getChannel()->getChannelType();
+void Supla::Condition::baseline() {
+  double value;
+  bool valid = false;
+  alreadyFired = readStateValue(&value, &valid) && condition(value, valid);
+}
 
-    // Read channel value
-    double value = 0;
-    bool isValid = true;
+void Supla::Condition::handleAction(int event, int action) {
+  if (event != ON_CHANGE && event != ON_SECONDARY_CHANNEL_CHANGE &&
+      (event != ON_COUNTDOWN_TIMER ||
+       (stateSource && !stateSource->localChannel()))) return;
 
-    if (getter) {
-      value = getter->getValue(source, &isValid);
-    } else {
-      switch (channelType) {
-        case SUPLA_CHANNELTYPE_DISTANCESENSOR:
-        case SUPLA_CHANNELTYPE_THERMOMETER:
-        case SUPLA_CHANNELTYPE_WINDSENSOR:
-        case SUPLA_CHANNELTYPE_PRESSURESENSOR:
-        case SUPLA_CHANNELTYPE_RAINSENSOR:
-        case SUPLA_CHANNELTYPE_WEIGHTSENSOR: {
-          value = source->getChannel()->getValueDouble();
-          break;
-        }
-        case SUPLA_CHANNELTYPE_IMPULSE_COUNTER: {
-          value = source->getChannel()->getValueInt64();
-          break;
-        }
-        case SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR:
-        case SUPLA_CHANNELTYPE_HUMIDITYSENSOR: {
-          value = useAlternativeValue
-            ? source->getChannel()->getValueDoubleSecond()
-            : source->getChannel()->getValueDoubleFirst();
-          break;
-        }
-        case SUPLA_CHANNELTYPE_DIMMER: {
-          value = source->getChannel()->getValueBrightness();
-          break;
-        }
-        case SUPLA_CHANNELTYPE_RGBLEDCONTROLLER: {
-          value = source->getChannel()->getValueColorBrightness();
-          break;
-        }
-        case SUPLA_CHANNELTYPE_DIMMERANDRGBLED: {
-          value = useAlternativeValue
-            ? source->getChannel()->getValueColorBrightness()
-            : source->getChannel()->getValueBrightness();
-          break;
-        }
-        case SUPLA_CHANNELTYPE_GENERAL_PURPOSE_METER:
-        case SUPLA_CHANNELTYPE_GENERAL_PURPOSE_MEASUREMENT: {
-          value = source->getChannel()->getValueDouble();
-          break;
-        }
-        case SUPLA_CHANNELTYPE_CONTAINER: {
-          value = source->getChannel()->getContainerFillValue();
-          break;
-        }
-        /* case SUPLA_CHANNELTYPE_ELECTRICITY_METER: */
-        default:
-          return;
-      }
-
-      // Check channel value validity
-      switch (channelType) {
-        case SUPLA_CHANNELTYPE_DISTANCESENSOR:
-        case SUPLA_CHANNELTYPE_WINDSENSOR:
-        case SUPLA_CHANNELTYPE_PRESSURESENSOR:
-        case SUPLA_CHANNELTYPE_RAINSENSOR:
-        case SUPLA_CHANNELTYPE_WEIGHTSENSOR: {
-          isValid = value >= 0;
-          break;
-        }
-        case SUPLA_CHANNELTYPE_THERMOMETER: {
-          isValid = value >= -273;
-          break;
-        }
-        case SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR:
-        case SUPLA_CHANNELTYPE_HUMIDITYSENSOR: {
-          isValid = useAlternativeValue ? value >= 0 : value >= -273;
-          break;
-        }
-        case SUPLA_CHANNELTYPE_GENERAL_PURPOSE_METER:
-        case SUPLA_CHANNELTYPE_GENERAL_PURPOSE_MEASUREMENT: {
-          isValid = isnan(value) ? false : true;
-          break;
-        }
-        case SUPLA_CHANNELTYPE_CONTAINER: {
-          isValid = value >= 0 && value <= 100;
-          break;
-        }
-      }
-    }
-    if (checkConditionFor(value, isValid)) {
-      client->handleAction(event, action);
-    }
+  double value;
+  bool valid = false;
+  if (client && readStateValue(&value, &valid) &&
+      checkConditionFor(value, valid)) {
+    client->handleAction(event, action);
   }
 }
 
@@ -205,13 +118,15 @@ void Supla::Condition::activateAction(int action) {
 void Supla::Condition::setThreshold(double val) {
   threshold = val;
   if (stateSource) {
+    double value;
     bool valid = false;
-    readStateValue(&valid);
-    if (!valid) return;
+    if (!readStateValue(&value, &valid) || !valid) return;
     for (auto entry = ActionHandlerClient::begin; entry; entry = entry->next) {
       if (entry->client == this && entry->isEnabled() &&
           entry->onEvent == ON_CHANGE) {
-        handleAction(ON_CHANGE, entry->action);
+        if (client && checkConditionFor(value, valid)) {
+          client->handleAction(ON_CHANGE, entry->action);
+        }
         break;
       }
     }

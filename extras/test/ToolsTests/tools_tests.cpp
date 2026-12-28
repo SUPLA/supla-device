@@ -6,6 +6,52 @@
 #include <supla-common/proto.h>
 #include <supla/tools.h>
 
+#include <cmath>
+#include <cstring>
+#include <limits>
+
+TEST(ToolsTests, PackedDoublesKeepZeroSentinelsAndSpecialValues) {
+  // Exercise the binary32 code path on a host with native binary64.
+  static_assert(sizeof(double) == 8, "The reference uses native binary64");
+  using Float = std::numeric_limits<float>;
+  for (float value : {0.0f, -0.0f, -275.0f, 21.625f, Float::min(),
+                      Float::denorm_min(), Float::max(), Float::infinity(),
+                      -Float::infinity(), Float::quiet_NaN()}) {
+    uint8_t bytes[9] = {};
+    float2DoublePacked(value, bytes + 1);
+    double packed;
+    memcpy(&packed, bytes + 1, sizeof(packed));
+    const auto decoded = doublePacked2float(bytes + 1);
+    if (std::isnan(value)) {
+      EXPECT_TRUE(std::isnan(packed));
+      EXPECT_TRUE(std::isnan(decoded));
+    } else {
+      EXPECT_EQ(packed, static_cast<double>(value));
+      EXPECT_EQ(std::signbit(packed), std::signbit(value));
+      EXPECT_EQ(decoded, value);
+      EXPECT_EQ(std::signbit(decoded), std::signbit(value));
+    }
+  }
+}
+
+TEST(ToolsTests, PackedDoublesRoundToNearestFloatAndPreserveNaN) {
+  const double halfUlp = std::numeric_limits<float>::epsilon() / 2.0;
+  const double halfMin = std::numeric_limits<float>::denorm_min() / 2.0;
+  for (double value : {1.0 + halfUlp, 1.0 + 3 * halfUlp,
+                       std::nextafter(1.0 + halfUlp, 2.0), -0.1, halfMin,
+                       -halfMin, std::nextafter(halfMin, 1.0),
+                       std::numeric_limits<double>::denorm_min(),
+                       std::numeric_limits<double>::max()}) {
+    uint8_t bytes[8];
+    memcpy(bytes, &value, sizeof(value));
+    const auto decoded = doublePacked2float(bytes);
+    EXPECT_EQ(decoded, static_cast<float>(value));
+    EXPECT_EQ(std::signbit(decoded), std::signbit(value));
+  }
+  const uint8_t nanWithLowBit[8] = {1, 0, 0, 0, 0, 0, 0xf0, 0x7f};
+  EXPECT_TRUE(std::isnan(doublePacked2float(nanWithLowBit)));
+}
+
 TEST(ToolsTests, isArrayEmptyTests) {
   char buf[10] = {};
   char buf2[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 1};

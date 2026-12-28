@@ -354,8 +354,7 @@ void Supla::Protocol::Mqtt::publishDeviceStatus(bool onRegistration) {
 
 bool Supla::Protocol::Mqtt::isChannelAvailableForHa(
     const Supla::Channel *channel) const {
-  return channel != nullptr && channel->isStateOnline() &&
-         !channel->isStateOnlineAndNotAvailable();
+  return channel && channel->isValueAvailable();
 }
 
 void Supla::Protocol::Mqtt::resetChannelAvailabilityCache() {
@@ -562,11 +561,8 @@ void Supla::Protocol::Mqtt::publishChannelState(int channel) {
   if (ch == nullptr) {
     return;
   }
-  if (!ch->isStateOnline()) {
-    return;
-  }
-  if (ch->isStateOnlineAndNotAvailable()) {
-    clearStateForChannel(ch);
+  if (!ch->isValueAvailable()) {
+    if (ch->isStateOnlineAndNotAvailable()) clearStateForChannel(ch);
     return;
   }
 
@@ -589,7 +585,7 @@ void Supla::Protocol::Mqtt::publishExtendedChannelState(int channel) {
   if (ch == nullptr) {
     return;
   }
-  if (!ch->isStateOnline() || ch->isStateOnlineAndNotAvailable()) {
+  if (!ch->isValueAvailable()) {
     return;
   }
   auto extCh = ch->getExtValue();
@@ -618,7 +614,7 @@ void Supla::Protocol::Mqtt::subscribeChannel(int channel) {
   if (ch == nullptr) {
     return;
   }
-  if (!ch->isStateOnline() || ch->isStateOnlineAndNotAvailable()) {
+  if (!isChannelAvailableForHa(ch)) {
     return;
   }
 
@@ -698,7 +694,7 @@ bool Supla::Protocol::Mqtt::processData(const char *topic,
   if (ch == nullptr) {
     return false;
   }
-  if (!ch->isStateOnline() || ch->isStateOnlineAndNotAvailable()) {
+  if (!isChannelAvailableForHa(ch)) {
     SUPLA_LOG_DEBUG("Mqtt: channel %d is not available", channel);
     return false;
   }
@@ -838,7 +834,7 @@ void Supla::Protocol::Mqtt::sendChannelValueChanged(uint8_t channelNumber,
     clearStateForChannel(ch);
     return;
   }
-  if (!ch->isStateOnline()) {
+  if (!available) {
     return;
   }
 

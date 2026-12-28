@@ -7,7 +7,7 @@
 
 using Supla::BinarySensorChannel;
 
-bool BinarySensorChannel::getValueBool() {
+bool BinarySensorChannel::getValueBool() const {
   return serverInvertLogic ? !Channel::getValueBool() : Channel::getValueBool();
 }
 

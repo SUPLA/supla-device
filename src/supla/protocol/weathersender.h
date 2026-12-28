@@ -4,6 +4,7 @@
 #ifndef SRC_SUPLA_PROTOCOL_WEATHERSENDER_H_
 #define SRC_SUPLA_PROTOCOL_WEATHERSENDER_H_
 
+#include <math.h>
 #include <supla/log_wrapper.h>
 #include <supla/network/network.h>
 #include <supla/sensor/general_purpose_channel_base.h>
@@ -31,88 +32,35 @@ class WeatherSender : public Supla::Element {
  public:
   explicit WeatherSender(Supla::Network* _network) {
     network = _network;
-    lastSendTime = millis() - 100 * 1000;
+    lastSendTime = millis() - 100 * 1000UL;
   }
 
-  void addSensor(Supla::SenorType type, Supla::LocalAction* sensor,
-      int option = 0) {
+  void addSensor(Supla::SenorType type, Supla::Channel* channel,
+                 int option = 0) {
+    if (type >= MAXSENSORS) return;
     SUPLA_LOG_DEBUG("weathersender: added sensor [%d]", type);
-    sensors[type] = sensor;
+    sensors[type] = channel;
     options[type] = option;
   }
 
+  void addSensor(Supla::SenorType type,
+                 Supla::Sensor::GeneralPurposeChannelBase* sensor,
+                 int option = 0) {
+    addSensor(type, sensor ? sensor->getChannel() : nullptr, option);
+  }
+
   double getSensorValue(int type) {
-    double value = NAN;
-
-    if (sensors[type] == nullptr) {
-      return value;
-    }
-
-    switch (type) {
-      case Supla::SenorType::PM1:
-        value = ((Supla::Sensor::GeneralPurposeChannelBase*)(sensors[type]))
-          ->getCalculatedValue();
-        SUPLA_LOG_DEBUG("weathersender: pm1.0 = %.2f", value);
-        break;
-      case Supla::SenorType::PM2_5:
-        value = ((Supla::Sensor::GeneralPurposeChannelBase*)(sensors[type]))
-          ->getCalculatedValue();
-        SUPLA_LOG_DEBUG("weathersender: pm2.5 = %.2f", value);
-        break;
-      case Supla::SenorType::PM4:
-        value = ((Supla::Sensor::GeneralPurposeChannelBase*)(sensors[type]))
-          ->getCalculatedValue();
-        SUPLA_LOG_DEBUG("weathersender: pm4 = %.2f", value);
-        break;
-      case Supla::SenorType::PM10:
-        value = ((Supla::Sensor::GeneralPurposeChannelBase*)(sensors[type]))
-          ->getCalculatedValue();
-        SUPLA_LOG_DEBUG("weathersender: pm10 = %.2f", value);
-        break;
-      case Supla::SenorType::TEMP:
-        value = ((Supla::Channel*)(sensors[type]))
-          ->getLastTemperature();
-        SUPLA_LOG_DEBUG("weathersender: temperature = %.2f", value);
-        break;
-      case Supla::SenorType::HUMI:
-        value = ((Supla::Channel*)(sensors[type]))
-          ->getValueDoubleSecond();
-        SUPLA_LOG_DEBUG("weathersender: humidity = %.2f", value);
-        break;
-      case Supla::SenorType::PRESS:
-        value = ((Supla::Channel*)(sensors[type]))
-          ->getValueDouble();
-        SUPLA_LOG_DEBUG("weathersender: press = %.2f", value);
-        break;
-      case Supla::SenorType::LIGHT:
-        value = ((Supla::Sensor::GeneralPurposeChannelBase*)(sensors[type]))
-          ->getCalculatedValue();
-        SUPLA_LOG_DEBUG("weathersender: light = %.2f", value);
-        break;
-      case Supla::SenorType::WIND:
-        value = ((Supla::Channel*)(sensors[type]))
-          ->getValueDouble();
-        SUPLA_LOG_DEBUG("weathersender: wind = %.2f", value);
-        break;
-      case Supla::SenorType::RAIN:
-        value = ((Supla::Channel*)(sensors[type]))
-          ->getValueDouble();
-        SUPLA_LOG_DEBUG("weathersender: rain = %.2f", value);
-        break;
-      case Supla::SenorType::CO2:
-        value = ((Supla::Sensor::GeneralPurposeChannelBase*)(sensors[type]))
-          ->getCalculatedValue();
-        SUPLA_LOG_DEBUG("weathersender: co2 = %.2f", value);
-        break;
-    }
-
-    return value;
+    if (type < 0 || type >= MAXSENSORS || !sensors[type]) return NAN;
+    const auto state = sensors[type]->state();
+    if (type == Supla::SenorType::TEMP) return state.temperature();
+    if (type == Supla::SenorType::HUMI) return state.humidity();
+    return state.numeric();
   }
 
   virtual bool sendData() = 0;
 
   void iterateAlways() override {
-    if (millis() - lastSendTime > refreshTime * 1000) {
+    if (millis() - lastSendTime > refreshTime * 1000UL) {
       if (!Supla::Network::IsReady()) {
         lastSendTime += 10000;
       } else {
@@ -127,7 +75,7 @@ class WeatherSender : public Supla::Element {
  protected:
   int refreshTime = 180;
   uint32_t lastSendTime = 0;
-  Supla::LocalAction* sensors[MAXSENSORS] = {};
+  Supla::Channel* sensors[MAXSENSORS] = {};
   int options[MAXSENSORS] = {};
   Supla::Network* network = nullptr;
 };

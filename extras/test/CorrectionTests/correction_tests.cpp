@@ -186,60 +186,60 @@ TEST(CorrectionTests, ThermHygroMeterCorrectionTest) {
   time.advance(20000);
   th.iterateAlways();
 
-  EXPECT_EQ(th.getChannel()->getValueDoubleFirst(), 23.0);
-  EXPECT_EQ(th.getChannel()->getValueDoubleSecond(), 55.0);
+  EXPECT_EQ(th.getChannel()->state().temperature(), 23.0);
+  EXPECT_EQ(th.getChannel()->state().humidity(), 55.0);
 
   th.applyCorrectionsAndStoreIt(-50, 0);
 
-  EXPECT_EQ(th.getChannel()->getValueDoubleFirst(), 23.0);
-  EXPECT_EQ(th.getChannel()->getValueDoubleSecond(), 55.0);
+  EXPECT_EQ(th.getChannel()->state().temperature(), 23.0);
+  EXPECT_EQ(th.getChannel()->state().humidity(), 55.0);
 
   time.advance(20000);
   th.iterateAlways();
-  EXPECT_EQ(th.getChannel()->getValueDoubleFirst(), 18.0);
-  EXPECT_EQ(th.getChannel()->getValueDoubleSecond(), 55.0);
+  EXPECT_EQ(th.getChannel()->state().temperature(), 18.0);
+  EXPECT_EQ(th.getChannel()->state().humidity(), 55.0);
 
   th.applyCorrectionsAndStoreIt(0, 50);
   time.advance(20000);
   th.iterateAlways();
-  EXPECT_EQ(th.getChannel()->getValueDoubleFirst(), 23.0);
-  EXPECT_EQ(th.getChannel()->getValueDoubleSecond(), 60.0);
+  EXPECT_EQ(th.getChannel()->state().temperature(), 23.0);
+  EXPECT_EQ(th.getChannel()->state().humidity(), 60.0);
 
   th.applyCorrectionsAndStoreIt(-30, 50);
   time.advance(20000);
   th.iterateAlways();
-  EXPECT_EQ(th.getChannel()->getValueDoubleFirst(), 20.0);
-  EXPECT_EQ(th.getChannel()->getValueDoubleSecond(), 60.0);
+  EXPECT_EQ(th.getChannel()->state().temperature(), 20.0);
+  EXPECT_EQ(th.getChannel()->state().humidity(), 60.0);
 
   th.setHumi(100.0);
   time.advance(20000);
   th.iterateAlways();
-  EXPECT_EQ(th.getChannel()->getValueDoubleFirst(), 20.0);
-  EXPECT_EQ(th.getChannel()->getValueDoubleSecond(), 100.0);
+  EXPECT_EQ(th.getChannel()->state().temperature(), 20.0);
+  EXPECT_EQ(th.getChannel()->state().humidity(), 100.0);
 
   th.setHumi(98.0);
   time.advance(20000);
   th.iterateAlways();
-  EXPECT_EQ(th.getChannel()->getValueDoubleFirst(), 20.0);
-  EXPECT_EQ(th.getChannel()->getValueDoubleSecond(), 100.0);
+  EXPECT_EQ(th.getChannel()->state().temperature(), 20.0);
+  EXPECT_EQ(th.getChannel()->state().humidity(), 100.0);
 
   th.applyCorrectionsAndStoreIt(-30, -100);
   time.advance(20000);
   th.iterateAlways();
-  EXPECT_EQ(th.getChannel()->getValueDoubleFirst(), 20.0);
-  EXPECT_EQ(th.getChannel()->getValueDoubleSecond(), 88.0);
+  EXPECT_EQ(th.getChannel()->state().temperature(), 20.0);
+  EXPECT_EQ(th.getChannel()->state().humidity(), 88.0);
 
   th.setHumi(5.0);
   time.advance(20000);
   th.iterateAlways();
-  EXPECT_EQ(th.getChannel()->getValueDoubleFirst(), 20.0);
-  EXPECT_EQ(th.getChannel()->getValueDoubleSecond(), 0.0);
+  EXPECT_EQ(th.getChannel()->state().temperature(), 20.0);
+  EXPECT_EQ(th.getChannel()->state().humidity(), 0.0);
 
   th.setTemp(-271.0);
   time.advance(20000);
   th.iterateAlways();
-  EXPECT_EQ(th.getChannel()->getValueDoubleFirst(), -273.0);
-  EXPECT_EQ(th.getChannel()->getValueDoubleSecond(), 0.0);
+  EXPECT_EQ(th.getChannel()->state().temperature(), -273.0);
+  EXPECT_EQ(th.getChannel()->state().humidity(), 0.0);
 
   Supla::Correction::clear();  // cleanup
 }

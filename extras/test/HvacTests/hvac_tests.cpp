@@ -98,6 +98,28 @@ class HvacTestWithChannelSetupF : public HvacTestsF {
   }
 };
 
+TEST_F(HvacTestsF, FirmwareUpdatePreservesMainAndAuxiliaryReadings) {
+  Supla::Sensor::VirtualThermometer main;
+  Supla::Sensor::ThermHygroMeter aux;
+  OutputSimulator output;
+  Supla::Control::HvacBase hvac(&output);
+  ASSERT_TRUE(hvac.setMainThermometerChannelNo(main.getChannelNumber()));
+  ASSERT_TRUE(hvac.setAuxThermometerChannelNo(aux.getChannelNumber()));
+  hvac.setAuxThermometerType(SUPLA_HVAC_AUX_THERMOMETER_TYPE_WATER);
+  main.getChannel()->setNewValue(21.25);
+  aux.getChannel()->setNewValue(32.5, 50.0);
+  main.getChannel()->setStateFirmwareUpdateOngoing();
+  aux.getChannel()->setStateFirmwareUpdateOngoing();
+  EXPECT_EQ(hvac.getPrimaryTemp(), 2125);
+  EXPECT_EQ(hvac.getSecondaryTemp(), 3250);
+  main.getChannel()->setNewValue(22.0);
+  EXPECT_EQ(hvac.getPrimaryTemp(), 2200);
+  aux.getChannel()->setNewValue(TEMPERATURE_NOT_AVAILABLE, 50.0);
+  EXPECT_EQ(hvac.getSecondaryTemp(), INT16_MIN);
+  main.getChannel()->setStateOffline();
+  EXPECT_EQ(hvac.getPrimaryTemp(), INT16_MIN);
+}
+
 TEST_F(HvacTestsF, RoundSensorReadingsToHundredths) {
   class Driver : public Supla::Sensor::ThermometerDriver {
    public:
@@ -126,8 +148,8 @@ TEST_F(HvacTestsF, RoundSensorReadingsToHundredths) {
   }
   EXPECT_EQ(aux.getHumiInt16(), 1890);
   aux.getChannel()->setNewValue(16.002, 16.002);
-  EXPECT_DOUBLE_EQ(aux.getChannel()->getLastTemperature(), 16.002);
-  EXPECT_DOUBLE_EQ(aux.getChannel()->getValueDoubleSecond(), 16.002);
+  EXPECT_DOUBLE_EQ(aux.getChannel()->state().temperature(), 16.002);
+  EXPECT_DOUBLE_EQ(aux.getChannel()->state().humidity(), 16.002);
   aux.getChannel()->setNewValue(NAN, NAN);
   EXPECT_EQ(aux.getHumiInt16(), INT16_MIN);
   EXPECT_EQ(hvac.getSecondaryTemp(), INT16_MIN);

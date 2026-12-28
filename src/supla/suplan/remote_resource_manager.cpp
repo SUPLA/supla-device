@@ -187,7 +187,7 @@ bool RemoteResourceManager::fresh(const RemoteChannelResource &resource,
   const bool valid = ttl == 0 || (nowMs - resource.receivedMs) / 1000 < ttl;
   if (!valid && resource.hasSnapshot && !resource.leaseExpired &&
       resource.snapshot.Default != SUPLA_CHANNELFNC_NONE &&
-      resource.snapshot.Offline == SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE) {
+      ChannelState::allowsReading(resource.snapshot.Offline)) {
     resource.leaseExpired = true;
     ChannelHandle::observationsChanged();
     SUPLA_LOG_WARNING("SupLAN SUPLAN_PEER ChannelId=%" PRIu32
@@ -256,7 +256,7 @@ void RemoteResourceManager::receive(uint8_t peerIndex,
         SupLan::kPermissionRead) || resource->peerIndex != peerIndex)
     return;
   const bool wasAvailable = usable(*resource, nowMs) &&
-      resource->snapshot.Offline == SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE;
+      ChannelState::allowsReading(resource->snapshot.Offline);
   // Break observer continuity even when no poll occurred during the gap.
   if (resource->hasSnapshot && !fresh(*resource, nowMs)) invalidate(resource);
   const bool first = !resource->hasSnapshot;
@@ -274,7 +274,7 @@ void RemoteResourceManager::receive(uint8_t peerIndex,
     resource->nextReadMs = nowMs + refreshMs;
   resource->leaseExpired = false;
   const bool available = usable(*resource, nowMs) &&
-      resource->snapshot.Offline == SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE;
+      ChannelState::allowsReading(resource->snapshot.Offline);
   if (SUPLAN_READ_TRACE_ENABLED || first || wasAvailable != available ||
       previousOffline != resource->snapshot.Offline ||
       previousTtl != resource->snapshot.ValueValidityTimeSec) {
@@ -311,7 +311,7 @@ RemoteResourceManager::snapshotSummary(uint32_t nowMs) const {
     result.available += admitted && resource.hasSnapshot &&
         resource.generation && !resource.leaseExpired &&
         resource.snapshot.Default != SUPLA_CHANNELFNC_NONE &&
-        resource.snapshot.Offline == SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE &&
+        ChannelState::allowsReading(resource.snapshot.Offline) &&
         (!ttl || (nowMs - resource.receivedMs) / 1000 < ttl);
   }
   return result;

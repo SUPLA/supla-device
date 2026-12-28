@@ -2303,6 +2303,16 @@ TEST_F(HvacIntegrationF, startupWithEmptyConfigDifferentialHeat) {
     time.advance(100);
   }
 
+  // The main thermometer keeps its last reading throughout an OTA update.
+  t1->getChannel()->setStateFirmwareUpdateOngoing();
+  for (int i = 0; i < 240; ++i) {
+    time.advance(1000);
+    hvac->iterateAlways();
+    ASSERT_FALSE(hvac->getChannel()->isHvacFlagThermometerError());
+    ASSERT_TRUE(hvac->getChannel()->getHvacIsOnBool());
+  }
+  t1->getChannel()->setStateOnline();
+
   EXPECT_CALL(primaryOutput, setOutputValueCheck(0)).Times(1).InSequence(seq1);
   EXPECT_CALL(proto, sendChannelValueChanged(0, _, 0, 0))
       .InSequence(seq1)

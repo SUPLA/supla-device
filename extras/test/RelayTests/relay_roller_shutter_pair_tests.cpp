@@ -92,9 +92,9 @@ class RelayRollerShutterPairFixture : public testing::Test {
     return Supla::RegisterDevice::getChannelValuePtr(channelNumber);
   }
 
-  TActionTriggerProperties *actionTriggerProperties(
+  const TActionTriggerProperties *actionTriggerProperties(
       Supla::Control::ActionTrigger *actionTrigger) {
-    return reinterpret_cast<TActionTriggerProperties *>(
+    return reinterpret_cast<const TActionTriggerProperties *>(
         Supla::RegisterDevice::getChannelValuePtr(
             actionTrigger->getChannelNumber()));
   }

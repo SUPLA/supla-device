@@ -5,10 +5,13 @@
 #include <gmock/gmock.h>
 
 #include <supla/condition_getter.h>
+#include <supla/control/virtual_relay.h>
 #include <supla/element.h>
 #include <supla/channel_element.h>
 #include <supla/sensor/electricity_meter.h>
 #include <simple_time.h>
+
+#include <cmath>
 
 using ::testing::_;
 using ::testing::ElementsAreArray;
@@ -442,4 +445,85 @@ TEST(EmGetterTests, TotalPowerReactiveGetter) {
   EXPECT_TRUE(isValid);
 
   delete getter;
+}
+
+TEST(EmGetterTests, PhaseTotalsWidenBeforeAddingAndUseTheMeterScale) {
+  SimpleTime time;
+  Supla::Sensor::ElectricityMeter meter;
+  for (int phase = 0; phase < MAX_PHASES; ++phase) {
+    meter.setCurrent(phase, 50000);
+    meter.setPowerActive(phase, 1500000000);
+    meter.setPowerReactive(phase, -1000000000);
+    meter.setPowerApparent(phase, 3000000000LL);
+  }
+  meter.updateChannelValues();
+  auto expect = [&](Supla::ConditionGetter *getter, double expected) {
+    bool valid = false;
+    EXPECT_DOUBLE_EQ(getter->getValue(&meter, &valid), expected);
+    EXPECT_TRUE(valid);
+    delete getter;
+  };
+  expect(EmTotalCurrent(), 150.0);
+  expect(EmTotalPowerActiveW(), 45000.0);
+  expect(EmTotalPowerReactiveVar(), -30000.0);
+  expect(EmTotalPowerApparentVA(), 90000.0);
+  expect(EmPowerApparentVA(1), 30000.0);
+}
+
+TEST(EmGetterTests, EmptyOrUnsupportedSamplesAreUnavailable) {
+  using Meter = Supla::Sensor::ElectricityMeter;
+  TElectricityMeter_ExtendedValue_V3 value = {};
+  value.measured_values = EM_VAR_POWER_ACTIVE_KW;
+  value.m[0].power_active[0] = 123456;
+  EXPECT_TRUE(std::isnan(Meter::readPowerActiveW(value, 0)));
+  value.m_count = 1;
+  EXPECT_DOUBLE_EQ(Meter::readPowerActiveW(value, 0), 1234.56);
+  EXPECT_TRUE(std::isnan(Meter::readPowerActiveW(value, -1)));
+  EXPECT_TRUE(std::isnan(Meter::readPowerActiveW(value, MAX_PHASES)));
+  EXPECT_TRUE(std::isnan(Meter::readPowerReactiveVar(value, 0)));
+}
+
+TEST(EmGetterTests, PublishedSampleNeedsAnExactV3Payload) {
+  using Meter = Supla::Sensor::ElectricityMeter;
+  SimpleTime time;
+  Meter meter;
+  meter.setCurrent(0, 1000);
+  meter.updateChannelValues();
+  auto ext = meter.getChannel()->getExtValue();
+  ASSERT_NE(nullptr, ext);
+  ASSERT_NE(nullptr, Meter::measurementFor(&meter));
+  --ext->size;
+  EXPECT_EQ(nullptr, Meter::measurementFor(&meter));
+  ++ext->size;
+  auto value =
+      reinterpret_cast<TElectricityMeter_ExtendedValue_V3 *>(ext->value);
+  value->m_count = 0;
+  EXPECT_EQ(nullptr, Meter::measurementFor(&meter));
+  value->m_count = EM_MEASUREMENT_COUNT + 1;
+  EXPECT_EQ(nullptr, Meter::measurementFor(&meter));
+  value->m_count = 1;
+  ext->type = EV_TYPE_TIMER_STATE_V1;
+  EXPECT_EQ(nullptr, Meter::measurementFor(&meter));
+}
+
+TEST(EmGetterTests, RelayUsesFirstPhaseInExactHundredthsOfAnAmpere) {
+  SimpleTime time;
+  Supla::Sensor::ElectricityMeter meter;
+  Supla::Control::VirtualRelay relay;
+  relay.setDefaultRelatedMeterChannelNo(meter.getChannelNumber());
+  EXPECT_EQ(relay.getCurrentValueFromMeter(), 0u);
+  meter.setVoltage(0, 23000);
+  meter.updateChannelValues();
+  EXPECT_EQ(relay.getCurrentValueFromMeter(), 0u);
+
+  meter.setCurrent(0, 290);
+  meter.setCurrent(1, 1500);
+  meter.updateChannelValues();
+  EXPECT_EQ(relay.getCurrentValueFromMeter(), 29u);
+  meter.setCurrent(0, 299);
+  meter.updateChannelValues();
+  EXPECT_EQ(relay.getCurrentValueFromMeter(), 29u);
+  meter.setCurrent(0, 70000);
+  meter.updateChannelValues();
+  EXPECT_EQ(relay.getCurrentValueFromMeter(), 7000u);
 }

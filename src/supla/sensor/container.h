@@ -244,10 +244,6 @@ class Container : public ChannelElement, public ActionHandler {
   bool checkSensorInvalidState(const int8_t currentFillLevel,
                                const int8_t tolerance = 0) const;
 
-  // returns -1 when sensor is not configured or on error
-  // returns 0 when sensor is not active
-  // returns 1 when sensor is active
-  enum SensorState getSensorState(const uint8_t channelNumber) const;
   enum SensorState sensorState(uint8_t slot) const;
   bool persistConfig(const ContainerConfiguration &candidate,
                      uint32_t function, bool migration = false);

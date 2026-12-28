@@ -497,7 +497,7 @@ void RemoteChannelManager::acceptSnapshot(RemoteDelivery delivery,
   TDS_SuplaDeviceChannel_E snapshot;
   memcpy(&snapshot, payload, sizeof(snapshot));
   if (snapshot.Number != 0xff) return;
-  if ((snapshot.Offline != SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE ||
+  if ((!ChannelState::allowsReading(snapshot.Offline) ||
        snapshot.Default == SUPLA_CHANNELFNC_NONE) && resource->hasSnapshot)
     invalidate(resource);
   ChannelHandle::observationsChanged();

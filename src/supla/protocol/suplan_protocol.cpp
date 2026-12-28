@@ -112,9 +112,14 @@ bool buildD2dSnapshot(Channel *channel, TDS_SuplaDeviceChannel_E *snapshot) {
   if (!buildChannelSnapshot(channel, snapshot)) return false;
   snapshot->ValueValidityTimeSec = channel->getSupLanValidityTimeSec();
   const ChannelState view(snapshot, true);
-  if (view.availableFor(ChannelCapability::Temperature) &&
-      !isfinite(view.getValueDouble()))
+  // The offline flag covers a whole channel. A failed component must not
+  // hide a valid reading from the other half of a combined sensor.
+  if (!view.isFirmwareUpdateOngoing() &&
+      (view.availableFor(ChannelCapability::Temperature) ||
+       view.availableFor(ChannelCapability::Humidity)) &&
+      !isfinite(view.temperature()) && !isfinite(view.humidity())) {
     snapshot->Offline = SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE;
+  }
   return true;
 }
 bool sourceControlAvailable(Element *element) {
@@ -607,22 +612,6 @@ uint32_t SupLan::getSuplaUint32(const uint8_t input[4]) {
       (static_cast<uint32_t>(input[1]) << 8) |
       (static_cast<uint32_t>(input[2]) << 16) |
       (static_cast<uint32_t>(input[3]) << 24);
-}
-
-uint8_t SupLan::channelOfflineState(const Supla::Channel *channel) {
-  if (channel->isStateFirmwareUpdateOngoing()) {
-    return SUPLA_CHANNEL_OFFLINE_FLAG_FIRMWARE_UPDATE_ONGOING;
-  }
-  if (channel->isStateOfflineRemoteWakeupNotSupported()) {
-    return SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE_REMOTE_WAKEUP_NOT_SUPPORTED;
-  }
-  if (channel->isStateOnlineAndNotAvailable()) {
-    return SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE;
-  }
-  if (!channel->isStateOnline()) {
-    return SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE;
-  }
-  return SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE;
 }
 
 uint32_t SupLan::nextDeviceReadChannel(
@@ -1235,7 +1224,7 @@ void SupLan::sendChannelMetadataChanged(uint8_t number) {
   if (!channel) return;
   int8_t value[8];
   channel->fillRawValue(value);
-  sendChannelValueChanged(number, value, channelOfflineState(channel), 0);
+  sendChannelValueChanged(number, value, channel->getOfflineFlag(), 0);
 }
 
 bool SupLan::prepareBackend(uint8_t delivery,

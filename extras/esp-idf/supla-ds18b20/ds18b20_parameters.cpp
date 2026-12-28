@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: AC SOFTWARE SP. Z O.O.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <supla/network/web_sender.h>
 #include <supla/storage/config.h>
 #include <supla/storage/storage.h>
 #include <supla/tools.h>
-#include <supla/element.h>
+#include <supla/channels/channel.h>
 #include <esp_ds18b20.h>
 #include <supla/log_wrapper.h>
 
@@ -60,10 +61,10 @@ void DS18B20Parameters::send(Supla::WebSender* sender) {
     }
     sender->send("<br>Value: ");
 
-    auto element = Supla::Element::getElementByChannelNumber(channel);
-    if (element && element->getChannel()) {
-      auto channelPtr = element->getChannel();
-      snprintf(tmp, sizeof(tmp), "%.1f", channelPtr->getValueDouble());
+    const ChannelState state(Channel::GetByChannelNumber(channel));
+    const double temperature = state.temperature();
+    if (isfinite(temperature)) {
+      snprintf(tmp, sizeof(tmp), "%.1f", temperature);
       sender->send(tmp);
     } else {
       sender->send("---");

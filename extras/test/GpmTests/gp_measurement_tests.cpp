@@ -760,4 +760,11 @@ TEST_F(GpMeasurementTestsFixture, getFormattedValueTests) {
 
   gp.getFormattedValue(testString, 100);
   EXPECT_STREQ(testString, "-1.01 after");
+
+  gp.getChannel()->setStateOffline();
+  gp.getFormattedValue(testString, 100);
+  EXPECT_STREQ(testString, "--- after");
+  gp.getChannel()->setStateOnline();
+  gp.getFormattedValue(testString, 100);
+  EXPECT_STREQ(testString, "-1.01 after");
 }

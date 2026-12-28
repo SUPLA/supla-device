@@ -20,44 +20,88 @@
 #endif
 
 #include <supla/log_wrapper.h>
-#include "supla/IEEE754tools.h"
+
+#if __SIZEOF_DOUBLE__ == 4 || defined(SUPLA_TEST)
+namespace {
+// On AVR both float and double are binary32. SUPLA carries binary64 in
+// little-endian order. Use at most 32-bit operations and no ABI bitfields.
+constexpr uint16_t kBiasDifference = 1023 - 127;
+constexpr uint32_t kSignBit = 0x80000000UL;
+constexpr uint32_t kHiddenBit = 0x800000UL;
+static_assert(sizeof(float) == 4, "Expected an IEEE 754 binary32 float");
+}  // namespace
 
 void float2DoublePacked(float number, uint8_t *bar, int byteOrder) {
-  (void)(byteOrder);
-  _FLOATCONV fl = {};
-  fl.f = number;
-  _DBLCONV dbl;
-  dbl.p.s = fl.p.s;
-  dbl.p.e = fl.p.e - 127 + 1023;  // exponent adjust
-  dbl.p.m = fl.p.m;
-
-#ifdef IEEE754_ENABLE_MSB
-  if (byteOrder == LSBFIRST) {
-#endif
-    for (int i = 0; i < 8; i++) {
-      bar[i] = dbl.b[i];
+  uint32_t bits;
+  memcpy(&bits, &number, sizeof(bits));
+  uint16_t exponent = (bits >> 23) & 0xff;
+  uint32_t fraction = bits & (kHiddenBit - 1);
+  if (exponent == 0xff) {
+    exponent = 0x7ff;  // Infinity or NaN.
+  } else if (exponent) {
+    exponent += kBiasDifference;
+  } else if (fraction) {
+    // Every nonzero binary32 subnormal is normal in binary64.
+    exponent = kBiasDifference + 1;
+    while (!(fraction & kHiddenBit)) {
+      fraction <<= 1;
+      --exponent;
     }
+    fraction &= kHiddenBit - 1;
+  }
+  const uint32_t high = (bits & kSignBit) |
+                        (static_cast<uint32_t>(exponent) << 20) |
+                        (fraction >> 3);
+  bar[0] = bar[1] = bar[2] = 0;
+  bar[3] = static_cast<uint8_t>(fraction << 5);
+  memcpy(bar + 4, &high, sizeof(high));
 #ifdef IEEE754_ENABLE_MSB
-  } else {
-    for (int i = 0; i < 8; i++) {
-      bar[i] = dbl.b[7 - i];
+  if (byteOrder != LSBFIRST) {
+    for (uint8_t i = 0; i < 4; ++i) {
+      const auto tmp = bar[i];
+      bar[i] = bar[7 - i];
+      bar[7 - i] = tmp;
     }
   }
+#else
+  (void)byteOrder;
 #endif
 }
 
-float doublePacked2float(uint8_t *bar) {
-  _FLOATCONV fl;
-  _DBLCONV dbl = {};
-  for (int i = 0; i < 8; i++) {
-    dbl.b[i] = bar[i];
+float doublePacked2float(const uint8_t *bar) {
+  uint32_t high;
+  memcpy(&high, bar + 4, sizeof(high));
+  const uint16_t exponent = (high >> 20) & 0x7ff;
+  uint32_t bits = high & kSignBit;
+  uint32_t fraction = ((high & 0xfffffUL) << 3) | (bar[3] >> 5);
+  bool guard = bar[3] & 0x10;
+  bool sticky = (bar[3] & 0x0f) || bar[2] || bar[1] || bar[0];
+  if (exponent >= kBiasDifference + 0xff) {
+    bits |= 0x7f800000UL;
+    if (exponent == 0x7ff && (fraction || guard || sticky)) {
+      bits |= 0x400000UL;  // Preserve NaN even if only discarded bits were set.
+    }
+  } else if (exponent >= kBiasDifference - 23) {
+    if (exponent > kBiasDifference) {
+      fraction |= static_cast<uint32_t>(exponent - kBiasDifference) << 23;
+    } else {
+      fraction |= kHiddenBit;
+      uint8_t shift = kBiasDifference + 1 - exponent;
+      while (shift--) {
+        sticky |= guard;
+        guard = fraction & 1;
+        fraction >>= 1;
+      }
+    }
+    // Round to nearest, ties to even. Carry into the exponent is intentional.
+    if (guard && (sticky || (fraction & 1))) ++fraction;
+    bits |= fraction;
   }
-  fl.p.s = dbl.p.s;
-  fl.p.m = dbl.p.m;
-  fl.p.e = dbl.p.e + 127 - 1023;  // exponent adjust
-
-  return fl.f;
+  float result;
+  memcpy(&result, &bits, sizeof(result));
+  return result;
 }
+#endif  // __SIZEOF_DOUBLE__ == 4 || defined(SUPLA_TEST)
 
 int64_t adjustRange(int64_t input,
     int64_t inMin,

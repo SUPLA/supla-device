@@ -14,7 +14,7 @@
 #include <supla/actions.h>
 #include <supla/auto_lock.h>
 #include <supla/condition.h>
-#include <supla/condition_getter.h>
+#include <supla/sensor/electricity_meter.h>
 #include <supla/control/button.h>
 #include <supla/control/button_list.h>
 #include <supla/control/relay_hvac_aggregator.h>
@@ -1794,20 +1794,12 @@ uint32_t Relay::getCurrentValueFromMeter() const {
   if (isDefaultRelatedMeterChannelSet()) {
     auto el =
         Supla::Element::getElementByChannelNumber(defaultRelatedMeterChannelNo);
-    if (el) {
-      auto getter = EmCurrent(0);
-      if (getter == nullptr) {
-        return 0;
-      }
-      bool isValid = true;
-      auto value = getter->getValue(el, &isValid);
-      delete getter;
-      getter = nullptr;
-      if (!isValid) {
-        return 0;
-      }
-
-      return value * 100;
+    using Supla::Sensor::ElectricityMeter;
+    const auto *meter = ElectricityMeter::measurementFor(el);
+    if (meter && ElectricityMeter::isCurrentUsed(*meter)) {
+      // The threshold is in 0.01 A. Stay in integer units so that e.g.
+      // 290 mA cannot round down to 28 at the comparison boundary.
+      return ElectricityMeter::getCurrent(*meter, 0) / 10;
     }
   }
   return 0;

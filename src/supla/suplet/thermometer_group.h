@@ -45,7 +45,6 @@ class ThermometerGroup : public VirtualThermometer {
     double value = TEMPERATURE_NOT_AVAILABLE;
   };
 
-  static bool isValidTemperature(double value);
   GroupValue calculateGroupValue() const;
 
   ThermometerGroupConfig config = {};

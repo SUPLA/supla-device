@@ -109,11 +109,8 @@ void RelayHvacAggregator::registerHvac(HvacBase *hvac) {
   }
   auto newHvac = new HvacPtr;
   newHvac->hvac = hvac;
-  THVACValue value;
-  if (ChannelState(hvac->getChannel()).hvac(&value)) {
+  if (ChannelState(hvac->getChannel()).hvacDemand(&newHvac->activeDemand)) {
     newHvac->lastSeenTimestamp = millis();
-    newHvac->activeDemand = value.Flags & (SUPLA_HVAC_VALUE_FLAG_HEATING |
-                                         SUPLA_HVAC_VALUE_FLAG_COOLING);
   }
 
   if (firstHvacPtr == nullptr) {
@@ -167,11 +164,8 @@ void RelayHvacAggregator::iterateAlways() {
   while (ptr != nullptr) {
     if (ptr->hvac != nullptr && ptr->hvac->getChannel()) {
       const ChannelState channelState(ptr->hvac->getChannel());
-      THVACValue value;
-      if (channelState.hvac(&value)) {
+      if (channelState.hvacDemand(&ptr->activeDemand)) {
         ptr->lastSeenTimestamp = millis();
-        ptr->activeDemand = value.Flags & (SUPLA_HVAC_VALUE_FLAG_HEATING |
-                                          SUPLA_HVAC_VALUE_FLAG_COOLING);
       }
       if (!ptr->hvac->ignoreAggregatorForRelay(relayChannelNumber)) {
         ignore = false;

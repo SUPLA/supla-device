@@ -71,7 +71,7 @@ int Supla::RegisterDevice::getChannelNumber(int index) {
   return ch->getChannelNumber();
 }
 
-int8_t *Supla::RegisterDevice::getChannelValuePtr(int channelNumber) {
+const int8_t *Supla::RegisterDevice::getChannelValuePtr(int channelNumber) {
   auto ch = Supla::Channel::GetByChannelNumber(channelNumber);
   if (ch == nullptr) {
     return nullptr;

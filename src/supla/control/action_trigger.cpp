@@ -1966,8 +1966,8 @@ void Supla::Control::ActionTrigger::updateUnlockSensor() {
   const auto state = consumeChannelState(
       temporaryUnlock->config.sensor.reference(), unlockSensorConsumer());
   bool value = false;
-  if (!state.availableFor(ChannelCapability::BinaryState) ||
-      !state.binary(&value)) {
+  // An OTA reading must not authorize a temporary unlock.
+  if (state.isFirmwareUpdateOngoing() || !state.binary(&value)) {
     temporaryUnlock->baselineKnown = false;
     return;
   }

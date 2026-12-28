@@ -416,12 +416,8 @@ void ResourceBindingManager::refreshContributors(uint32_t now) {
     if (entry.peer == kPeerDenied || entry.number == kNoTarget) continue;
     const auto state =
         resources_->state({SupLan::kResourceTypeChannel, entry.source}, now);
-    THVACValue value;
-    if (state.availableFor(ChannelCapability::HvacDemand) &&
-        state.hvac(&value)) {
+    if (state.hvacDemand(&entry.active)) {
       entry.freshMs = state.receivedMs();
-      entry.active = value.Flags & (SUPLA_HVAC_VALUE_FLAG_HEATING |
-                                    SUPLA_HVAC_VALUE_FLAG_COOLING);
     }
   }
   contributorIdentityRevision_ = identityRevision;
@@ -495,12 +491,9 @@ bool ResourceBindingManager::relayDemand(uint8_t target, bool *configured) {
     if (!resources_->hasConsumer(0x40000 + index)) continue;
     const auto state = resources_->state(
         {SupLan::kResourceTypeChannel, entry.source}, millis());
-    THVACValue value;
-    const bool usable = state.availableFor(ChannelCapability::HvacDemand) &&
-                        state.hvac(&value);
-    demand = demand || (usable
-        ? (value.Flags & (SUPLA_HVAC_VALUE_FLAG_HEATING |
-                          SUPLA_HVAC_VALUE_FLAG_COOLING)) != 0
+    bool active;
+    demand = demand || (state.hvacDemand(&active)
+        ? active
         : entry.active && millis() - entry.freshMs < 900000);
   }
   return demand;

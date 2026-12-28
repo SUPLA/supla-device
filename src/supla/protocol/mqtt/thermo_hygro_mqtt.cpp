@@ -5,6 +5,7 @@
 
 #include "thermo_hygro_mqtt.h"
 
+#include <math.h>
 #include <supla/channels/channel.h>
 #include <supla/protocol/mqtt.h>
 #include <supla/protocol/mqtt_handler_registry.h>
@@ -47,29 +48,24 @@ class ThermoHygroMqttHandler : public MqttChannelHandler {
 
   bool mqttHandlesChannelType(int channelType) const override {
     return channelType == SUPLA_CHANNELTYPE_THERMOMETER ||
+           channelType == SUPLA_CHANNELTYPE_HUMIDITYSENSOR ||
            channelType == SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR;
   }
 
   void mqttPublishChannelState(Mqtt *mqtt, Element *, Channel *ch) override {
-    auto topic = MqttTopic("channels") / ch->getChannelNumber() / "state";
-    const int retain = ch->isSleepingEnabled() ? 0 : 1;
-    const bool withHumidity =
-        ch->getChannelType() == SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR;
-    const double temperature =
-        withHumidity ? ch->getValueDoubleFirst() : ch->getValueDouble();
-    if (temperature > -273) {
-      mqtt->publishDouble((topic / "temperature").c_str(), temperature, -1,
-                          retain);
-    }
-    if (withHumidity && ch->getValueDoubleSecond() >= 0) {
-      mqtt->publishDouble((topic / "humidity").c_str(),
-                          ch->getValueDoubleSecond(), -1, retain);
-    }
+    const auto state = ch->state();
+    publishReadings(mqtt, ch, state.temperature(), state.humidity());
+  }
+
+  void mqttClearChannelState(Mqtt *mqtt, Channel *ch) override {
+    publishReadings(mqtt, ch, NAN, NAN);
   }
 
   void mqttPublishHADiscovery(Mqtt *mqtt, Element *, Channel *ch) override {
-    publishEnvironmentalSensor(*mqtt, ch, false);
-    if (ch->getChannelType() == SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR) {
+    if (ch->getChannelType() != SUPLA_CHANNELTYPE_HUMIDITYSENSOR) {
+      publishEnvironmentalSensor(*mqtt, ch, false);
+    }
+    if (ch->getChannelType() != SUPLA_CHANNELTYPE_THERMOMETER) {
       publishEnvironmentalSensor(*mqtt, ch, true);
     }
   }
@@ -78,6 +74,26 @@ class ThermoHygroMqttHandler : public MqttChannelHandler {
     DiscoveryJson::clear(*mqtt, *ch, "sensor", 0);
     if (ch->getChannelType() == SUPLA_CHANNELTYPE_HUMIDITYANDTEMPSENSOR) {
       DiscoveryJson::clear(*mqtt, *ch, "sensor", 1);
+    }
+  }
+
+ private:
+  static void publishReadings(Mqtt *mqtt, Channel *ch, double temperature,
+                              double humidity) {
+    auto topic = MqttTopic("channels") / ch->getChannelNumber() / "state";
+    const int retain = ch->isSleepingEnabled() ? 0 : 1;
+    auto publish = [&](const char *name, double value) {
+      if (isfinite(value)) {
+        mqtt->publishDouble((topic / name).c_str(), value, -1, retain);
+      } else if (retain) {
+        mqtt->publish((topic / name).c_str(), "", -1, 1);
+      }
+    };
+    if (ch->getChannelType() != SUPLA_CHANNELTYPE_HUMIDITYSENSOR) {
+      publish("temperature", temperature);
+    }
+    if (ch->getChannelType() != SUPLA_CHANNELTYPE_THERMOMETER) {
+      publish("humidity", humidity);
     }
   }
 };

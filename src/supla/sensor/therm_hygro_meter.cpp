@@ -47,7 +47,7 @@ double Supla::Sensor::ThermHygroMeter::getHumi() {
 
 int16_t Supla::Sensor::ThermHygroMeter::getHumiInt16() {
   if (getChannelNumber() >= 0) {
-    return toHundredths(getChannel()->getValueDoubleSecond(),
+    return toHundredths(getChannel()->state().humidity(),
                         HUMIDITY_NOT_AVAILABLE);
   }
   return INT16_MIN;
@@ -55,7 +55,7 @@ int16_t Supla::Sensor::ThermHygroMeter::getHumiInt16() {
 
 int16_t Supla::Sensor::ThermHygroMeter::getTempInt16() {
   if (getChannelNumber() >= 0) {
-    return toHundredths(getChannel()->getLastTemperature(),
+    return toHundredths(getChannel()->state().temperature(),
                         TEMPERATURE_NOT_AVAILABLE);
   }
   return INT16_MIN;

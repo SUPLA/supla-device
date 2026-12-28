@@ -538,7 +538,6 @@ class HvacBase : public ChannelElement, public ActionHandler {
   void clearLastOutputValue();
 
  private:
-  _supla_int16_t getTemperature(int channelNo);
   // returns true if forced off should be set
   bool getForcedOffSensorState();
   bool isSensorTempValid(_supla_int16_t temperature) const;

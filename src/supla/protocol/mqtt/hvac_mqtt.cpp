@@ -7,6 +7,7 @@
 
 #include <supla/action_handler.h>
 #include <supla/channel.h>
+#include <supla/channels/channel_value.h>
 #include <supla/control/hvac_base.h>
 #include <supla/element.h>
 #include <supla/log_wrapper.h>
@@ -29,23 +30,25 @@ class HvacMqttHandler : public MqttChannelHandler {
   }
 
   void mqttPublishChannelState(Mqtt *mqtt, Element *, Channel *ch) override {
+    THVACValue value;
+    if (!ch->state().hvac(&value)) return;
     auto topic = MqttTopic("channels") / ch->getChannelNumber() / "state";
 
-    if (ch->isHvacFlagHeating()) {
+    if (Channel::isHvacFlagHeating(&value)) {
       mqtt->publish((topic / "action").c_str(), "heating", -1, 1);
-    } else if (ch->isHvacFlagCooling()) {
+    } else if (Channel::isHvacFlagCooling(&value)) {
       mqtt->publish((topic / "action").c_str(), "cooling", -1, 1);
-    } else if (ch->getHvacMode() == SUPLA_HVAC_MODE_OFF ||
-               ch->getHvacMode() == SUPLA_HVAC_MODE_NOT_SET) {
+    } else if (value.Mode == SUPLA_HVAC_MODE_OFF ||
+               value.Mode == SUPLA_HVAC_MODE_NOT_SET) {
       mqtt->publish((topic / "action").c_str(), "off", -1, 1);
     } else {
       mqtt->publish((topic / "action").c_str(), "idle", -1, 1);
     }
 
-    if (ch->isHvacFlagWeeklySchedule()) {
+    if (Channel::isHvacFlagWeeklySchedule(&value)) {
       mqtt->publish((topic / "mode").c_str(), "auto", -1, 1);
     } else {
-      switch (ch->getHvacMode()) {
+      switch (value.Mode) {
         case SUPLA_HVAC_MODE_HEAT: {
           mqtt->publish((topic / "mode").c_str(), "heat", -1, 1);
           break;
@@ -70,7 +73,7 @@ class HvacMqttHandler : public MqttChannelHandler {
     if (ch->getDefaultFunction() ==
         SUPLA_CHANNELFNC_HVAC_THERMOSTAT_HEAT_COOL) {
       mqtt->publish((topic / "temperature_setpoint").c_str(), "", -1, 1);
-      int16_t setpointHeat = ch->getHvacSetpointTemperatureHeat();
+      int16_t setpointHeat = value.SetpointTemperatureHeat;
       if (setpointHeat > INT16_MIN) {
         mqtt->publishDouble((topic / "temperature_setpoint_heat").c_str(),
                             static_cast<double>(setpointHeat) / 100.0,
@@ -81,7 +84,7 @@ class HvacMqttHandler : public MqttChannelHandler {
         mqtt->publish((topic / "temperature_setpoint_heat").c_str(), "", -1, 1);
       }
 
-      int16_t setpointCool = ch->getHvacSetpointTemperatureCool();
+      int16_t setpointCool = value.SetpointTemperatureCool;
       if (setpointCool > INT16_MIN) {
         mqtt->publishDouble((topic / "temperature_setpoint_cool").c_str(),
                             static_cast<double>(setpointCool) / 100.0,
@@ -92,11 +95,11 @@ class HvacMqttHandler : public MqttChannelHandler {
         mqtt->publish((topic / "temperature_setpoint_cool").c_str(), "", -1, 1);
       }
     } else {
-      int16_t temperatureSetpoint = ch->getHvacSetpointTemperatureHeat();
+      int16_t temperatureSetpoint = value.SetpointTemperatureHeat;
       if (ch->getDefaultFunction() == SUPLA_CHANNELFNC_HVAC_THERMOSTAT &&
-          ch->getHvacFlagCoolSubfunction() ==
+          Channel::getHvacFlagCoolSubfunction(&value) ==
               HvacCoolSubfunctionFlag::CoolSubfunction) {
-        temperatureSetpoint = ch->getHvacSetpointTemperatureCool();
+        temperatureSetpoint = value.SetpointTemperatureCool;
       }
       mqtt->publish((topic / "temperature_setpoint_heat").c_str(), "", -1, 1);
       mqtt->publish((topic / "temperature_setpoint_cool").c_str(), "", -1, 1);
@@ -136,7 +139,10 @@ class HvacMqttHandler : public MqttChannelHandler {
           value < INT16_MIN || value > INT16_MAX) {
         return true;
       }
-      if (cool || (setpoint && ch->getHvacFlagCoolSubfunction() ==
+      THVACValue current;
+      if (setpoint && (ch->isStateFirmwareUpdateOngoing() ||
+                       !ch->state().hvac(&current))) return true;
+      if (cool || (setpoint && Channel::getHvacFlagCoolSubfunction(&current) ==
                                    HvacCoolSubfunctionFlag::CoolSubfunction)) {
         hvacValue->SetpointTemperatureCool = value;
         hvacValue->Flags |= SUPLA_HVAC_VALUE_FLAG_SETPOINT_TEMP_COOL_SET;
@@ -155,7 +161,10 @@ class HvacMqttHandler : public MqttChannelHandler {
                  strncmpInsensitive(payload, "off", 4) == 0) {
         hvacValue->Mode = SUPLA_HVAC_MODE_OFF;
       } else if (strncmpInsensitive(payload, "toggle", 7) == 0) {
-        if (ch->getHvacIsOnBool()) {
+        THVACValue current;
+        if (ch->isStateFirmwareUpdateOngoing() ||
+            !ch->state().hvac(&current)) return true;
+        if (ChannelValue::hvacOn(current)) {
           hvacValue->Mode = SUPLA_HVAC_MODE_OFF;
         } else {
           hvacValue->Mode = SUPLA_HVAC_MODE_CMD_TURN_ON;

@@ -9,7 +9,7 @@
 namespace Supla {
 class BinarySensorChannel : public Channel {
  public:
-  bool getValueBool() override;
+  bool getValueBool() const override;
   void setServerInvertLogic(bool invert);
   bool isServerInvertLogic() const;
 

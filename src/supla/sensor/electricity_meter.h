@@ -221,6 +221,29 @@ class ElectricityMeter : public ElementWithChannelActions,
     getRvrReactEnergy(const TElectricityMeter_ExtendedValue_V3 &emValue,
         int phase);
 
+  // Borrow the current sample. Adaptive reporting can make it newer than
+  // the last published value. Do not retain it across updates.
+  static const TElectricityMeter_ExtendedValue_V3 *measurementFor(
+      Element *element);
+
+  // First sample in physical units. A missing measurement or invalid phase
+  // yields NaN. Totals sum all three phases and are undefined for voltage.
+  static double readVoltageV(
+      const TElectricityMeter_ExtendedValue_V3 &value, int phase,
+      bool total = false);
+  static double readCurrentA(
+      const TElectricityMeter_ExtendedValue_V3 &value, int phase,
+      bool total = false);
+  static double readPowerActiveW(
+      const TElectricityMeter_ExtendedValue_V3 &value, int phase,
+      bool total = false);
+  static double readPowerApparentVA(
+      const TElectricityMeter_ExtendedValue_V3 &value, int phase,
+      bool total = false);
+  static double readPowerReactiveVar(
+      const TElectricityMeter_ExtendedValue_V3 &value, int phase,
+      bool total = false);
+
   // voltage 1 == 0.01 V
   static unsigned _supla_int16_t
     getVoltage(const TElectricityMeter_ExtendedValue_V3 &emValue, int phase);

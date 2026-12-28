@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // Dependencies:
-// https://github.com/arduino-libraries/Arduino_JSON
+// https://github.com/bblanchon/ArduinoJson
 
 // It use ca. 20kB RAM, so ESP32 is highly recomended
 
@@ -16,6 +16,7 @@
 // Allow insecure external TLS (not recommended)
 // #define SUPLA_ALLOW_INSECURE_EXTERNAL_TLS
 
+#include <stdio.h>
 #include <supla/version.h>
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -62,8 +63,9 @@ namespace Supla {
 namespace Protocol {
 class AQIECO : public Supla::Protocol::WeatherSender {
  public:
-  explicit AQIECO(Supla::Network* _network, char token[], int refresh = 180,
-    char server[] = "api.aqi.eco", int id = 0)
+  explicit AQIECO(Supla::Network* _network, const char token[],
+                  int refresh = 180,
+    const char server[] = "api.aqi.eco", int id = 0)
   : Supla::Protocol::WeatherSender(_network) {
     client = Supla::ClientBuilder();
     client->setSSLEnabled(true);
@@ -122,7 +124,7 @@ class AQIECO : public Supla::Protocol::WeatherSender {
     for (int i=0; i < MAXSENSORS; i++) {
       if (sensors[i]) {
         double value = getSensorValue(i);
-        String type = "unknown";
+        const char *type = "unknown";
         switch (i) {
           case Supla::SenorType::PM1:
             type = "SPS30_P0";
@@ -160,17 +162,17 @@ class AQIECO : public Supla::Protocol::WeatherSender {
             break;
         }
 
-        if (!isnan(value)) {
-          JsonObject jo = sensordatavalues.createNestedObject();
-          jo["value_type"] = type;
-          jo["value"] = value;
-        } else {
-          return false;
-        }
+        if (!isfinite(value)) continue;
+        JsonObject jo = sensordatavalues.createNestedObject();
+        jo["value_type"] = type;
+        jo["value"] = value;
       }
     }
+    if (!sensordatavalues.size() || jsonBuffer.overflowed()) return false;
+
     char output[768];
-    serializeJson(json, output, 768);
+    const size_t length = serializeJson(json, output, sizeof(output));
+    if (length >= sizeof(output)) return false;
     SUPLA_LOG_DEBUG("aqi.eco: JSON: %s", output);
 
     if (client->connect(serverAddress, 443)) {
@@ -181,12 +183,15 @@ class AQIECO : public Supla::Protocol::WeatherSender {
       client->println(serverAddress);
       client->println("Content-Type: application/json");
       client->print("Content-Length: ");
-      client->println(strlen(output));
+      char contentLength[12];
+      snprintf(contentLength, sizeof(contentLength), "%u",
+               static_cast<unsigned>(length));
+      client->println(contentLength);
       client->println();
-      client->println(output);
+      client->print(output);
 
-      SUPLA_LOG_DEBUG("aqi.eco: sended %d bytes to %s/update/%s",
-        strlen(output), serverAddress, apiToken);
+      SUPLA_LOG_DEBUG("aqi.eco: sent %u bytes to %s",
+                      static_cast<unsigned>(length), serverAddress);
 
       // waiting for response
       delay(100);

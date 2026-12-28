@@ -8,8 +8,11 @@
 #include <stdint.h>
 #include "definitions.h"
 
+// Host tests compare the binary32 conversion with native binary64.
+#if __SIZEOF_DOUBLE__ == 4 || defined(SUPLA_TEST)
 void float2DoublePacked(float number, uint8_t *bar, int byteOrder = LSBFIRST);
-float doublePacked2float(uint8_t *bar);
+float doublePacked2float(const uint8_t *bar);
+#endif
 
 int64_t adjustRange(int64_t input,
     int64_t inMin,

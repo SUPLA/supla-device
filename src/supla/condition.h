@@ -36,7 +36,7 @@ class Condition : public ActionHandler {
   void setThreshold(double val);
 
  protected:
-  double readStateValue(bool *valid);
+  bool readStateValue(double *value, bool *valid);
   virtual bool condition(double val, bool isValid = true) = 0;
 
   double threshold = 0;

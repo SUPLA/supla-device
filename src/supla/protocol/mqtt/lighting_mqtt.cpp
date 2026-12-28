@@ -132,10 +132,12 @@ class LightingMqttHandler : public MqttChannelHandler {
   void mqttPublishChannelState(Mqtt *mqtt,
                                Element *,
                                Channel *channel) override {
+    TRGBW_Value light;
+    if (!channel->state().rgbw(&light)) return;
     const auto capabilities = getCapabilities(channel);
     auto topic = MqttTopic("channels") / channel->getChannelNumber() / "state";
     if (capabilities.dimmer) {
-      int brightness = channel->getValueBrightness();
+      int brightness = light.brightness;
       mqtt->publishInt((topic / "brightness").c_str(), brightness, -1, 1);
       mqtt->publishBool((topic / onTopic(channel, false)).c_str(),
                         brightness > 0,
@@ -143,22 +145,22 @@ class LightingMqttHandler : public MqttChannelHandler {
                         1);
     }
     if (capabilities.rgb) {
-      int brightness = channel->getValueColorBrightness();
+      int brightness = light.colorBrightness;
       mqtt->publishInt((topic / "color_brightness").c_str(), brightness, -1, 1);
       mqtt->publishBool((topic / onTopic(channel, true)).c_str(),
                         brightness > 0,
                         -1,
                         1);
       mqtt->publishColor((topic / "color").c_str(),
-                         channel->getValueRed(),
-                         channel->getValueGreen(),
-                         channel->getValueBlue(),
+                         light.R,
+                         light.G,
+                         light.B,
                          -1,
                          1);
     }
     if (capabilities.cct) {
       mqtt->publishInt((topic / "white_temperature").c_str(),
-                       channel->getValueWhiteTemperature(),
+                       light.whiteTemperature,
                        -1,
                        1);
     }

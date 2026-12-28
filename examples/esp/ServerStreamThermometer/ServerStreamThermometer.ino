@@ -70,13 +70,12 @@ void loop() {
   const auto status = thermometer.accessStatus();
   // Borrowed snapshot: use it immediately, without keeping it across iterate().
   const auto state = thermometer.state();
-  const double temperature = state.getValueDouble();
+  const double temperature = state.temperature();
 
   Serial.printf("Server Stream ChannelId=%" PRIu32 ", access=%s: ",
                 THERMOMETER_CHANNEL_ID,
                 Supla::channelAccessStatusName(status));
-  if (state.availableFor(Supla::ChannelCapability::Temperature) &&
-      isfinite(temperature)) {
+  if (isfinite(temperature)) {
     Serial.printf("%.2f C\n", temperature);
   } else {
     Serial.println("temperature unavailable");

@@ -43,27 +43,37 @@ class RelayMqttHandler : public MqttChannelHandler {
   void mqttPublishChannelState(Mqtt *mqtt, Element *, Channel *ch) override {
     auto topic = MqttTopic("channels") / ch->getChannelNumber() / "state";
     const auto function = ch->getDefaultFunction();
-    const bool roller = Channel::isRollerShutterFunction(function);
-    if (Channel::isTiltFunction(function)) {
-      mqtt->publishInt((topic / "tilt").c_str(), ch->getValueTilt(), -1, 1);
+    const auto state = ch->state();
+    ChannelState::Shutter shutter;
+    const bool roller = ch->isRollerShutterMode();
+    if (roller && !state.shutter(&shutter)) {
+      mqttClearChannelState(mqtt, ch);
+      return;
+    }
+    if (roller && Channel::isTiltFunction(function)) {
+      mqtt->publishInt((topic / "tilt").c_str(),
+                       shutter.tilt >= 0 ? shutter.tilt : 0, -1, 1);
     }
     clearRelayAlternativeStateTopics(mqtt, ch, roller);
     if (roller) {
       mqtt->publishBool((topic / "is_calibrating").c_str(),
-                        ch->getValueIsCalibrating(), -1, 1);
+                        shutter.position == -1, -1, 1);
       mqtt->publishInt((topic / "shut").c_str(),
-                       ch->getValueClosingPercentage(), -1, 1);
+                       shutter.position >= 0 ? shutter.position : 0, -1, 1);
     } else if (Channel::isImpulseFunction(function)) {
       mqtt->publish((topic / "on").c_str(), "closed", -1, 1);
     } else {
-      mqtt->publishBool((topic / "on").c_str(), ch->getValueBool(), -1, 1);
+      bool on;
+      if (state.relay(&on)) {
+        mqtt->publishBool((topic / "on").c_str(), on, -1, 1);
+      }
     }
   }
 
   void mqttSubscribeChannel(Mqtt *mqtt, Channel *ch) override {
     const auto function = ch->getDefaultFunction();
     uint8_t commands = kOnCommand;
-    if (Channel::isRollerShutterFunction(function)) {
+    if (ch->isRollerShutterMode()) {
       commands = kClosingCommand;
       if (Channel::isTiltFunction(function)) commands |= kTiltCommand;
     }
@@ -79,7 +89,7 @@ class RelayMqttHandler : public MqttChannelHandler {
                        const char *payload,
                        Element *element,
                        Channel *ch) override {
-    if (Channel::isRollerShutterFunction(ch->getDefaultFunction())) {
+    if (ch->isRollerShutterMode()) {
       mqtt->processRollerShutterRequest(part, payload, element,
                                         ch->getChannelNumber());
     } else {
@@ -103,7 +113,7 @@ class RelayMqttHandler : public MqttChannelHandler {
     }
 
     DiscoveryJson::clear(*mqtt, *ch, "button", kImpulseButtonSubId);
-    if (Channel::isRollerShutterFunction(ch->getDefaultFunction())) {
+    if (ch->isRollerShutterMode()) {
       publishHADiscoveryRollerShutter(mqtt, ch);
     } else {
       publishHADiscoveryRelay(mqtt, ch);
@@ -345,7 +355,10 @@ void Mqtt::processRelayRequest(const char *part,
       newValue.value[0] = 0;
       element->handleNewValueFromServer(&newValue);
     } else if (strncmpInsensitive(payload, "toggle", 7) == 0) {
-      newValue.value[0] = channel != nullptr && channel->getValueBool() ? 0 : 1;
+      bool on;
+      if (!channel || channel->isStateFirmwareUpdateOngoing() ||
+          !channel->state().relay(&on)) return;
+      newValue.value[0] = on ? 0 : 1;
       element->handleNewValueFromServer(&newValue);
     } else {
       SUPLA_LOG_DEBUG("Mqtt: unsupported action %s", payload);

@@ -46,7 +46,7 @@ double MultiDsSensor::getValue() {
   } else {
     retryCounter = 0;
     if (!channel.isStateOnline()) {
-      channel.setStateOnline();
+      channel.setNewValueAndStateOnline(value);
     }
   }
 

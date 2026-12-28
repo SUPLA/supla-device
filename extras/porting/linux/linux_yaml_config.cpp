@@ -203,20 +203,6 @@ int availabilityCode(const Supla::Parser::NumberOrText &value) {
   return -1;
 }
 
-int readAvailability(const Supla::Channel *channel) {
-  if (channel->isStateOfflineRemoteWakeupNotSupported()) {
-    return SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE_REMOTE_WAKEUP_NOT_SUPPORTED;
-  }
-  if (channel->isStateOnlineAndNotAvailable()) {
-    return SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE_BUT_NOT_AVAILABLE;
-  }
-  if (channel->isStateFirmwareUpdateOngoing()) {
-    return SUPLA_CHANNEL_OFFLINE_FLAG_FIRMWARE_UPDATE_ONGOING;
-  }
-  return channel->isStateOnline() ? SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE
-                                  : SUPLA_CHANNEL_OFFLINE_FLAG_OFFLINE;
-}
-
 void applyAvailability(Supla::Channel *channel, int code) {
   if (!channel) {
     return;
@@ -4327,9 +4313,9 @@ void Supla::LinuxYamlConfig::iterateChannelAvailability() {
     auto *secondary = entry.element->getSecondaryChannel();
     if (code >= 0) {
       if (!entry.overridden) {
-        entry.primaryState = readAvailability(primary);
+        entry.primaryState = primary->getOfflineFlag();
         if (secondary) {
-          entry.secondaryState = readAvailability(secondary);
+          entry.secondaryState = secondary->getOfflineFlag();
         }
         if (entry.sensor) {
           entry.sensor->setAvailabilityOverrideActive(true);

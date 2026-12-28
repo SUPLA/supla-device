@@ -5,6 +5,7 @@
 
 #include "electricity_meter_mqtt.h"
 
+#include <math.h>
 #include <supla/channels/channel.h>
 #include <supla/log_wrapper.h>
 #include <supla/protocol/mqtt.h>
@@ -125,36 +126,22 @@ class ElectricityMeterMqttHandler : public MqttChannelHandler {
             -1, extendedStateRetain, 4);
       }
 
-      if (ElectricityMeter::isVoltageUsed(extEMValue)) {
-        mqtt->publishDouble(
-            (phaseTopic / "voltage").c_str(),
-            ElectricityMeter::getVoltage(extEMValue, phase) / 100.0, -1,
-            extendedStateRetain);
-      }
-      if (ElectricityMeter::isCurrentUsed(extEMValue)) {
-        mqtt->publishDouble(
-            (phaseTopic / "current").c_str(),
-            ElectricityMeter::getCurrent(extEMValue, phase) / 1000.0, -1,
-            extendedStateRetain, 3);
-      }
-      if (ElectricityMeter::isPowerActiveUsed(extEMValue)) {
-        mqtt->publishDouble(
-            (phaseTopic / "power_active").c_str(),
-            ElectricityMeter::getPowerActive(extEMValue, phase) / 100000.0, -1,
-            extendedStateRetain, 3);
-      }
-      if (ElectricityMeter::isPowerReactiveUsed(extEMValue)) {
-        mqtt->publishDouble(
-            (phaseTopic / "power_reactive").c_str(),
-            ElectricityMeter::getPowerReactive(extEMValue, phase) / 100000.0,
-            -1, extendedStateRetain, 3);
-      }
-      if (ElectricityMeter::isPowerApparentUsed(extEMValue)) {
-        mqtt->publishDouble(
-            (phaseTopic / "power_apparent").c_str(),
-            ElectricityMeter::getPowerApparent(extEMValue, phase) / 100000.0,
-            -1, extendedStateRetain, 3);
-      }
+      auto publish = [&](const char *name, double value, int precision) {
+        if (isfinite(value)) {
+          mqtt->publishDouble((phaseTopic / name).c_str(), value, -1,
+                              extendedStateRetain, precision);
+        }
+      };
+      publish("voltage",
+              ElectricityMeter::readVoltageV(extEMValue, phase), 2);
+      publish("current",
+              ElectricityMeter::readCurrentA(extEMValue, phase), 3);
+      publish("power_active",
+              ElectricityMeter::readPowerActiveW(extEMValue, phase), 3);
+      publish("power_apparent",
+              ElectricityMeter::readPowerApparentVA(extEMValue, phase), 3);
+      publish("power_reactive",
+              ElectricityMeter::readPowerReactiveVar(extEMValue, phase), 3);
       if (ElectricityMeter::isPowerFactorUsed(extEMValue)) {
         mqtt->publishDouble(
             (phaseTopic / "power_factor").c_str(),

@@ -36,6 +36,37 @@ sketch. `enableSupLan()` is required to advertise the capability used by Server
 Stream, even though this handle receives its data through SRPC. The flag itself
 does not grant access to the configured ChannelId.
 
+## Reading without a handle
+
+For many read-only channels, omit the global `ServerRemoteChannel` and use
+the same cache directly. Keep the SupLAN and TLS setup above.
+
+```cpp
+#include <supla/channels/server_stream.h>
+
+void printTemperature(uint32_t id) {
+  const double value = Supla::ServerStream::state(id).temperature();
+  if (isfinite(value)) Serial.printf("%.2f C\n", value);
+  else Serial.println("temperature unavailable");
+}
+
+// Call once in setup(), before begin().
+bool subscribeThermometer() {
+  Supla::ServerStream::onUpdate(printTemperature);
+  return Supla::ServerStream::subscribe(THERMOMETER_CHANNEL_ID);
+}
+```
+
+A successful call records demand in RAM for this boot. Check
+`Supla::ServerStream::accessStatus(id)` for authorization. The single callback
+runs in the device loop and sees the latest state, including loss of availability.
+Several updates may coalesce. You can also read `state(id)` without a callback.
+
+Repeated subscriptions to the same ID share one declaration.
+`Supla::ServerStream::unsubscribe(id)` removes that declaration locally.
+Independent handles keep their access. The server may continue sending updates
+until disconnect.
+
 ## Output and availability
 
 The five-second print reads the cached snapshot; it does **not** poll the Server

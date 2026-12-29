@@ -3,8 +3,9 @@
 #include "server_stream_backend.h"
 #ifndef ARDUINO_ARCH_AVR
 #include <supla/channels/channel_handle.h>
+#include <supla/channels/server_stream.h>
 #include <supla/protocol/supla_srpc.h>
-#include <new>
+#include <supla/suplan/bootstrap.h>
 namespace Supla {
 namespace Device {
 ServerStreamBackend::ServerStreamBackend(RemoteChannelManager *manager,
@@ -13,35 +14,40 @@ ServerStreamBackend::~ServerStreamBackend() {
   if (manager_) manager_->unregisterBackend(RemoteDelivery::ServerStream);
   if (slots_) {
     for (auto resource : slots_->resources) delete resource;
-    for (auto intent : slots_->intents) delete intent;
+    if (slots_->intents) {
+      for (auto intent : slots_->intents->entries) delete intent;
+      delete slots_->intents;
+    }
     delete slots_;
   }
 }
-bool ServerStreamBackend::allocateSlots() {
-  if (!slots_) slots_ = new (std::nothrow) Slots;
-  return slots_ != nullptr;
-}
 void ServerStreamBackend::trimSlots() {
   if (!slots_) return;
+  if (slots_->intents) {
+    for (auto intent : slots_->intents->entries) if (intent) return;
+    delete slots_->intents;
+    slots_->intents = nullptr;
+  }
   for (auto resource : slots_->resources) if (resource) return;
-  for (auto intent : slots_->intents) if (intent) return;
   delete slots_;
   slots_ = nullptr;
 }
 ConsumeIntent ServerStreamBackend::intentAt(int index) {
-  return slots_ && slots_->intents[index]
-      ? slots_->intents[index]->intent(RemoteDelivery::ServerStream,
-          resourceAt(slots_->intents[index]->resourceSlot).channelId)
-      : ConsumeIntent{};
+  if (!slots_ || !slots_->intents) return {};
+  auto entry = slots_->intents->entries[index];
+  return entry ? entry->intent(RemoteDelivery::ServerStream,
+                               resourceAt(entry->resourceSlot).channelId)
+               : ConsumeIntent{};
 }
 RemoteChannelResource &ServerStreamBackend::resourceAt(int index) {
   return slots_ && slots_->resources[index] ? *slots_->resources[index]
                                            : emptyResource_;
 }
 bool ServerStreamBackend::allocateResource(int index) {
-  if (!allocateSlots()) return false;
+  if (!slots_) slots_ = allocateSupLan<Slots>();
+  if (!slots_) return false;
   if (!slots_->resources[index])
-    slots_->resources[index] = new (std::nothrow) Resource;
+    slots_->resources[index] = allocateSupLan<Resource>();
   if (!slots_->resources[index]) trimSlots();
   return slots_ && slots_->resources[index];
 }
@@ -54,22 +60,32 @@ void ServerStreamBackend::clearResource(int index) {
 bool ServerStreamBackend::storeIntent(int index, const ConsumeIntent &intent,
                                       uint16_t resourceSlot) {
   if (!intent.consumerId) {
-    if (slots_) {
-      delete slots_->intents[index];
-      slots_->intents[index] = nullptr;
+    if (slots_ && slots_->intents) {
+      delete slots_->intents->entries[index];
+      slots_->intents->entries[index] = nullptr;
       trimSlots();
     }
     return true;
   }
-  if (!allocateSlots()) return false;
-  if (!slots_->intents[index])
-    slots_->intents[index] = new (std::nothrow) ChannelConsumer;
-  if (!slots_->intents[index]) return false;
-  slots_->intents[index]->assign(intent, resourceSlot);
+  // The manager allocates a resource before storing its first intent.
+  if (!slots_) return false;
+  if (!slots_->intents) slots_->intents = allocateSupLan<Intents>();
+  if (!slots_->intents) return false;
+  auto &entry = slots_->intents->entries[index];
+  if (!entry) entry = allocateSupLan<ChannelConsumer>();
+  if (!entry) {
+    trimSlots();
+    return false;
+  }
+  entry->assign(intent, resourceSlot);
   return true;
 }
 void ServerStreamBackend::invalidate(Resource *resource) {
-  if (resource->hasSnapshot) ChannelHandle::observationsChanged();
+  if (resource->hasSnapshot) {
+    ChannelHandle::observationsChanged();
+    if (resource->directStream)
+      ServerStream::detail::notify(resource->channelId);
+  }
   resource->effective = 0;
   resource->hasSnapshot = false;
   // Generation 0 fences borrowed views immediately. A later admitted snapshot
@@ -102,6 +118,8 @@ void ServerStreamBackend::ensureCompleted(RemoteChannelResource &entry,
     resource.interest = Interest::Granted;
     if (resource.hasSnapshot) {
       resource.effective = SupLan::kPermissionRead;
+      if (resource.directStream)
+        ServerStream::detail::notify(resource.channelId);
       ChannelHandle::observationsChanged();
     }
   } else if (result.Result == SUPLA_SUPLAN_RESULT_OK &&
@@ -145,6 +163,8 @@ bool ServerStreamBackend::receive(const TSD_SuplaRemoteChannelState &state,
       resource->interest = Interest::Granted;
       resource->effective = SupLan::kPermissionRead;
       resource->approval = SUPLA_SUPLAN_ACCESS_STATUS_GRANTED;
+      if (resource->directStream)
+        ServerStream::detail::notify(resource->channelId);
     }
     return true;
   }
@@ -156,8 +176,11 @@ size_t ServerStreamBackend::allocatedBytes() const {
     bytes += sizeof(*slots_);
     for (auto resource : slots_->resources)
       if (resource) bytes += sizeof(Resource);
-    for (auto intent : slots_->intents)
-      if (intent) bytes += sizeof(ChannelConsumer);
+    if (slots_->intents) {
+      bytes += sizeof(Intents);
+      for (auto intent : slots_->intents->entries)
+        if (intent) bytes += sizeof(ChannelConsumer);
+    }
   }
   return bytes;
 }

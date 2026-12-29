@@ -72,7 +72,7 @@ struct RemoteChannelResource {
       : access(RemoteAccess::PENDING), permissions(0), manualPermissions(0),
         effective(0), approval(0), approvalPermissions(0), hasSnapshot(false),
         ensureAttempted(false), manualAttempted(false),
-        continuityPending(false), leaseExpired(false) {}
+        continuityPending(false), leaseExpired(false), directStream(false) {}
   // A full enum byte avoids old-GCC narrow-enum warnings and fits in the
   // resource's existing tail padding without enlarging the cache slot.
   RemoteAccess access;
@@ -87,6 +87,7 @@ struct RemoteChannelResource {
   uint8_t continuityPending : 1;
   // Expiry latch and one diagnostic per lease, no second cache.
   mutable uint8_t leaseExpired : 1;
+  uint8_t directStream : 1;
   SupLan::ResourceId resource() const {
     return {SupLan::kResourceTypeChannel, channelId};
   }
@@ -145,15 +146,20 @@ class RemoteChannelManager {
       alignof(void *);
   explicit RemoteChannelManager(RemoteAccessPort *access)
       : access_(access), admissionExhausted_(false), ensurePending_(false),
-        approvalRefreshArmed_(false), ensurePermissions_(0) {}
+        approvalRefreshArmed_(false), ensurePermissions_(0),
+        streamRetryArmed_(false) {}
   RemoteChannelManager(const RemoteChannelManager &) = delete;
   RemoteChannelManager &operator=(const RemoteChannelManager &) = delete;
   // Adapters must outlive registration and unregister before destroying slots.
   bool registerBackend(RemoteDelivery delivery, RemoteChannelBackend *backend);
   void unregisterBackend(RemoteDelivery delivery);
+  static RemoteChannelManager *current();
   bool supports(RemoteDelivery delivery) const;
   bool consume(const ConsumeIntent &intent, uint16_t *slotHint = nullptr);
   void remove(uint32_t consumerId);
+  void streamAllocationFailed();
+  bool streamAllocationPending() const { return streamRetryArmed_; }
+  void setDirectStream(uint32_t id, bool enabled);
   void iterate(uint32_t nowMs);
   ChannelState state(RemoteChannelKey key, uint32_t nowMs);
   RemoteAccess access(RemoteChannelKey key);
@@ -200,6 +206,11 @@ class RemoteChannelManager {
 
  private:
   RemoteChannelBackend *backend(RemoteDelivery delivery) const;
+  RemoteChannelBackend *prepare(RemoteDelivery delivery);
+  RemoteChannelResource *acquire(RemoteChannelKey key,
+                                 RemoteChannelBackend *adapter,
+                                 uint16_t *slot);
+  void reconcileSlot(RemoteDelivery delivery, int slot);
   void demand(RemoteChannelResource *resource, RemoteDelivery delivery);
   // Local and unset dependencies release their token on every pass. The
   // filter proves most of them absent without scanning every consumer slot:
@@ -233,6 +244,8 @@ class RemoteChannelManager {
   uint8_t ensurePending_ : 1;
   uint8_t approvalRefreshArmed_ : 1;
   uint8_t ensurePermissions_ : 3;
+  uint8_t streamRetryArmed_ : 1;
+  uint8_t streamFailureTick_ = 0;
 };
 static_assert(sizeof(RemoteChannelResource) <= 52,
               "Common snapshot state exceeded its extraction baseline");

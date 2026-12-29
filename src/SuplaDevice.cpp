@@ -5,6 +5,7 @@
 
 #include <supla/crypto.h>
 #include <supla/channels/channel_handle.h>
+#include <supla/channels/server_stream.h>
 
 #include <stddef.h>
 #include <stdio.h>
@@ -1112,6 +1113,7 @@ void SuplaDeviceClass::iterateAlwaysElements(uint32_t _millis) {
   SUPLA_LOOP_STAGE(kChannelHandles);
 #ifndef ARDUINO_ARCH_AVR
   Supla::ChannelHandle::iterateAll();
+  Supla::ServerStream::detail::dispatch();
 #endif
   SUPLA_LOOP_STAGE(kStateStorage);
   // Iterate all elements and saves state

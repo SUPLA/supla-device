@@ -61,11 +61,13 @@ class ServerStreamBackend : public RemoteChannelBackend {
   struct Resource : RemoteChannelResource {
     Interest interest = Interest::None;
   };
+  struct Intents {
+    ChannelConsumer *entries[SUPLA_SERVER_STREAM_MAX_CONSUMERS] = {};
+  };
   struct Slots {
     Resource *resources[SUPLA_SERVER_STREAM_MAX_CHANNELS] = {};
-    ChannelConsumer *intents[SUPLA_SERVER_STREAM_MAX_CONSUMERS] = {};
+    Intents *intents = nullptr;
   };
-  bool allocateSlots();
   void trimSlots();
   void invalidate(Resource *resource);
   RemoteChannelManager *manager_;

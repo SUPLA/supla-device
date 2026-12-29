@@ -3416,9 +3416,12 @@ bool Supla::Protocol::SuplaSrpc::prepareServerStream(
   }
   if (serverStream && !serverStream->attachedTo(manager)) return false;
   if (!serverStream) {
-    serverStream =
-        new (std::nothrow) Device::ServerStreamBackend(manager, this);
-    if (!serverStream) return false;
+    serverStream = Device::allocateSupLan<Device::ServerStreamBackend>(
+        manager, this);
+    if (!serverStream) {
+      manager->streamAllocationFailed();
+      return false;
+    }
     if (!manager->registerBackend(RemoteDelivery::ServerStream, serverStream)) {
       delete serverStream;
       serverStream = nullptr;

@@ -5,6 +5,9 @@
 #include <supla/suplan/suplan_server_identity.h>
 #ifndef ARDUINO_ARCH_AVR
 #include <supla/channels/channel_handle.h>
+#include <supla/channels/server_stream.h>
+#include <supla/protocol/protocol_layer.h>
+#include <supla/time.h>
 #include <string.h>
 #include <inttypes.h>
 #include <supla/log_wrapper.h>
@@ -35,6 +38,13 @@ bool sameResource(const SupLan::ResourceId &a, const SupLan::ResourceId &b) {
 }
 }  // namespace
 
+RemoteChannelManager *RemoteChannelManager::current() {
+  for (auto layer = Protocol::ProtocolLayer::first(); layer;
+       layer = layer->next()) {
+    if (auto resources = layer->remoteChannels()) return resources;
+  }
+  return nullptr;
+}
 RemoteChannelBackend *RemoteChannelManager::backend(RemoteDelivery mode) const {
   for (int i = 0; i < 2; ++i)
     if (kDeliveries[i] == mode) return backends_[i];
@@ -108,6 +118,85 @@ RemoteChannelResource *RemoteChannelManager::findResource(
   }
   return nullptr;
 }
+void RemoteChannelManager::streamAllocationFailed() {
+  streamFailureTick_ = static_cast<uint8_t>(millis() >> 8);
+  streamRetryArmed_ = true;
+}
+RemoteChannelBackend *RemoteChannelManager::prepare(RemoteDelivery delivery) {
+  auto adapter = backend(delivery);
+  if (!adapter && delivery == RemoteDelivery::ServerStream && streamRetryArmed_)
+    return nullptr;
+  if (!adapter && access_ &&
+      access_->prepareBackend(static_cast<uint8_t>(delivery), this))
+    adapter = backend(delivery);
+  return adapter;
+}
+RemoteChannelResource *RemoteChannelManager::acquire(
+    RemoteChannelKey key, RemoteChannelBackend *adapter, uint16_t *slot) {
+  if (auto resource = findResource(key, slot)) return resource;
+  if (key.delivery == RemoteDelivery::ServerStream && streamRetryArmed_)
+    return nullptr;
+  for (int i = 0; i < adapter->capacity(); ++i) {
+    if (adapter->resourceAt(i).used()) continue;
+    if (nextGeneration_ == UINT32_MAX) return nullptr;
+    if (!adapter->allocateResource(i)) {
+      if (key.delivery == RemoteDelivery::ServerStream)
+        streamAllocationFailed();
+      return nullptr;
+    }
+    auto &resource = adapter->resourceAt(i);
+    *slot = static_cast<uint16_t>(i);
+    resource.generation = ++nextGeneration_;
+    resource.channelId = key.channelId;
+    return &resource;
+  }
+  // A full table can only admit new direct demand after a slot release.
+  return nullptr;
+}
+void RemoteChannelManager::setDirectStream(uint32_t id, bool enabled) {
+  const RemoteChannelKey key{id, RemoteDelivery::ServerStream};
+  uint16_t slot = 0;
+  if (!enabled) {
+    auto resource = findResource(key, &slot);
+    if (!resource || !resource->directStream) return;
+    if (resource->hasSnapshot) ServerStream::detail::notify(id);
+    resource->directStream = false;
+    retryDeferredConsumers();
+    reconcileSlot(key.delivery, slot);
+    return;
+  }
+  const auto scope = acceptedReferenceIdentity();
+  if (!id || id > INT32_MAX || (scope && scope->scopeFenced())) return;
+  auto adapter = prepare(key.delivery);
+  if (!adapter) return;
+  auto resource = acquire(key, adapter, &slot);
+  if (!resource || resource->directStream) return;
+  resource->directStream = true;
+  reconcileSlot(key.delivery, slot);
+  // A handle may already own the snapshot. No new ENSURE follows in that case.
+  if (resource->hasSnapshot && (resource->effective & SupLan::kPermissionRead))
+    ServerStream::detail::notify(id);
+}
+void RemoteChannelManager::reconcileSlot(RemoteDelivery delivery, int slot) {
+  auto adapter = backend(delivery);
+  auto &resource = adapter->resourceAt(slot);
+  const auto previous = resource.manualPermissions;
+  demand(&resource, delivery);
+  if (resource.permissions) {
+    if (previous != resource.manualPermissions)
+      resource.manualAttempted = false;
+    adapter->reconcileResource(resource);
+    return;
+  }
+  if (ensurePending_ &&
+      ensureResource_ == RemoteChannelKey{resource.channelId, delivery}) {
+    if (access_) access_->cancelEnsure();
+    ensurePending_ = false;
+    ensureNextMs_ = 0;
+  }
+  adapter->releaseResource(resource);
+  adapter->clearResource(slot);
+}
 bool RemoteChannelManager::consume(const ConsumeIntent &intent,
                                    uint16_t *slotHint) {
   const auto scope = acceptedReferenceIdentity();
@@ -118,10 +207,7 @@ bool RemoteChannelManager::consume(const ConsumeIntent &intent,
       !intent.permissions || (intent.permissions & ~7)) return false;
   if (intent.delivery == RemoteDelivery::ServerStream &&
       intent.permissions != SupLan::kPermissionRead) return false;
-  auto adapter = backend(intent.delivery);
-  if (!adapter && access_ &&
-      access_->prepareBackend(static_cast<uint8_t>(intent.delivery), this))
-    adapter = backend(intent.delivery);
+  auto adapter = prepare(intent.delivery);
   if (!adapter) return false;
   // Steady state: an owner re-asserts its unchanged intent on every pass. It
   // holds exactly one contribution, so no other backend needs a scan.
@@ -184,42 +270,29 @@ bool RemoteChannelManager::consume(const ConsumeIntent &intent,
     admissionExhausted_ = true;
     return false;
   }
+  // Even a cached stream needs a new consumer entry for a new handle.
+  const bool stream = intent.delivery == RemoteDelivery::ServerStream;
+  if (stream && streamRetryArmed_) return false;
   uint16_t resourceSlot = 0;
-  auto resource = findResource({intent.resource.id, intent.delivery},
-                               &resourceSlot);
+  auto resource = acquire({intent.resource.id, intent.delivery}, adapter,
+                          &resourceSlot);
   if (!resource) {
-    for (int i = 0; i < adapter->capacity(); ++i) {
-      if (!adapter->resourceAt(i).used()) {
-        if (nextGeneration_ == UINT32_MAX) return false;
-        if (!adapter->allocateResource(i)) {
-          admissionExhausted_ = true;
-          return false;
-        }
-        resource = &adapter->resourceAt(i);
-        resourceSlot = static_cast<uint16_t>(i);
-        resource->generation = ++nextGeneration_;
-        resource->channelId = intent.resource.id;
-        break;
-      }
-    }
-  }
-  if (!resource) {
-    admissionExhausted_ = true;
+    if (!stream || !streamRetryArmed_) admissionExhausted_ = true;
     return false;
   }
   if (!adapter->storeIntent(slot, intent, resourceSlot)) {
     // No consumer owns a freshly allocated entry yet.
     if (!resource->permissions) adapter->clearResource(resourceSlot);
-    admissionExhausted_ = true;
+    if (stream) {
+      streamAllocationFailed();
+    } else {
+      admissionExhausted_ = true;
+    }
     return false;
   }
   hint = static_cast<uint16_t>(slot);
   noteConsumer(intent.consumerId);
-  const uint8_t previous = resource->manualPermissions;
-  demand(resource, intent.delivery);
-  if (previous != resource->manualPermissions)
-    resource->manualAttempted = false;
-  adapter->reconcileResource(*resource);
+  reconcileSlot(intent.delivery, resourceSlot);
   return true;
 }
 void RemoteChannelManager::remove(uint32_t consumerId) {
@@ -252,20 +325,7 @@ void RemoteChannelManager::remove(uint32_t consumerId) {
     for (int i = 0; i < adapter->capacity(); ++i) {
       auto &resource = adapter->resourceAt(i);
       if (!resource.used()) continue;
-      demand(&resource, kDeliveries[mode]);
-      if (!resource.permissions) {
-        if (ensurePending_ &&
-            ensureResource_ == RemoteChannelKey{resource.channelId,
-                                                kDeliveries[mode]}) {
-          if (access_) access_->cancelEnsure();
-          ensurePending_ = false;
-          ensureNextMs_ = 0;
-        }
-        adapter->releaseResource(resource);
-        adapter->clearResource(i);
-      } else {
-        adapter->reconcileResource(resource);
-      }
+      reconcileSlot(kDeliveries[mode], i);
     }
   }
 }
@@ -273,6 +333,7 @@ void RemoteChannelManager::invalidateServerScope() {
   if (ensurePending_ && access_) access_->cancelEnsure();
   ensurePending_ = false;
   ensureNextMs_ = 0;
+  ServerStream::detail::reconcile(this, false);
   for (auto adapter : backends_) {
     if (!adapter) continue;
     for (int i = 0; i < adapter->consumerCapacity(); ++i) {
@@ -284,8 +345,9 @@ void RemoteChannelManager::invalidateServerScope() {
 }
 void RemoteChannelManager::demand(RemoteChannelResource *resource,
                                   RemoteDelivery delivery) {
-  resource->permissions = 0;
-  resource->manualPermissions = 0;
+  resource->permissions = resource->directStream ? SupLan::kPermissionRead : 0;
+  resource->manualPermissions = resource->permissions;
+  if (resource->directStream) return;  // STREAM only permits READ.
   auto adapter = backend(delivery);
   for (int i = 0; i < adapter->consumerCapacity(); ++i) {
     const auto intent = adapter->intentAt(i);
@@ -312,6 +374,13 @@ bool RemoteChannelManager::usable(RemoteChannelKey key,
       resource.generation && adapter->fresh(resource, nowMs);
 }
 void RemoteChannelManager::iterate(uint32_t nowMs) {
+  // Share one cooldown across all stream allocations. Five 256 ms ticks
+  // guarantee at least one second even at the end of the first tick.
+  if (streamRetryArmed_ &&
+      static_cast<uint8_t>((millis() >> 8) - streamFailureTick_) >= 5) {
+    streamRetryArmed_ = false;
+    retryDeferredConsumers();
+  }
   // Allocation can fail transiently (e.g. a dynamic backend). Keep retrying
   // unsuccessful demand even if no pool/identity revision changed.
   const bool retryAdmission = admissionExhausted_;
@@ -342,6 +411,7 @@ void RemoteChannelManager::iterate(uint32_t nowMs) {
     dependencyIdentityRevision_ = identityRevision;
     dependencyTopology_ = topology;
     dependencyAdmission_ = admission;
+    ServerStream::detail::reconcile(this);
     for (auto element = Element::begin(); element; element = element->next()) {
       if (element->getChannelNumber() >= 0 ||
           element->getSecondaryChannelNumber() >= 0)

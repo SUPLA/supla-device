@@ -10,7 +10,6 @@
 #include <supla/element.h>
 #include <supla/local_action.h>
 #include <supla/events.h>
-#include <supla/protocol/protocol_layer.h>
 #include <supla/channels/remote_channel_manager.h>
 #include <supla/time.h>
 #include <suplan/suplan_data.h>
@@ -122,11 +121,7 @@ void ChannelHandle::deactivate() {
   DeleteActionsHandledBy(this);
 }
 Device::RemoteChannelManager *ChannelHandle::manager() const {
-  for (auto layer = Protocol::ProtocolLayer::first(); layer;
-       layer = layer->next()) {
-    if (auto resources = layer->remoteChannels()) return resources;
-  }
-  return nullptr;
+  return Device::RemoteChannelManager::current();
 }
 Channel *ChannelHandle::localChannel() {
   return reconcile();

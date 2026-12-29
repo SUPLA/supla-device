@@ -6,6 +6,7 @@
 #include <network_client_mock.h>
 #include <simple_time.h>
 #include <srpc_mock.h>
+#include <supla/channels/server_stream.h>
 #include <supla/channels/server_stream_backend.h>
 #include <supla/channels/channel.h>
 #include <supla/protocol/supla_srpc.h>
@@ -13,6 +14,7 @@
 #include <supla/events.h>
 #include <supla/element.h>
 #include <supla/storage/key_value.h>
+#include <supla/suplan/bootstrap.h>
 #include <supla/suplan/owned_stack.h>
 #include <suplan_bootstrap_port.h>
 #include <cstring>
@@ -47,6 +49,7 @@ class StreamSrpc : public Protocol::SuplaSrpc {
   ~StreamSrpc() override { srpc = nullptr; }
 };
 using Stack = Device::OwnedSupLanStack<SupLan::OpenSslCryptoPort, BootstrapUdp>;
+namespace Direct = Supla::ServerStream;
 class ServerStream : public testing::Test {
  protected:
   ServerStream() : protocol(&device) {
@@ -76,6 +79,8 @@ class ServerStream : public testing::Test {
         });
   }
   ~ServerStream() override {
+    Direct::onUpdate(nullptr);
+    Direct::unsubscribe(1001);
     stack.reset();
     device.use(nullptr);
   }
@@ -96,6 +101,7 @@ class ServerStream : public testing::Test {
     if (ms) time.advance(ms);
     ChannelHandle::iterateAll();
     manager()->iterate(time.value);
+    Direct::detail::dispatch();
   }
   void dispatch(int call, void *data, void *connection = nullptr,
                 uint8_t version = SUPLA_SUPLAN_MIN_PROTO_VERSION) {
@@ -147,6 +153,190 @@ class ServerStream : public testing::Test {
   Protocol::SupLan *lan = nullptr;
   std::vector<TDS_SuplaEnsureResourceAccess> requests;
 };
+TEST_F(ServerStream, DirectDemandRetriesAfterStreamAllocationFailures) {
+  // Start close to the byte-sized retry clock wrap.
+  time.advance(65000);
+  tick();
+  Device::failSupLanAllocationAfter(0);
+  EXPECT_TRUE(Direct::subscribe(1001));
+  Device::failSupLanAllocationAfter(-1);
+  tick(1000);
+  EXPECT_EQ(protocol.serverStreamAllocatedBytes(), 0U);
+  EXPECT_EQ(Direct::accessStatus(1001), ChannelAccessStatus::RESOURCE_LIMIT);
+  EXPECT_TRUE(requests.empty());
+
+  // Allow the backend, then fail its slot table.
+  Device::failSupLanAllocationAfter(1);
+  tick(300);
+  Device::failSupLanAllocationAfter(-1);
+  EXPECT_GT(protocol.serverStreamAllocatedBytes(), 0U);
+  tick(1000);
+  EXPECT_TRUE(requests.empty());
+
+  // Allow the table, then fail the first resource.
+  Device::failSupLanAllocationAfter(1);
+  tick(300);
+  Device::failSupLanAllocationAfter(-1);
+  tick(1000);
+  EXPECT_TRUE(requests.empty());
+  tick(300);
+  ASSERT_EQ(requests.size(), 1U);
+  reply();
+  publish(snapshot());
+  EXPECT_EQ(Direct::accessStatus(1001), ChannelAccessStatus::AUTHORIZED);
+  EXPECT_DOUBLE_EQ(Direct::state(1001).temperature(), 21);
+}
+
+TEST_F(ServerStream, HandleRetriesIntentAllocationOnSharedStream) {
+  ASSERT_TRUE(Direct::subscribe(1001));
+  tick();
+  reply();
+  publish(snapshot());
+  const auto directBytes = protocol.serverStreamAllocatedBytes();
+
+  // Fail the intent table first, then the consumer inside a fresh table.
+  for (int budget : {0, 1}) {
+    ServerRemoteChannel handle(1001);
+    Device::failSupLanAllocationAfter(budget);
+    tick();
+    Device::failSupLanAllocationAfter(-1);
+    EXPECT_EQ(manager()->consumerCount(), 0);
+    EXPECT_EQ(protocol.serverStreamAllocatedBytes(), directBytes);
+    EXPECT_DOUBLE_EQ(Direct::state(1001).temperature(), 21);
+
+    // Another handle must respect the same cooldown even on a cache hit.
+    ServerRemoteChannel other(1001);
+    tick(1000);
+    EXPECT_EQ(manager()->consumerCount(), 0);
+    tick(300);
+    tick();  // Handles observe the new admission generation on the next pass.
+    EXPECT_EQ(manager()->consumerCount(), 2);
+    EXPECT_DOUBLE_EQ(handle.state().temperature(), 21);
+    EXPECT_DOUBLE_EQ(other.state().temperature(), 21);
+    EXPECT_EQ(requests.size(), 1U);
+  }
+  EXPECT_EQ(protocol.serverStreamAllocatedBytes(), directBytes);
+}
+
+TEST_F(ServerStream, DirectSubscriptionObservesExistingSnapshotOnce) {
+  ServerRemoteChannel handle(1001);
+  tick();
+  reply();
+  publish(snapshot());
+  static int updates;
+  updates = 0;
+  Direct::onUpdate([](uint32_t id) {
+    EXPECT_DOUBLE_EQ(Direct::state(id).temperature(), 21);
+    ++updates;
+  });
+  ASSERT_TRUE(Direct::subscribe(1001));
+  EXPECT_EQ(updates, 0);
+  tick();
+  EXPECT_EQ(updates, 1);
+  ASSERT_TRUE(Direct::subscribe(1001));
+  tick();
+  EXPECT_EQ(updates, 1);
+  EXPECT_EQ(requests.size(), 1U);
+}
+
+TEST_F(ServerStream, DirectDemandSurvivesDisconnectWithoutConsumer) {
+  protocol.lost();
+  EXPECT_FALSE(Direct::subscribe(0));
+  EXPECT_FALSE(Direct::subscribe(UINT32_MAX));
+  ASSERT_TRUE(Direct::subscribe(1001));
+  ASSERT_TRUE(Direct::subscribe(1001));
+  EXPECT_TRUE(Direct::isSubscribed(1001));
+  EXPECT_EQ(Direct::accessStatus(1001),
+            ChannelAccessStatus::IDENTITY_UNRESOLVED);
+  tick();
+  EXPECT_TRUE(requests.empty());
+  EXPECT_FALSE(Direct::state(1001).available());
+  protocol.connected(&transport);
+  bootstrap();
+  manager()->serverReconnected();
+  tick();
+  ASSERT_EQ(requests.size(), 1U);
+  EXPECT_EQ(requests[0].Flags, SUPLA_SUPLAN_ENSURE_ACCESS_FLAG_ALLOW_APPROVAL);
+  EXPECT_EQ(manager()->consumerCount(), 0);
+  EXPECT_EQ(manager()->resourceCount(), 1);
+  static int updates;
+  updates = 0;
+  Direct::onUpdate([](uint32_t id) {
+    EXPECT_EQ(id, 1001U);
+    ++updates;
+  });
+  publish(snapshot());
+  tick();
+  EXPECT_EQ(updates, 0);
+  reply();
+  tick();
+  EXPECT_EQ(updates, 1);
+  EXPECT_EQ(Direct::accessStatus(1001), ChannelAccessStatus::AUTHORIZED);
+  EXPECT_DOUBLE_EQ(Direct::state(1001).temperature(), 21);
+  publish(snapshot(1001, 23));
+  publish(snapshot(1001, 24));
+  tick();
+  EXPECT_EQ(updates, 2);
+  EXPECT_DOUBLE_EQ(Direct::state(1001).temperature(), 24);
+  auto offline = snapshot();
+  offline.Channel.Offline = 1;
+  publish(offline);
+  tick();
+  EXPECT_EQ(updates, 3);
+  EXPECT_FALSE(Direct::state(1001).available());
+  publish(snapshot());
+  tick();
+  EXPECT_EQ(updates, 4);
+  protocol.lost();
+  tick();
+  EXPECT_EQ(updates, 5);
+  EXPECT_FALSE(Direct::state(1001).available());
+  protocol.connected(&transport);
+  bootstrap();
+  manager()->serverReconnected();
+  tick(1000);
+  ASSERT_EQ(requests.size(), 2U);
+  reply();
+  Direct::onUpdate([](uint32_t id) {
+    EXPECT_DOUBLE_EQ(Direct::state(id).temperature(), 25);
+    Direct::unsubscribe(id);
+  });
+  publish(snapshot(1001, 25));
+  tick();
+  EXPECT_FALSE(Direct::isSubscribed(1001));
+  EXPECT_EQ(manager()->resourceCount(), 0);
+  publish(snapshot());
+  EXPECT_FALSE(Direct::state(1001).available());
+}
+
+TEST_F(ServerStream, DirectAndHandleReleaseIndependently) {
+  ASSERT_TRUE(Direct::subscribe(1001));
+  tick();
+  const auto directBytes = protocol.serverStreamAllocatedBytes();
+  {
+    ServerRemoteChannel handle(1001);
+    tick();
+    ASSERT_EQ(requests.size(), 1U);
+    reply();
+    publish(snapshot());
+    Direct::unsubscribe(1001);
+    EXPECT_FALSE(Direct::state(1001).available());
+    EXPECT_DOUBLE_EQ(handle.state().temperature(), 21);
+    ASSERT_TRUE(Direct::subscribe(1001));
+    EXPECT_GT(protocol.serverStreamAllocatedBytes(), directBytes);
+  }
+  EXPECT_EQ(protocol.serverStreamAllocatedBytes(), directBytes);
+  EXPECT_EQ(manager()->consumerCount(), 0);
+  EXPECT_DOUBLE_EQ(Direct::state(1001).temperature(), 21);
+  EXPECT_EQ(requests.size(), 1U);
+  auto borrowed = Direct::state(1001);
+  manager()->invalidateServerScope();
+  EXPECT_FALSE(borrowed.available());
+  EXPECT_EQ(manager()->resourceCount(), 0);
+  tick();
+  EXPECT_EQ(requests.size(), 2U);
+}
+
 TEST_F(ServerStream, ExplicitReadOnlySharedSnapshotWithoutUdpOrPeer) {
   EXPECT_EQ(protocol.serverStreamAllocatedBytes(), 0U);
   ServerRemoteChannel a(1001), b(1001);

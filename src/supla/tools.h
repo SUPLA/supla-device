@@ -20,6 +20,8 @@ void float2DoublePacked(float number, uint8_t *bar, int byteOrder = LSBFIRST);
 /**
  * Converts double from packed two float to float.
  *
+ * @param bar (array)
+ *
  * @return float
  */
 float doublePacked2float(uint8_t *bar);
@@ -28,6 +30,12 @@ float doublePacked2float(uint8_t *bar);
  * Adjust range from variable.
  * The calculation uses integer arithmetic 
  * and requires inMax != inMin to avoid division by zero.
+ *
+ * @param input
+ * @param inMin
+ * @param inMax
+ * @param outMin
+ * @param outMax
  *
  * @return outMin + (input - inMin) * (outMax - outMin) / (inMax - inMin)
  */
@@ -40,6 +48,9 @@ int64_t adjustRange(int64_t input,
 /**
  * Check all bytes in the specified memory region are zero.
  *
+ * @param array
+ * @param arraySize
+ *
  * @return true if array is empty
  */
 bool isArrayEmpty(void* array, size_t arraySize);
@@ -51,6 +62,11 @@ bool isArrayEmpty(void* array, size_t arraySize);
  * separator, or: (3 * inputLength) bytes long with separator.
  * Trailing '\0' is added.
  *
+ * @param input (const array)
+ * @param output (array)
+ * @param inputLength
+ * @param separator (char)
+ *
  * @return amount of non-null chars written
  */
 int generateHexString(const void *input,
@@ -61,12 +77,19 @@ int generateHexString(const void *input,
 /**
  * Converts hex byte string value to integer.
  *
+ * @param str (const array)
+ * @param result (array)
+ *
  * @return false when input contains invalid hex characters
  */
 bool hexByteToInt(const char *str, uint8_t *result);
 
 /**
  * Converts hex string to array of bytes.
+ *
+ * @param input (const array)
+ * @param output (array)
+ * @param outputLength
  *
  * @return false when input contains invalid hex characters.
  */
@@ -76,6 +99,10 @@ bool hexStringToArray(const char *input, char *output, int outputLength);
  * Strict decimal parsers. On failure, leave the output unchanged.
  * Length -1 means a null-terminated string.
  *
+ * @param str (const array)
+ * @param value (array)
+ * @param len
+ *
  * @return false when input contains invalid characters.
  */
 bool parseUInt32(const char *str, uint32_t *value, int len = -1);
@@ -84,12 +111,20 @@ bool parseUInt32(const char *str, uint32_t *value, int len = -1);
  * Strict decimal parsers. On failure, leave the output unchanged.
  * Length -1 means a null-terminated string.
  *
+ * @param str (const array)
+ * @param value (array)
+ * @param len
+ *
  * @return false when input contains invalid characters.
  */
 bool parseInt32(const char *str, int32_t *value, int len = -1);
 
 /**
  * Accepts '.' or ',' and truncates excess fractional digits.
+ *
+ * @param str (const array)
+ * @param precision (array)
+ * @param value
  *
  * @return false when input contains invalid characters.
  */
@@ -99,6 +134,9 @@ bool parseFixedPoint(const char *str, int precision, int32_t *value);
  * Converts decimal string value to unsigned integer.
  * This function return 0 on invalid input or overflow.
  *
+ * @param str (const array)
+ * @param len
+ *
  * @return unsigned integer
  */
 uint32_t stringToUInt(const char *str, int len = -1);
@@ -106,6 +144,9 @@ uint32_t stringToUInt(const char *str, int len = -1);
 /**
  * Converts decimal string value to signed integer.
  * This function return 0 on invalid input or overflow.
+ *
+ * @param str (const array)
+ * @param len
  *
  * @return signed integer
  */
@@ -116,12 +157,20 @@ int32_t stringToInt(const char *str, int len = -1);
  * If precision == 2 then "3.1415" -> 314.
  * Decimal digits are truncated rather than rounded.
  *
+ * @param str (const array)
+ * @param precision
+ *
  * @return signed integer
  */
 int32_t floatStringToInt(const char *str, int precision);
 
 /**
  * Converts "230,12,43" string to RGB values.
+ *
+ * @param payload (const array)
+ * @param red
+ * @param green
+ * @param blue
  *
  * @return false on error
  */
@@ -136,6 +185,9 @@ bool stringToColor(const char *payload,
  * Replace %xy with proper byte.
  * If not complete % parameter is found at the end, then it is omitted.
  *
+ * @param buffer (array)
+ * @param size
+ *
  * @return false when invalid hex escape is found
  */
 bool urlDecodeInplace(char *buffer, int size);
@@ -143,20 +195,33 @@ bool urlDecodeInplace(char *buffer, int size);
 /**
  * Encode url string from input to output.
  *
+ * @param input (const array)
+ * @param output (array)
+ * @param outputMaxSize
+ *
  * @return number of non-null bytes added to output
  */
 int urlEncode(const char *input, char *output, int outputMaxSize);
 
 /**
  * Copies input to output without a null terminator.
+ * This works only on format ASCII and that it do case insensitive comparision.
  * Returns the number of bytes copied, or 0 if there is insufficient space.
+ * 
+ * @param output (array)
+ * @param input (const array)
+ * @param maxSize
  *
- * @return size of string
+ * @return size of string or error (-1..1)
  */
 int stringAppend(char *output, const char *input, int maxSize);
 
 /**
  * Compare two character strings.
+ * 
+ * @param s1 (const array)
+ * @param s2 (const array)
+ * @param size
  *
  * @return 0 if strings is the same
  */
@@ -164,35 +229,40 @@ int strncmpInsensitive(const char *s1, const char *s2, int size);
 
 /**
  * Do software reset device.
+ * This method should be implemented in platform specific cpp file.
  */
 void deviceSoftwareReset();
 
 /**
- * Checks support software reset from device.
+ * Checks if a software reset be support from device.
+ * Value returned by this method depends on a platform specific implementation.
  *
- * @return true if device support software reset
+ * @return true or false
  */
 bool isDeviceSoftwareResetSupported();
 
 /**
- * Checks last software reset.
+ * Check if a restart has taken place recently.
+ * Value returned by this method depends on a platform specific implementation.
  *
- * @return true if device be software reset
+ * @return true or false
  */
 bool isLastResetSoft();
 
 /**
- * Checks name of manufacturer.
+ * Get name of a manufacturer.
  *
- * @return name(string) of manufacturer
+ * @param id
+ *
+ * @return string(const char *) name of a manufacturer
  */
 const char *getManufacturer(int16_t id);
 
 namespace Supla {
 
 /**
- * Returns the platform identifier.
- * Returns 0 for unknown or unsupported platforms.
+ * Returns the platform identifier. Returns 0 for unknown or unsupported platforms.
+ * Value returned by this method depends on a platform specific implementation.
  *
  * @return platform identifier
  */
@@ -202,35 +272,47 @@ int getPlatformId();
  * Returns the zero-based position of the single set bit,
  * or -1 if the input does not contain exactly one set bit.
  *
+ * @param value
+ *
  * @return position
  */
 int getBitNumber(uint64_t value);
 
 /**
- * Convert RSSI to signal strength.
+ * Convert RSSI to signal strength: map rssi to 0..100% (rssiZero..-50).
  *
- * @return signal strength
+ * @param rssi
+ * @param rssiZero
+ *
+ * @return signal strength 0..100
  */
 int rssiToSignalStrength(int rssi, int rssiZero = -100);
 
 /**
- * Check last reset power.
+ * Check if there was a last reset power.
+ * Value returned by this method depends on a platform specific implementation.
  *
- * @return true if be last reset power
+ * @return true or false
  */
 bool isLastResetPower();
 
 /**
- * Checks name of relay.
+ * Get name of a relay output's function,
+ * example: SUPLA_CHANNELFNC_POWERSWITCH return string "Power switch".
  *
- * @return name(string) of relay
+ * @param channelFunction
+ *
+ * @return string(const char *) name of a relay output's function
  */
 const char *getRelayChannelName(int channelFunction);
 
 /**
- * Checks name of binary sensor.
+ * Get name of a binary sensor's function,
+ * example: SUPLA_CHANNELFNC_BINARY_SENSOR return string "Binary sensor".
  *
- * @return name(string) of binary sensor
+ * @param channelFunction
+ *
+ * @return string(const char *) name of a binary sensor's function
  */
 const char *getBinarySensorChannelName(int channelFunction);
 

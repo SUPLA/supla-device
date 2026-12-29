@@ -2495,6 +2495,27 @@ TEST_F(ActionTriggerTests, OrdinaryBistableEdgesKeepTurnMasks) {
       &handler, Supla::CONDITIONAL_ON_RELEASE)->isEnabled());
 }
 
+TEST_F(ActionTriggerTests, RebuildIgnoresReleaseRemovedDuringDispatch) {
+  Supla::Control::Button button(10);
+  button.setMulticlickTime(300, true);
+  ActionHandlerMock motor;
+  Supla::Control::ActionTrigger at;
+  button.addAction(Supla::MOVE_DOWN, motor, Supla::CONDITIONAL_ON_PRESS);
+  button.addAction(Supla::DOWN_STOP, motor, Supla::CONDITIONAL_ON_RELEASE);
+  at.attach(button);
+  at.onInit();
+  EXPECT_CALL(motor, handleAction).WillOnce([&](int, int) {
+    Supla::LocalAction::DeleteAction(
+        &button, &motor, Supla::CONDITIONAL_ON_RELEASE, Supla::DOWN_STOP);
+    EXPECT_FALSE(button.isEventAlreadyUsed(
+          Supla::CONDITIONAL_ON_RELEASE, false));
+    at.rebuildForAttachedButton();
+  });
+  button.runAction(Supla::CONDITIONAL_ON_PRESS);
+  EXPECT_EQ(actionTriggerValue(at)->disablesLocalOperation,
+            SUPLA_ACTION_CAP_TURN_ON);
+}
+
 TEST_F(ActionTriggerTests, DirectionalPairDoesNotExemptOtherEdgeHandlers) {
   Supla::Control::Button button(10);
   button.setMulticlickTime(300, true);

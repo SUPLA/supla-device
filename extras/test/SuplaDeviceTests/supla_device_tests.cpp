@@ -767,14 +767,17 @@ TEST_F(SuplaDeviceTests, TimerChangesAndCallbacksShareDeviceLock) {
   auto *mutex = new testing::StrictMock<TimerMutexMock>();
   Device sd(mutex);
   TimerMock timer;
-  EXPECT_CALL(timer, initTimers());
-  EXPECT_FALSE(sd.begin());
-  TimedElementMock late;
   testing::InSequence order;
   auto expectLockedChange = [mutex]() {
     EXPECT_CALL(*mutex, lock());
     EXPECT_CALL(*mutex, unlock());
   };
+  EXPECT_CALL(timer, initTimers());
+  // Missing network triggers ON_DEVICE_STATUS_CHANGE after timer startup.
+  expectLockedChange();
+  EXPECT_FALSE(sd.begin());
+  EXPECT_EQ(sd.getCurrentStatus(), STATUS_MISSING_NETWORK_INTERFACE);
+  TimedElementMock late;
   expectLockedChange();
   late.startTimer();
   expectLockedChange();

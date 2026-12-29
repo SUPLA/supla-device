@@ -8,6 +8,7 @@
 #include <supla/condition.h>
 #include <supla/control/action_trigger.h>
 #include <supla/element.h>
+#include <supla/local_action.h>
 #include <supla/events.h>
 #include <supla/protocol/protocol_layer.h>
 #include <supla/channels/remote_channel_manager.h>
@@ -131,6 +132,7 @@ Channel *ChannelHandle::localChannel() {
   return reconcile();
 }
 Channel *ChannelHandle::reconcile() {
+  Supla::ActionListLock actionLock;
   if (!active_) return nullptr;
   const auto resolved = resolveChannelReference(
       ChannelReference::server(id_), acceptedReferenceIdentity());

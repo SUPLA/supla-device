@@ -9,6 +9,7 @@ namespace Supla {
 class Mutex {
  public:
   static Mutex* Create();
+  static Mutex* CreateRecursive();
   virtual ~Mutex();
   virtual void lock();
   virtual void unlock();

@@ -35,6 +35,7 @@ class Timer {
  private:
   friend class ::SuplaDeviceClass;
   friend class FastTimer;
+  friend class ActionListLock;
   static Mutex *accessMutex;
   static Timer *firstTimer;
   Timer *nextTimer = this;  // Self when inactive, nullptr at the tail.

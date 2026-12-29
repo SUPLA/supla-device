@@ -443,6 +443,7 @@ void Button::setConditionalActionsOnClick1(bool enabled) {
 }
 
 void Button::evaluateMaxMulticlickValue() {
+  Supla::ActionListLock actionLock;
   auto ptr = ActionHandlerClient::begin;
   uint8_t clickCounterValueForEvent = 0;
   maxMulticlickValueConfigured =

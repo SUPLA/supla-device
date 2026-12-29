@@ -5,6 +5,23 @@
 
 #include "esp_idf_mutex.h"
 
+namespace {
+// Timer callbacks can synchronously dispatch another local action.
+class RecursiveMutex final : public Supla::Mutex {
+ public:
+  ~RecursiveMutex() override { vSemaphoreDelete(mutex); }
+  void lock() override { xSemaphoreTakeRecursive(mutex, portMAX_DELAY); }
+  void unlock() override { xSemaphoreGiveRecursive(mutex); }
+
+ private:
+  SemaphoreHandle_t mutex = xSemaphoreCreateRecursiveMutex();
+};
+}  // namespace
+
+Supla::Mutex *Supla::Mutex::CreateRecursive() {
+  return new RecursiveMutex;
+}
+
 Supla::Mutex *Supla::Mutex::Create() {
   return new Supla::EspIdfMutex;
 }

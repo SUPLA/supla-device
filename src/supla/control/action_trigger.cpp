@@ -197,6 +197,7 @@ class ActionTriggerWeeklySchedule : public NativeWeeklyScheduleController {
 namespace {
 // Recognize an actual directional pair, not arbitrary conditional handlers.
 bool isDirectionalHandler(const Supla::ActionHandlerClient *handler) {
+  if (handler->deletePending) return false;
   uint16_t press = 0;
   uint16_t release = 0;
   switch (handler->action) {
@@ -232,7 +233,7 @@ bool isDirectionalHandler(const Supla::ActionHandlerClient *handler) {
   }
   for (auto other = Supla::ActionHandlerClient::begin; other;
        other = other->next) {
-    if (other->trigger == handler->trigger &&
+    if (!other->deletePending && other->trigger == handler->trigger &&
         other->client == handler->client &&
         other->action == (isPress ? release : press) &&
         other->onEvent == (isPress ? Supla::CONDITIONAL_ON_RELEASE
@@ -255,6 +256,7 @@ Supla::Control::ActionTrigger::~ActionTrigger() {
 }
 
 void Supla::Control::ActionTrigger::attach(Supla::Control::Button *button) {
+  Supla::ActionListLock actionLock;
   const bool changed = attachedButton != button;
   if (button != nullptr) {
     for (auto element = Supla::Element::begin(); element;
@@ -603,6 +605,7 @@ void Supla::Control::ActionTrigger::sendTimerValue(uint32_t remainingMs,
 }
 
 void Supla::Control::ActionTrigger::parseActiveActionsFromServer() {
+  Supla::ActionListLock actionLock;
   if (actionHandlingType == ActionHandlingType_PublishAllDisableAll) {
     activeActionsFromServer = 0xFFFFFFFF;
   }
@@ -741,6 +744,7 @@ void Supla::Control::ActionTrigger::parseActiveActionsFromServer() {
 }
 
 bool Supla::Control::ActionTrigger::hasDirectionalPair() const {
+  Supla::ActionListLock actionLock;
   if (!attachedButton || !attachedButton->isBistable()) {
     return false;
   }
@@ -759,6 +763,7 @@ bool Supla::Control::ActionTrigger::requiresClickMode() const {
 }
 
 void Supla::Control::ActionTrigger::synchronizeDirectionalButtonModes() {
+  Supla::ActionListLock actionLock;
   // Configuration-time scan only: no peer pointers, extra RAM or timer work.
   for (auto element = Supla::Element::begin(); element;
        element = element->next()) {
@@ -994,6 +999,7 @@ void Supla::Control::ActionTrigger::onInit() {
 }
 
 void Supla::Control::ActionTrigger::rebuildForAttachedButton() {
+  Supla::ActionListLock actionLock;
   buttonBindingsInitialized = true;
   if (!attachedButton) {
     parseActiveActionsFromServer();
@@ -1073,7 +1079,8 @@ void Supla::Control::ActionTrigger::rebuildForAttachedButton() {
   if (bistable) {
     for (auto handler = Supla::ActionHandlerClient::begin; handler;
          handler = handler->next) {
-      if (handler->trigger != attachedButton || handler->isAlwaysEnabled()) {
+      if (handler->deletePending || handler->trigger != attachedButton ||
+          handler->isAlwaysEnabled()) {
         continue;
       }
 

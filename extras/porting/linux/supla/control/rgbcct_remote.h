@@ -5,7 +5,6 @@
 #define EXTRAS_PORTING_LINUX_SUPLA_CONTROL_RGBCCT_REMOTE_H_
 
 #include <array>
-#include <mutex>  // NOLINT(build/c++11)
 #include <optional>
 #include <string>
 
@@ -62,8 +61,6 @@ class RgbCctRemote : public LinuxLighting {
   const uint32_t syncTimeoutMs;
   const bool hasFeedback;
 
-  // Native button actions run on the Linux timer thread.
-  std::recursive_mutex lightingMutex;
   Settings observed;
   std::optional<uint32_t> pendingSince;
   std::optional<Settings> lastPublished;

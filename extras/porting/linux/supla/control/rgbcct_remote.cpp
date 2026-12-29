@@ -4,13 +4,13 @@
 #include "rgbcct_remote.h"
 
 #include <supla/actions.h>
+#include <supla/local_action.h>
 #include <supla/log_wrapper.h>
 #include <supla/payload/payload.h>
 #include <supla/time.h>
 
 #include <algorithm>
 #include <cmath>
-#include <mutex>  // NOLINT(build/c++11)
 #include <string>
 #include <utility>
 
@@ -38,35 +38,35 @@ void RgbCctRemote::onInit() {
 }
 
 void RgbCctRemote::onSaveState() {
-  std::lock_guard<std::recursive_mutex> lock(lightingMutex);
+  ActionListLock lock;
   LightingPwmBase::onSaveState();
 }
 
 bool RgbCctRemote::setRuntimeFunction(uint32_t function) {
-  std::lock_guard<std::recursive_mutex> lock(lightingMutex);
+  ActionListLock lock;
   return LinuxLighting::setRuntimeFunction(function);
 }
 
 void RgbCctRemote::handleAction(int event, int action) {
-  std::lock_guard<std::recursive_mutex> lock(lightingMutex);
+  ActionListLock lock;
   LightingPwmBase::handleAction(event, action);
 }
 
 int32_t RgbCctRemote::handleNewValueFromServer(
     TSD_SuplaChannelNewValue *value) {
-  std::lock_guard<std::recursive_mutex> lock(lightingMutex);
+  ActionListLock lock;
   return LightingPwmBase::handleNewValueFromServer(value);
 }
 
 void RgbCctRemote::fillSuplaChannelNewValue(TSD_SuplaChannelNewValue *value) {
-  std::lock_guard<std::recursive_mutex> lock(lightingMutex);
+  ActionListLock lock;
   LightingPwmBase::fillSuplaChannelNewValue(value);
 }
 
 void RgbCctRemote::setRGBCCT(int red, int green, int blue, int rgbBrightness,
                             int whiteBrightness, int whiteTemperature,
                             bool toggle, bool instant) {
-  std::lock_guard<std::recursive_mutex> lock(lightingMutex);
+  ActionListLock lock;
   LightingPwmBase::setRGBCCT(red, green, blue, rgbBrightness, whiteBrightness,
                              whiteTemperature, toggle, instant);
   localCommand = true;
@@ -217,7 +217,7 @@ void RgbCctRemote::iterateAlways() {
   std::optional<Settings> toPublish;
   const uint32_t now = millis();
   {
-    std::lock_guard<std::recursive_mutex> lock(lightingMutex);
+    ActionListLock lock;
     const auto function = getChannel()->getDefaultFunction();
     const bool functionChanged = function != previousChannelFunction;
     LightingPwmBase::iterateAlways();

@@ -115,7 +115,7 @@ bool SuplaDeviceClass::prepareLastStateLog() {
 
 SuplaDeviceClass::SuplaDeviceClass()
     : triggerResetToFactorySettings(false), factoryResetAttempted(false) {
-  timerAccessMutex = Supla::Mutex::Create();
+  timerAccessMutex = Supla::Mutex::CreateRecursive();
 }
 
 SuplaDeviceClass::~SuplaDeviceClass() {
@@ -1967,6 +1967,7 @@ void SuplaDeviceClass::setCustomHostnamePrefix(const char *prefix) {
 }
 
 void SuplaDeviceClass::disableLocalActionsIfNeeded() {
+  Supla::ActionListLock actionLock;
   // Legacy StartInCfgMode and the initial one-hour config window keep local
   // actions enabled until the minimal configuration is ready. All later
   // config mode entries disable local actions.
@@ -1979,7 +1980,8 @@ void SuplaDeviceClass::disableLocalActionsIfNeeded() {
       (cfg && cfg->isMinimalConfigReady())) {
     auto ptr = Supla::ActionHandlerClient::begin;
     while (ptr) {
-      if (ptr->trigger && ptr->trigger->disableActionsInConfigMode()) {
+      if (!ptr->deletePending && ptr->trigger &&
+          ptr->trigger->disableActionsInConfigMode()) {
         ptr->disableForConfigMode();
       }
       ptr = ptr->next;
@@ -1988,6 +1990,7 @@ void SuplaDeviceClass::disableLocalActionsIfNeeded() {
 }
 
 void SuplaDeviceClass::restoreLocalActionsAfterConfigMode() {
+  Supla::ActionListLock actionLock;
   auto ptr = Supla::ActionHandlerClient::begin;
   while (ptr) {
     ptr->restoreAfterConfigMode();

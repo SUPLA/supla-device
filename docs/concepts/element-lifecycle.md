@@ -190,6 +190,15 @@ On ESP32, stop waits for an in-progress callback to return. Serialize the
 lifetime of the object in the owning task and detach any other references
 before deletion. Stopping a timer does not remove actions or channel links.
 
+On ESP32 and Linux, local actions run synchronously under the same recursive
+lock as timer callbacks. A local action can trigger another action. Keep
+handlers short and avoid waiting for a task that needs the timer lock.
+Before destroying a handler, remove its registrations from the owning task
+while the complete handler is still alive.
+
+On AVR, a local action runs with the caller's interrupt state. An action
+triggered by a timer ISR must still follow interrupt handler restrictions.
+
 ### onTimer
 
 Called periodically (typically every ~10 ms).

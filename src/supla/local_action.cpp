@@ -5,12 +5,50 @@
 
 #include <supla/action_handler.h>
 #include <supla/actions.h>
+#include <supla/mutex.h>
+#include <supla/timer.h>
+
+#ifdef ARDUINO_ARCH_AVR
+#include <avr/interrupt.h>
+#endif
 
 namespace Supla {
+ActionListLock::ActionListLock() {
+#if !defined(ARDUINO_ARCH_AVR) && !defined(ARDUINO_ARCH_ESP8266)
+  mutex_ = Timer::accessMutex;
+  if (mutex_) mutex_->lock();
+#endif
+}
+
+ActionListLock::~ActionListLock() {
+#if !defined(ARDUINO_ARCH_AVR) && !defined(ARDUINO_ARCH_ESP8266)
+  if (mutex_) mutex_->unlock();
+#endif
+}
+
 namespace {
-uint16_t actionDispatchDepth = 0;
+#ifdef ARDUINO_ARCH_AVR
+// Timer interrupts can only nest synchronously on AVR. Protect registry
+// updates, but restore the caller's interrupt state before invoking user code.
+struct RegistryLock {
+  RegistryLock() : savedStatus(SREG) { cli(); }
+  ~RegistryLock() { SREG = savedStatus; }
+  struct Callback {
+    explicit Callback(uint8_t status) { SREG = status; }
+    ~Callback() { cli(); }
+  };
+  uint8_t savedStatus;
+};
+#else
+using RegistryLock = ActionListLock;
+#endif
+
+struct DispatchFrame;
+DispatchFrame *activeDispatch = nullptr;
+bool pendingCleanup = false;
 void retire(ActionHandlerClient *entry) {
-  if (actionDispatchDepth) {
+  if (activeDispatch) {
+    pendingCleanup = true;
     entry->deletePending = true;
     entry->disable();
   } else {
@@ -28,17 +66,17 @@ void collectRetired() {
     }
   }
 }
-struct DispatchFrame;
-DispatchFrame *activeDispatch = nullptr;
-struct DispatchFrame {
-  explicit DispatchFrame(const LocalAction *source)
-      : trigger(source), previous(activeDispatch) {
+struct DispatchFrame : RegistryLock {
+  explicit DispatchFrame(const LocalAction *source) : trigger(source) {
+    previous = activeDispatch;
     activeDispatch = this;
-    ++actionDispatchDepth;
   }
   ~DispatchFrame() {
     activeDispatch = previous;
-    if (--actionDispatchDepth == 0) collectRetired();
+    if (!activeDispatch && pendingCleanup) {
+      pendingCleanup = false;
+      collectRetired();
+    }
   }
   const LocalAction *trigger;
   DispatchFrame *previous;
@@ -48,6 +86,7 @@ struct DispatchFrame {
 
 
 ActionHandlerClient::ActionHandlerClient() {
+  RegistryLock lock;
   if (begin == nullptr) {
     begin = this;
   } else {
@@ -60,6 +99,7 @@ ActionHandlerClient::ActionHandlerClient() {
 }
 
 ActionHandlerClient::~ActionHandlerClient() {
+  RegistryLock lock;
   if (client && client->deleteClient()) {
     delete client;
     client = nullptr;
@@ -79,15 +119,18 @@ ActionHandlerClient::~ActionHandlerClient() {
 }
 
 bool ActionHandlerClient::isEnabled() {
+  RegistryLock lock;
   return enabled && !deletePending;
 }
 
 void ActionHandlerClient::enable() {
+  RegistryLock lock;
   enabled = true;
   disabledForConfigMode = false;
 }
 
 void ActionHandlerClient::disable() {
+  RegistryLock lock;
   if (!alwaysEnabled) {
     enabled = false;
     disabledForConfigMode = false;
@@ -95,6 +138,7 @@ void ActionHandlerClient::disable() {
 }
 
 void ActionHandlerClient::disableForConfigMode() {
+  RegistryLock lock;
   if (!alwaysEnabled && enabled) {
     enabled = false;
     disabledForConfigMode = true;
@@ -102,6 +146,7 @@ void ActionHandlerClient::disableForConfigMode() {
 }
 
 void ActionHandlerClient::restoreAfterConfigMode() {
+  RegistryLock lock;
   if (disabledForConfigMode) {
     enabled = true;
     disabledForConfigMode = false;
@@ -109,11 +154,13 @@ void ActionHandlerClient::restoreAfterConfigMode() {
 }
 
 void ActionHandlerClient::setAlwaysEnabled() {
+  RegistryLock lock;
   alwaysEnabled = true;
   enabled = true;
 }
 
 bool ActionHandlerClient::isAlwaysEnabled() {
+  RegistryLock lock;
   return alwaysEnabled;
 }
 
@@ -127,15 +174,19 @@ void LocalAction::addAction(uint16_t action,
                             ActionHandler &client,
                             uint16_t event,
                             bool alwaysEnabled) {
+  RegistryLock lock;
   auto ptr = new ActionHandlerClient;
   ptr->trigger = this;
   ptr->client = &client;
   ptr->onEvent = event;
   ptr->action = action;
-  ptr->client->activateAction(action);
   if (alwaysEnabled) {
     ptr->setAlwaysEnabled();
   }
+#ifdef ARDUINO_ARCH_AVR
+  RegistryLock::Callback callback(lock.savedStatus);
+#endif
+  client.activateAction(action);
 }
 
 void LocalAction::addAction(uint16_t action,
@@ -149,8 +200,13 @@ void LocalAction::baselineActions() const {
   DispatchFrame dispatch(this);
   for (auto entry = ActionHandlerClient::begin; entry && !dispatch.canceled;
        entry = entry->next) {
-    if (entry->trigger == this && entry->client && entry->isEnabled())
-      entry->client->baselineState();
+    if (entry->trigger == this && entry->client && entry->isEnabled()) {
+      auto client = entry->client;
+#ifdef ARDUINO_ARCH_AVR
+      RegistryLock::Callback callback(dispatch.savedStatus);
+#endif
+      client->baselineState();
+    }
   }
 }
 
@@ -187,13 +243,19 @@ void LocalAction::runActionInternal(
     }
     if (ptr->client && ptr->trigger == this && ptr->onEvent == event &&
         ptr->isEnabled() && actionAllowed && !duplicateLockAction) {
-      ptr->client->handleAction(event, ptr->action);
+      auto client = ptr->client;
+      auto action = ptr->action;
+#ifdef ARDUINO_ARCH_AVR
+      RegistryLock::Callback callback(dispatch.savedStatus);
+#endif
+      client->handleAction(event, action);
     }
     ptr = ptr->next;
   }
 }
 
 bool LocalAction::hasEnabledAction(uint16_t event, uint16_t action) const {
+  RegistryLock lock;
   auto ptr = ActionHandlerClient::begin;
   while (ptr) {
     if (ptr->client && ptr->trigger == this && ptr->onEvent == event &&
@@ -210,9 +272,10 @@ ActionHandlerClient *LocalAction::getClientListPtr() {
 }
 
 bool LocalAction::isEventAlreadyUsed(uint16_t event, bool ignoreAlwaysEnabled) {
+  RegistryLock lock;
   auto ptr = ActionHandlerClient::begin;
   while (ptr) {
-    if (ptr->trigger == this && ptr->onEvent == event &&
+    if (!ptr->deletePending && ptr->trigger == this && ptr->onEvent == event &&
         (!ignoreAlwaysEnabled || !ptr->isAlwaysEnabled())) {
       return true;
     }
@@ -233,6 +296,7 @@ void LocalAction::enableOtherClients(const ActionHandler &client,
 
 void LocalAction::disableOtherClients(const ActionHandler *client,
                                       uint16_t event) {
+  RegistryLock lock;
   auto ptr = ActionHandlerClient::begin;
   while (ptr) {
     if (ptr->trigger == this && ptr->onEvent == event &&
@@ -245,6 +309,7 @@ void LocalAction::disableOtherClients(const ActionHandler *client,
 
 void LocalAction::enableOtherClients(const ActionHandler *client,
                                      uint16_t event) {
+  RegistryLock lock;
   auto ptr = ActionHandlerClient::begin;
   while (ptr) {
     if (ptr->trigger == this && ptr->onEvent == event &&
@@ -256,9 +321,10 @@ void LocalAction::enableOtherClients(const ActionHandler *client,
 }
 
 ActionHandlerClient *LocalAction::getHandlerForFirstClient(uint16_t event) {
+  RegistryLock lock;
   auto ptr = ActionHandlerClient::begin;
   while (ptr) {
-    if (ptr->trigger == this && ptr->onEvent == event) {
+    if (!ptr->deletePending && ptr->trigger == this && ptr->onEvent == event) {
       return ptr;
     }
     ptr = ptr->next;
@@ -268,10 +334,11 @@ ActionHandlerClient *LocalAction::getHandlerForFirstClient(uint16_t event) {
 
 ActionHandlerClient *LocalAction::getHandlerForClient(ActionHandler *client,
                                                    uint16_t event) {
+  RegistryLock lock;
   auto ptr = ActionHandlerClient::begin;
   while (ptr) {
-    if (ptr->trigger == this && ptr->client == client
-        && ptr->onEvent == event) {
+    if (!ptr->deletePending && ptr->trigger == this &&
+        ptr->client == client && ptr->onEvent == event) {
       return ptr;
     }
     ptr = ptr->next;
@@ -286,6 +353,7 @@ bool LocalAction::disableActionsInConfigMode() {
 void LocalAction::disableAction(int32_t action,
                                 ActionHandler *client,
                                 int32_t event) {
+  RegistryLock lock;
   auto ptr = ActionHandlerClient::begin;
   bool allEvents = (event == -1);
   bool allActions = (action == -1);
@@ -310,6 +378,7 @@ void LocalAction::disableAction(int32_t action,
 void LocalAction::enableAction(int32_t action,
                                ActionHandler *client,
                                int32_t event) {
+  RegistryLock lock;
   auto ptr = ActionHandlerClient::begin;
   bool allEvents = (event == -1);
   bool allActions = (action == -1);
@@ -337,6 +406,7 @@ void LocalAction::DeleteActionsHandledBy(const ActionHandler *client) {
 void LocalAction::DeleteActionsHandledByExcept(
     const ActionHandler *client,
     const ActionAllowList &preservedActions) {
+  RegistryLock lock;
   auto ptr = ActionHandlerClient::begin;
   while (ptr) {
     auto next = ptr->next;
@@ -352,11 +422,13 @@ void LocalAction::DeleteActionsHandledByExcept(
 }
 
 void LocalAction::CancelDispatch(const LocalAction *trigger) {
+  RegistryLock lock;
   for (auto frame = activeDispatch; frame; frame = frame->previous) {
     if (frame->trigger == trigger) frame->canceled = true;
   }
 }
 void LocalAction::DeleteActionsTriggeredBy(const LocalAction *trigger) {
+  RegistryLock lock;
   CancelDispatch(trigger);
   auto ptr = ActionHandlerClient::begin;
   while (ptr) {
@@ -371,6 +443,7 @@ void LocalAction::DeleteActionsTriggeredBy(const LocalAction *trigger) {
 
 void LocalAction::DeleteActionsBetween(const LocalAction *trigger,
                                        const ActionHandler *client) {
+  RegistryLock lock;
   auto ptr = ActionHandlerClient::begin;
   while (ptr) {
     auto next = ptr->next;
@@ -387,6 +460,7 @@ void LocalAction::DeleteAction(const LocalAction *trigger,
                                const ActionHandler *client,
                                uint16_t event,
                                uint16_t action) {
+  RegistryLock lock;
   auto ptr = ActionHandlerClient::begin;
   while (ptr) {
     auto next = ptr->next;
@@ -401,6 +475,7 @@ void LocalAction::DeleteAction(const LocalAction *trigger,
 }
 
 void LocalAction::NullifyActionsHandledBy(const ActionHandler *client) {
+  RegistryLock lock;
   auto ptr = ActionHandlerClient::begin;
   while (ptr) {
     auto next = ptr->next;

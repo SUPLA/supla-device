@@ -9,6 +9,7 @@
 #include <supla/channels/channel_state.h>
 
 #include "events.h"
+#include "local_action.h"
 
 Supla::Condition::Condition(double threshold, bool useAlternativeValue)
   : threshold(threshold),
@@ -116,6 +117,7 @@ void Supla::Condition::activateAction(int action) {
 }
 
 void Supla::Condition::setThreshold(double val) {
+  Supla::ActionListLock actionLock;
   threshold = val;
   if (stateSource) {
     double value;

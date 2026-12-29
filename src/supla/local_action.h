@@ -53,8 +53,24 @@ class ActionAllowList {
   uint8_t count;
 };
 
+class Mutex;
 class ActionHandler;
 class LocalAction;
+
+// Hold this guard while walking the registry or using a borrowed entry.
+// The owner must keep callback targets alive until in-flight calls return.
+class ActionListLock {
+ public:
+  ActionListLock();
+  ~ActionListLock();
+  ActionListLock(const ActionListLock &) = delete;
+  ActionListLock &operator=(const ActionListLock &) = delete;
+
+ private:
+#if !defined(ARDUINO_ARCH_AVR) && !defined(ARDUINO_ARCH_ESP8266)
+  Mutex *mutex_ = nullptr;
+#endif
+};
 
 class ActionHandlerClient {
  public:

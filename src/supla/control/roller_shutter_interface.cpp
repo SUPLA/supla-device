@@ -982,6 +982,7 @@ void RollerShutterInterface::detachAll() {
 }
 
 void RollerShutterInterface::removeButtonActions(Button *button) {
+  Supla::ActionListLock actionLock;
   // The release that stops the motor may still be waiting for a click timeout.
   if (button->hasPendingRelease()) {
     auto event = button->isBistable() ? Supla::CONDITIONAL_ON_RELEASE

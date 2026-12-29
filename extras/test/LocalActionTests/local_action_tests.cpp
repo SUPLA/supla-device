@@ -1,13 +1,20 @@
 // SPDX-FileCopyrightText: AC SOFTWARE SP. Z O.O.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <SuplaDevice.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include <simple_time.h>
+#include <timer_mock.h>
 #include <supla/local_action.h>
 #include <supla/action_handler.h>
 #include <supla/condition.h>
 #include <supla/control/virtual_relay.h>
 #include <supla/events.h>
+
+#include <chrono>
+#include <future>
+#include <thread>
 
 class ActionHandlerMock : public Supla::ActionHandler {
  public:
@@ -252,13 +259,16 @@ TEST(LocalActionTests, AllowListIsForwardedThroughChannelActionElements) {
 }
 
 TEST(LocalActionTests, RetiresExecutingRegistrationUntilDispatchReturns) {
+  SuplaDeviceClass device;
   auto trigger = new Supla::LocalAction;
   testing::StrictMock<ActionHandlerMock> handler;
   trigger->addAction(1, handler, Supla::ON_CHANGE);
   trigger->addAction(2, handler, Supla::ON_CHANGE);
-  EXPECT_CALL(handler, handleAction).WillOnce([&trigger](int, int) {
+  EXPECT_CALL(handler, handleAction).WillOnce([&](int, int) {
     delete trigger;
     trigger = nullptr;
+    // The registrations still exist, but their trigger is already gone.
+    device.disableLocalActionsIfNeeded();
   });
   trigger->runAction(Supla::ON_CHANGE);
   EXPECT_EQ(trigger, nullptr);
@@ -297,4 +307,57 @@ TEST(LocalActionTests, RetiredEntriesReleaseDestroyedHandlerAndOwnedCondition) {
             Supla::ActionHandlerClient::begin);
   ASSERT_NE(Supla::ActionHandlerClient::begin, nullptr);
   EXPECT_EQ(Supla::ActionHandlerClient::begin->next, nullptr);
+}
+
+TEST(LocalActionTests, TimerWaitsForActionAndCanDispatchNestedActions) {
+  SimpleTime time;
+  SuplaDeviceClass device;
+  TimerMock platform;
+  EXPECT_CALL(platform, initTimers());
+  // Platform timers start before validation of the missing network interface.
+  ASSERT_FALSE(device.begin());
+
+  class Timer : public Supla::Timer {
+   public:
+    void onTimer() override {
+      entered.set_value();
+      trigger.runAction(Supla::ON_CHANGE);
+    }
+    std::promise<void> entered;
+    Supla::LocalAction trigger;
+  } timer;
+  timer.startTimer();
+  Supla::LocalAction first;
+  auto &second = timer.trigger;
+  testing::StrictMock<ActionHandlerMock> firstHandler;
+  testing::StrictMock<ActionHandlerMock> secondHandler;
+  testing::StrictMock<ActionHandlerMock> canceledHandler;
+  std::promise<void> firstEntered;
+  std::promise<void> workerStarted;
+  auto firstReady = firstEntered.get_future();
+  auto workerReady = workerStarted.get_future();
+  auto timerReady = timer.entered.get_future();
+
+  first.addAction(1, firstHandler, Supla::ON_CHANGE);
+  second.addAction(2, secondHandler, Supla::ON_CHANGE);
+  second.addAction(3, canceledHandler, Supla::ON_CHANGE);
+  EXPECT_CALL(firstHandler, handleAction).WillOnce([&](int, int) {
+    firstEntered.set_value();
+    workerReady.wait();
+    EXPECT_EQ(timerReady.wait_for(std::chrono::milliseconds(20)),
+              std::future_status::timeout);
+  });
+  EXPECT_CALL(secondHandler, handleAction).WillOnce([&](int, int) {
+    Supla::LocalAction::CancelDispatch(&second);
+  });
+  EXPECT_CALL(canceledHandler, handleAction).Times(0);
+
+  std::thread worker([&] {
+    firstReady.wait();
+    workerStarted.set_value();
+    device.onTimer();
+  });
+  first.runAction(Supla::ON_CHANGE);
+  worker.join();
+  timer.stopTimer();
 }

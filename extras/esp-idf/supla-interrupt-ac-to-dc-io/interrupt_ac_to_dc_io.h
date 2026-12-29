@@ -5,7 +5,7 @@
 #define EXTRAS_ESP_IDF_SUPLA_INTERRUPT_AC_TO_DC_IO_INTERRUPT_AC_TO_DC_IO_H_
 
 #include <supla/io.h>
-#include <supla/element.h>
+#include <supla/timer.h>
 
 namespace Supla {
 
@@ -16,7 +16,7 @@ namespace Supla {
 #define INTERRUPT_AC_TO_DC_IO_AC_ON_MAX_PACKET_GAP_MS 20
 #define INTERRUPT_AC_TO_DC_IO_AC_ON_WINDOW_MS 80
 
-class InterruptAcToDcIo : public Io::Base, public Element {
+class InterruptAcToDcIo : public Io::Base, public FastTimer {
  public:
   InterruptAcToDcIo();
   ~InterruptAcToDcIo();

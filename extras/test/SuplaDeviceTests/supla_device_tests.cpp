@@ -13,6 +13,7 @@
 #include <srpc_mock.h>
 #include <supla-common/log.h>
 #include <supla/clock/clock.h>
+#include <supla/mutex.h>
 #include <supla/protocol/supla_srpc.h>
 #include <supla/storage/storage.h>
 #include <timer_mock.h>
@@ -713,12 +714,20 @@ TEST_F(SuplaDeviceTests,
   EXPECT_TRUE(storage.isPreampleInitialized());
 }
 
+class TimedElementMock : public ElementMock,
+                         public Supla::Timer,
+                         public Supla::FastTimer {
+ public:
+  MOCK_METHOD(void, onTimer, (), (override));
+  MOCK_METHOD(void, onFastTimer, (), (override));
+};
+
 TEST_F(SuplaDeviceTests, StartWithoutNetworkInterfaceWithElements) {
   ::testing::InSequence seq;
   SuplaDeviceClass sd;
   TimerMock timer;
-  ElementMock el1;
-  ElementMock el2;
+  TimedElementMock el1;
+  TimedElementMock el2;
 
   ASSERT_NE(Supla::Element::begin(), nullptr);
 
@@ -735,6 +744,149 @@ TEST_F(SuplaDeviceTests, StartWithoutNetworkInterfaceWithElements) {
   EXPECT_EQ(sd.getCurrentStatus(), STATUS_MISSING_NETWORK_INTERFACE);
   sd.onTimer();
   sd.onFastTimer();
+  el1.stopTimer();
+  el1.stopFastTimer();
+  el2.stopTimer();
+  el2.stopFastTimer();
+}
+
+TEST_F(SuplaDeviceTests, TimerChangesAndCallbacksShareDeviceLock) {
+  class TimerMutexMock : public Supla::Mutex {
+   public:
+    MOCK_METHOD(void, lock, (), (override));
+    MOCK_METHOD(void, unlock, (), (override));
+  };
+  class Device : public SuplaDeviceClass {
+   public:
+    explicit Device(Supla::Mutex *mutex) {
+      delete timerAccessMutex;
+      timerAccessMutex = mutex;
+    }
+  };
+
+  auto *mutex = new testing::StrictMock<TimerMutexMock>();
+  Device sd(mutex);
+  TimerMock timer;
+  EXPECT_CALL(timer, initTimers());
+  EXPECT_FALSE(sd.begin());
+  TimedElementMock late;
+  testing::InSequence order;
+  auto expectLockedChange = [mutex]() {
+    EXPECT_CALL(*mutex, lock());
+    EXPECT_CALL(*mutex, unlock());
+  };
+  expectLockedChange();
+  late.startTimer();
+  expectLockedChange();
+  late.startFastTimer();
+
+  EXPECT_CALL(*mutex, lock());
+  EXPECT_CALL(late, onTimer());
+  EXPECT_CALL(*mutex, unlock());
+  sd.onTimer();
+  EXPECT_CALL(*mutex, lock());
+  EXPECT_CALL(late, onFastTimer());
+  EXPECT_CALL(*mutex, unlock());
+  sd.onFastTimer();
+
+  expectLockedChange();
+  late.stopTimer();
+  expectLockedChange();
+  late.stopFastTimer();
+}
+
+class TimerProbe : public Supla::Timer, public Supla::FastTimer {
+ public:
+  explicit TimerProbe(bool autoStart = true)
+      : Timer(autoStart), FastTimer(autoStart) {}
+
+  void onTimer() override { ++normal; }
+  void onFastTimer() override { ++fast; }
+
+  int normal = 0;
+  int fast = 0;
+};
+
+TEST_F(SuplaDeviceTests, TimersCanStartIndependentlyAfterPlatformStartup) {
+  SuplaDeviceClass sd;
+  TimerMock timer;
+  TimerProbe early;
+  TimerProbe manual(false);
+  EXPECT_TRUE(early.isTimerActive());
+  EXPECT_TRUE(early.isFastTimerActive());
+  EXPECT_FALSE(manual.isTimerActive());
+  EXPECT_FALSE(manual.isFastTimerActive());
+  EXPECT_EQ(Supla::Element::begin(), nullptr);
+
+  EXPECT_CALL(timer, initTimers());
+  // Timers are running even if the subsequent network check fails.
+  EXPECT_FALSE(sd.begin());
+  TimerProbe late;
+  EXPECT_FALSE(late.isTimerActive());
+  EXPECT_FALSE(late.isFastTimerActive());
+  sd.onTimer();
+  sd.onFastTimer();
+  EXPECT_EQ(early.normal, 1);
+  EXPECT_EQ(early.fast, 1);
+  EXPECT_EQ(late.normal, 0);
+  EXPECT_EQ(late.fast, 0);
+
+  late.startTimer();
+  late.startTimer();
+  manual.startFastTimer();
+  manual.startFastTimer();
+  sd.onTimer();
+  sd.onFastTimer();
+  EXPECT_EQ(late.normal, 1);
+  EXPECT_EQ(late.fast, 0);
+  EXPECT_EQ(manual.normal, 0);
+  EXPECT_EQ(manual.fast, 1);
+
+  early.stopTimer();
+  early.stopFastTimer();
+  late.stopTimer();
+  late.stopTimer();
+  manual.stopFastTimer();
+  manual.stopFastTimer();
+  late.startFastTimer();
+  manual.startTimer();
+  sd.onTimer();
+  sd.onFastTimer();
+  EXPECT_EQ(early.normal, 2);
+  EXPECT_EQ(early.fast, 2);
+  EXPECT_EQ(late.normal, 1);
+  EXPECT_EQ(late.fast, 1);
+  EXPECT_EQ(manual.normal, 1);
+  EXPECT_EQ(manual.fast, 1);
+  late.stopFastTimer();
+  manual.stopTimer();
+}
+
+TEST_F(SuplaDeviceTests, RemovingMiddleTimerPreservesOtherSubscriptions) {
+  SuplaDeviceClass sd;
+  TimerProbe first;
+  {
+    TimerProbe middle;
+    TimerProbe last;
+    middle.stopTimer();
+    middle.stopFastTimer();
+    sd.onTimer();
+    sd.onFastTimer();
+    EXPECT_EQ(middle.normal, 0);
+    EXPECT_EQ(middle.fast, 0);
+    EXPECT_EQ(last.normal, 1);
+    EXPECT_EQ(last.fast, 1);
+    middle.startTimer();
+    middle.startFastTimer();
+    sd.onTimer();
+    sd.onFastTimer();
+    EXPECT_EQ(middle.normal, 1);
+    EXPECT_EQ(middle.fast, 1);
+  }
+  sd.onTimer();
+  sd.onFastTimer();
+  EXPECT_EQ(first.normal, 3);
+  EXPECT_EQ(first.fast, 3);
 }
 
 TEST_F(SuplaDeviceTests, StartWithoutNetworkInterfaceWithElementsWithStorage) {

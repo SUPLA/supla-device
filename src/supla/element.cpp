@@ -158,10 +158,6 @@ bool Element::iterateConnected() {
   return response;
 }
 
-void Element::onTimer() {}
-
-void Element::onFastTimer() {}
-
 int32_t Element::handleRemoteNewValue(TSD_SuplaChannelNewValue *newValue) {
   return handleNewValueFromServer(newValue);
 }

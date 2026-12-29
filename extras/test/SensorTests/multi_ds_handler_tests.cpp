@@ -13,6 +13,7 @@
 #include <supla/events.h>
 #include <supla/correction.h>
 #include <supla/device/server_identity.h>
+#include <supla/mutex.h>
 #include <supla/storage/key_value.h>
 #include <supla/protocol/supla_srpc.h>
 #include <supla/sensor/multi_ds_handler_base.h>
@@ -473,12 +474,32 @@ TEST_F(MultiDsHandlerTests, ConflictObserverReportsRemovedSensor) {
   ON_CALL(config, eraseKey(_)).WillByDefault(Return(true));
   Supla::Storage::SetConfigInstance(&config);
 
-  SuplaDeviceClass sdc;
+  class TimerMutex : public Supla::Mutex {
+   public:
+    void lock() override { locked = true; }
+    void unlock() override { locked = false; }
+    bool locked = false;
+  };
+  class Device : public SuplaDeviceClass {
+   public:
+    explicit Device(TimerMutex *mutex) {
+      delete timerAccessMutex;
+      timerAccessMutex = mutex;
+    }
+  };
+
+  auto *mutex = new TimerMutex;
+  Device sdc(mutex);
   TestMultiDsHandler handler(&sdc);
   ConflictObserver observer;
   handler.setChannelConflictObserver(&observer);
   ASSERT_NE(handler.add(1, 4, 1), nullptr);
 
+  EXPECT_CALL(config, commit()).WillOnce(Invoke([&]() {
+    EXPECT_FALSE(mutex->locked);
+    EXPECT_NE(handler.slot(0), nullptr);
+    return true;
+  }));
   uint8_t report[5] = {};
   EXPECT_TRUE(handler.onChannelConflictReport(
       report, sizeof(report), false, true, false));

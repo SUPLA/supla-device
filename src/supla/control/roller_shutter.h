@@ -5,6 +5,7 @@
 #define SRC_SUPLA_CONTROL_ROLLER_SHUTTER_H_
 
 #include <supla/io.h>
+#include <supla/timer.h>
 
 #include "roller_shutter_interface.h"
 
@@ -20,7 +21,7 @@ class RollerShutterParameters;
 
 namespace Control {
 
-class RollerShutter : public RollerShutterInterface {
+class RollerShutter : public RollerShutterInterface, public Timer {
  public:
   friend class Supla::Html::RollerShutterParameters;
    /**

@@ -8,6 +8,7 @@
 #include <supla/control/relay.h>
 #include <supla/control/roller_shutter.h>
 #include <supla/io.h>
+#include <supla/timer.h>
 
 namespace Supla {
 namespace Control {
@@ -86,7 +87,7 @@ class ManagedRollerShutter : public RollerShutter {
   bool runtimeActive = true;
 };
 
-class RelayRollerShutterPair : public ElementWithChannelActions {
+class RelayRollerShutterPair : public ElementWithChannelActions, public Timer {
  public:
   RelayRollerShutterPair(Supla::Io::IoPin output0,
                          Supla::Io::IoPin output1,

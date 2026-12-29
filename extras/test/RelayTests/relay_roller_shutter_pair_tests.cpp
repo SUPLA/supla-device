@@ -355,6 +355,12 @@ TEST_F(RelayRollerShutterPairFixture,
                                              pair.getSecondaryChannelNumber()));
 }
 
+TEST_F(RelayRollerShutterPairFixture, OnlyOwnerReceivesTimerCallbacks) {
+  Supla::Control::RelayRollerShutterPair pair(gpio0, gpio1);
+  EXPECT_TRUE(pair.isTimerActive());
+  EXPECT_FALSE(pair.getRollerShutter()->isTimerActive());
+}
+
 TEST_F(RelayRollerShutterPairFixture,
        ExposesManagedRollerShutterForConfigurationUi) {
   Supla::Control::RelayRollerShutterPair pair(gpio0, gpio1);

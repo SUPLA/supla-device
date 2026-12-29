@@ -20,7 +20,7 @@ During device operation:
 The lifecycle consists of:
 - initialization callbacks,
 - runtime callbacks,
-- periodic timer callbacks.
+- optional periodic callbacks for timer subscribers.
 
 ---
 
@@ -146,6 +146,50 @@ Typical use:
 
 ## Timer callbacks
 
+Include `<supla/timer.h>` and inherit from `Supla::Timer` for `onTimer()`,
+`Supla::FastTimer` for `onFastTimer()`, or both. These callbacks have moved
+out of `Supla::Element`. Keep `override` on each callback to catch missing
+bases at compile time. If a parent class already provides the timer base,
+override the callback directly. A timer can also work without an Element.
+
+```cpp
+class PulseSampler final : public Supla::FastTimer {
+ protected:
+  void onFastTimer() override {
+    // Sample the input.
+  }
+};
+```
+
+Objects constructed before platform timer startup subscribe automatically
+unless the constructor passes `false` to the corresponding timer base.
+`ElementMode::Detached` only controls the Element list. A component whose
+owner forwards ticks should also disable automatic timer registration.
+
+Objects constructed after timer startup remain inactive until explicitly
+started. The owning task can manage a dynamic sampler as follows.
+
+```cpp
+auto *sampler = new PulseSampler;
+sampler->startFastTimer();  // After construction and initialization.
+// ...
+sampler->stopFastTimer();   // Before destruction.
+delete sampler;
+```
+
+The two subscriptions are independent. Start and stop are idempotent.
+Use `isTimerActive()` or `isFastTimerActive()` to check membership.
+Stop both subscriptions if both were started. Destroy the object through
+its concrete type or a base with a virtual destructor such as `Element`.
+The `Timer` and `FastTimer` destructors are protected and non-virtual.
+They remove leftover entries, but run too late to protect derived destructors.
+
+Start, stop and membership queries share the dispatcher's timer lock.
+Never call them from a timer callback or while holding the timer lock.
+On ESP32, stop waits for an in-progress callback to return. Serialize the
+lifetime of the object in the owning task and detach any other references
+before deletion. Stopping a timer does not remove actions or channel links.
+
 ### onTimer
 
 Called periodically (typically every ~10 ms).
@@ -210,8 +254,7 @@ The typical execution order is:
 6. Runtime loop:
    - iterateAlways
    - iterateConnected (if connected)
-   - onTimer
-   - onFastTimer
+   - onTimer and onFastTimer run independently on their own schedules
    - onSaveState (periodically)
 
 ---

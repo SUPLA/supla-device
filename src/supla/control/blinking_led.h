@@ -6,6 +6,7 @@
 
 #include <supla/element.h>
 #include <supla/io.h>
+#include <supla/timer.h>
 
 namespace Supla {
 class Mutex;
@@ -13,7 +14,7 @@ class Mutex;
 namespace Control {
 
 enum LedState { NOT_INITIALIZED, ON, OFF };
-class BlinkingLed : public Supla::Element {
+class BlinkingLed : public Supla::Element, public Timer {
  public:
   explicit BlinkingLed(Supla::Io::IoPin outPin);
   explicit BlinkingLed(Supla::Io::IoPin outPin, bool invert);

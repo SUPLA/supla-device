@@ -126,8 +126,6 @@ TEST_F(ElementTests, NoChannelElementMethods) {
   el1.onLoadState();
   el1.onSaveState();
   el1.iterateAlways();
-  el1.onTimer();
-  el1.onFastTimer();
 
   TDSC_ChannelState channelState;
   el1.handleGetChannelState(&channelState);
@@ -156,8 +154,6 @@ TEST_F(ElementTests, ChannelElementMethods) {
   el1.onInit();
   el1.onLoadState();
   el1.onSaveState();
-  el1.onTimer();
-  el1.onFastTimer();
   el1.onRegistered();
 
   TDSC_ChannelState channelState = {};

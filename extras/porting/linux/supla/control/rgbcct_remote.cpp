@@ -25,6 +25,7 @@ RgbCctRemote::RgbCctRemote(Parser::Parser *parser, Payload::Payload &output,
       intervalMs(intervalMs), syncTimeoutMs(syncTimeoutMs),
       hasFeedback(std::any_of(this->fields.begin(), this->fields.end(),
                              [](const auto &key) { return !key.empty(); })) {
+  stopFastTimer();
 }
 
 void RgbCctRemote::onInit() {

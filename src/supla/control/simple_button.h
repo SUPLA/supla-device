@@ -6,6 +6,8 @@
 
 #include <stdint.h>
 
+#include <supla/timer.h>
+
 #include "../io.h"
 #include "../element.h"
 #include "../events.h"
@@ -45,7 +47,7 @@ class ButtonState {
   int8_t prevState = -1;
 };
 
-class SimpleButton : public Element, public LocalAction {
+class SimpleButton : public Element, public LocalAction, public Timer {
  public:
   explicit SimpleButton(Supla::Io::IoPin inputPin);
   explicit SimpleButton(Supla::Io::Base *io,

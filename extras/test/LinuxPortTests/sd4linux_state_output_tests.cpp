@@ -367,6 +367,7 @@ TEST_F(Sd4linuxStateOutputTests, RemoteOutputUsesLogicalValuesForEachFunction) {
   };
   for (size_t i = 0; i < std::size(functions); ++i) {
     RgbCctRemote light(nullptr, payload, {}, 20, 200);
+    EXPECT_FALSE(light.isFastTimerActive());
     light.setLayout(functions[i]);
     light.onInit();
     output.attempts.clear();

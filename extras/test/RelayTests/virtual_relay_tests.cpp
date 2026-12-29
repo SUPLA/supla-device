@@ -250,10 +250,7 @@ TEST_F(VirtualRelayFixture, vrWithButtons) {
   EXPECT_FALSE(r1.isOn());
 
   for (int i = 0; i < 100; i++) {
-    b1.onFastTimer();
-    r1.onFastTimer();
     b1.onTimer();
-    r1.onTimer();
     b1.iterateAlways();
     r1.iterateAlways();
     b1.iterateConnected();
@@ -264,26 +261,17 @@ TEST_F(VirtualRelayFixture, vrWithButtons) {
 
   buttonGpioVal = 1;
   for (int i = 0; i < 10; i++) {
-    b1.onFastTimer();
-    r1.onFastTimer();
     b1.onTimer();
-    r1.onTimer();
     time.advance(10);
   }
   buttonGpioVal = 0;
   for (int i = 0; i < 10; i++) {
-    b1.onFastTimer();
-    r1.onFastTimer();
     b1.onTimer();
-    r1.onTimer();
     time.advance(10);
   }
 
   for (int i = 0; i < 100; i++) {
-    b1.onFastTimer();
-    r1.onFastTimer();
     b1.onTimer();
-    r1.onTimer();
     b1.iterateAlways();
     r1.iterateAlways();
     b1.iterateConnected();

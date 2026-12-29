@@ -206,24 +206,6 @@ class Element {
   virtual bool iterateConnected(void *ptr);
 
   /**
-   * Method called on timer interupt.
-   *
-   * It should provide all actions that have to be executed periodically
-   * regardless of other SuplaDevice activities. It is usually called every
-   * 10 ms.
-   */
-  virtual void onTimer();
-
-  /**
-   * Method called on fast timer interupt.
-   *
-   * It should provide all actions that have to be executed periodically
-   * regardless of other SuplaDevice activities. It is usually called every
-   * 1 ms (or 0.5 ms for Arduino Mega).
-   */
-  virtual void onFastTimer();
-
-  /**
    * Method called when device soft restart is triggered.
    */
   virtual void onSoftReset();

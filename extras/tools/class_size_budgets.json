@@ -11,6 +11,26 @@
       }
     },
     {
+      "name": "Supla::Timer",
+      "header": "supla/timer.h",
+      "limits": {
+        "host": 16,
+        "avr": 4,
+        "esp8266": 8,
+        "esp32": 8
+      }
+    },
+    {
+      "name": "Supla::FastTimer",
+      "header": "supla/timer.h",
+      "limits": {
+        "host": 16,
+        "avr": 4,
+        "esp8266": 8,
+        "esp32": 8
+      }
+    },
+    {
       "name": "Supla::Channel",
       "header": "supla/channels/channel.h",
       "limits": {
@@ -35,20 +55,20 @@
       "name": "Supla::Control::SimpleButton",
       "header": "supla/control/simple_button.h",
       "limits": {
-        "host": 64,
-        "avr": 26,
-        "esp8266": 40,
-        "esp32": 40
+        "host": 80,
+        "avr": 30,
+        "esp8266": 48,
+        "esp32": 48
       }
     },
     {
       "name": "Supla::Control::Button",
       "header": "supla/control/button.h",
       "limits": {
-        "host": 96,
-        "avr": 51,
-        "esp8266": 68,
-        "esp32": 68
+        "host": 112,
+        "avr": 55,
+        "esp8266": 76,
+        "esp32": 76
       }
     },
     {
@@ -86,10 +106,10 @@
       "name": "Supla::Control::RollerShutter",
       "header": "supla/control/roller_shutter.h",
       "limits": {
-        "host": 256,
-        "avr": 142,
-        "esp8266": 192,
-        "esp32": 192
+        "host": 272,
+        "avr": 146,
+        "esp8266": 200,
+        "esp32": 200
       }
     },
     {
@@ -106,30 +126,30 @@
       "name": "Supla::Control::LightingPwmBase",
       "header": "supla/control/lighting_pwm_base.h",
       "limits": {
-        "host": 312,
-        "avr": 212,
-        "esp8266": 256,
-        "esp32": 256
+        "host": 328,
+        "avr": 216,
+        "esp8266": 264,
+        "esp32": 264
       }
     },
     {
       "name": "Supla::Control::RGBWBase",
       "header": "supla/control/rgbw_base.h",
       "limits": {
-        "host": 312,
-        "avr": 212,
-        "esp8266": 256,
-        "esp32": 256
+        "host": 328,
+        "avr": 216,
+        "esp8266": 264,
+        "esp32": 264
       }
     },
     {
       "name": "Supla::Control::DimmerBase",
       "header": "supla/control/dimmer_base.h",
       "limits": {
-        "host": 312,
-        "avr": 212,
-        "esp8266": 256,
-        "esp32": 256
+        "host": 328,
+        "avr": 216,
+        "esp8266": 264,
+        "esp32": 264
       }
     },
     {
@@ -298,10 +318,10 @@
       "name": "Supla::Sensor::ImpulseCounter",
       "header": "supla/sensor/impulse_counter.h",
       "limits": {
-        "host": 240,
-        "avr": 164,
-        "esp8266": 208,
-        "esp32": 208
+        "host": 256,
+        "avr": 168,
+        "esp8266": 216,
+        "esp32": 216
       }
     },
     {

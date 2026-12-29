@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include <supla/local_action.h>
 #include <supla/action_handler.h>
+#include <supla/condition.h>
 #include <supla/control/virtual_relay.h>
 #include <supla/events.h>
 
@@ -262,4 +263,38 @@ TEST(LocalActionTests, RetiresExecutingRegistrationUntilDispatchReturns) {
   trigger->runAction(Supla::ON_CHANGE);
   EXPECT_EQ(trigger, nullptr);
   EXPECT_EQ(Supla::ActionHandlerClient::begin, nullptr);
+}
+
+TEST(LocalActionTests, RetiredEntriesReleaseDestroyedHandlerAndOwnedCondition) {
+  Supla::LocalAction trigger;
+  testing::StrictMock<ActionHandlerMock> callback;
+  auto handler = new testing::StrictMock<ActionHandlerMock>;
+  auto condition = OnLess(10);
+  condition->setClient(handler);
+
+  trigger.addAction(1, callback, Supla::ON_CHANGE);
+  trigger.addAction(2, *handler, Supla::ON_CHANGE);
+  trigger.addAction(3, *condition, Supla::ON_CHANGE);
+  auto directEntry = trigger.getHandlerForClient(handler, Supla::ON_CHANGE);
+  auto conditionEntry =
+    trigger.getHandlerForClient(condition, Supla::ON_CHANGE);
+  ASSERT_NE(directEntry, nullptr);
+  ASSERT_NE(conditionEntry, nullptr);
+
+  EXPECT_CALL(callback, handleAction).WillOnce([&](int, int) {
+    Supla::LocalAction::DeleteActionsHandledBy(handler);
+    delete handler;
+    handler = nullptr;
+    EXPECT_TRUE(directEntry->deletePending);
+    EXPECT_EQ(directEntry->client, nullptr);
+    EXPECT_TRUE(conditionEntry->deletePending);
+    EXPECT_EQ(conditionEntry->client, condition);
+  });
+  trigger.runAction(Supla::ON_CHANGE);
+
+  EXPECT_EQ(handler, nullptr);
+  EXPECT_EQ(trigger.getHandlerForClient(&callback, Supla::ON_CHANGE),
+            Supla::ActionHandlerClient::begin);
+  ASSERT_NE(Supla::ActionHandlerClient::begin, nullptr);
+  EXPECT_EQ(Supla::ActionHandlerClient::begin->next, nullptr);
 }

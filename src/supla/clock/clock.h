@@ -8,12 +8,13 @@
 #include <supla/element.h>
 #include <time.h>
 #include <supla/control/hvac_base.h>
+#include <supla/timer.h>
 
 namespace Supla {
 
 const char AutomaticTimeSyncCfgTag[] = "timesync_auto";
 
-class Clock : public Element {
+class Clock : public Element, public Timer {
  public:
   /**
   * Checks if Clock is set and ready.

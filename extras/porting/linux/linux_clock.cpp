@@ -7,6 +7,7 @@
 using Supla::LinuxClock;
 
 LinuxClock::LinuxClock() {
+  stopTimer();
   isClockReady = true;
   automaticTimeSync = false;
 

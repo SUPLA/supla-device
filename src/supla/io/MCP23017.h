@@ -14,11 +14,12 @@
 #include <supla/mutex.h>
 #include <supla/element.h>
 #include <supla/log_wrapper.h>
+#include <supla/timer.h>
 
 namespace Supla {
 namespace Io {
 
-class MCP23017 : public Supla::Io::Base, Supla::Element {
+class MCP23017 : public Supla::Io::Base, Supla::Element, public Timer {
  public:
   explicit MCP23017(uint8_t address = 0x20,
                     Supla::Mutex *mutex = nullptr,

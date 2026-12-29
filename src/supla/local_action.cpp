@@ -404,10 +404,12 @@ void LocalAction::NullifyActionsHandledBy(const ActionHandler *client) {
   auto ptr = ActionHandlerClient::begin;
   while (ptr) {
     auto next = ptr->next;
-    if (!ptr->deletePending && ptr->client &&
-        ptr->client->getRealClient() == client) {
-      if (ptr->client != client && ptr->client->deleteClient()) {
-        if (!ptr->deletePending) retire(ptr);
+    if (ptr->client && ptr->client->getRealClient() == client) {
+      if (ptr->deletePending) {
+        // The entry still owns a wrapper such as Condition until dispatch ends.
+        if (ptr->client == client) ptr->client = nullptr;
+      } else if (ptr->client != client && ptr->client->deleteClient()) {
+        retire(ptr);
         next = ActionHandlerClient::begin;
       } else {
         ptr->client = nullptr;

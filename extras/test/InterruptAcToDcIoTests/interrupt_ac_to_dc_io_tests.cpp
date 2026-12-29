@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: AC SOFTWARE SP. Z O.O.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <SuplaDevice.h>
 #include <gtest/gtest.h>
 #include <interrupt_ac_to_dc_io.h>
 #include <interrupt_ac_to_dc_io_esp_idf_stubs.h>
 #include <simple_time.h>
+#include <supla/element.h>
 #include <supla/input_noise_guard.h>
 
 extern "C" const char *supla_test_get_last_log();
@@ -74,20 +76,22 @@ TEST_F(InterruptAcToDcIoFixture, RejectsLargerInvalidGpio) {
 }
 
 TEST_F(InterruptAcToDcIoFixture, DcOffToOnDuringGuardIsRecovered) {
+  auto *lastElement = Supla::Element::last();
   Supla::InterruptAcToDcIo io;
   initialize(&io, 0);
+  EXPECT_EQ(lastElement, Supla::Element::last());
   Supla::InputNoiseGuard::IgnoreForMs(100);
 
   InterruptAcToDcIoTestSupport::setGpioLevel(kGpio, 1);
   InterruptAcToDcIoTestSupport::triggerInterrupt(kGpio);
-  io.onFastTimer();
+  SuplaDevice.onFastTimer();
 
   time.advance(100);
-  io.onFastTimer();
+  SuplaDevice.onFastTimer();
   EXPECT_EQ(0, io.customDigitalRead(0, kGpio));
 
   time.advance(kMinOffTimeoutMs + 1);
-  io.onFastTimer();
+  SuplaDevice.onFastTimer();
   EXPECT_EQ(1, io.customDigitalRead(0, kGpio));
 }
 

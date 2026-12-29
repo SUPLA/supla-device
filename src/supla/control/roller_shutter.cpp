@@ -53,6 +53,7 @@ RollerShutter::RollerShutter(Supla::Io::IoPin pinUp,
                              Supla::Channel &externalChannel,
                              ElementMode mode)
     : RollerShutterInterface(tiltFunctionsEnabled, externalChannel, mode),
+      Timer(mode == ElementMode::Registered),
       pinUp(pinUp),
       pinDown(pinDown) {
   this->pinUp.setMode(OUTPUT);

@@ -4,6 +4,8 @@
 #ifndef SRC_SUPLA_CONTROL_PIN_STATUS_LED_H_
 #define SRC_SUPLA_CONTROL_PIN_STATUS_LED_H_
 
+#include <supla/timer.h>
+
 #include "../element.h"
 #include "../io.h"
 
@@ -14,7 +16,7 @@ class Base;
 }
 
 namespace Control {
-class PinStatusLed : public Element {
+class PinStatusLed : public Element, public Timer {
  public:
   explicit PinStatusLed(Supla::Io::IoPin srcPin, Supla::Io::IoPin outPin);
   explicit PinStatusLed(Supla::Io::IoPin srcPin,

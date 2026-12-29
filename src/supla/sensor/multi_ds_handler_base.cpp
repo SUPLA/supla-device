@@ -413,20 +413,23 @@ bool MultiDsHandlerBase::onChannelConflictReport(
       if ((channelNumber >= channelReportSize ||
           channelReport[channelNumber] == 0) &&
           !Supla::RegisterDevice::isChannelNumberFree(channelNumber)) {
+        // Identity migration can update dependencies used by button actions.
         Supla::AutoLock lock(sdc->getTimerAccessMutex());
-
-        SUPLA_LOG_DEBUG("MultiDS: Channel removed (subId: %d, number: %d)",
-                        sensor->getSubDeviceId(), channelNumber);
-
-        if (!sensor->getChannel()->prepareForRemoval()) {
+        const bool prepared = sensor->getChannel()->prepareForRemoval();
+        lock.unlock();
+        if (!prepared) {
           SUPLA_LOG_WARNING("MultiDS: Cannot persist channel removal (%d)",
                             channelNumber);
           notifyChannelConflictResolution(false);
           return false;
         }
+        SUPLA_LOG_DEBUG("MultiDS: Removing channel (subId: %d, number: %d)",
+                        sensor->getSubDeviceId(), channelNumber);
         sensor->purgeConfig();
+
+        // Destruction removes entries from the shared LocalAction list.
+        lock.lock();
         delete sensor;
-        sensor = nullptr;
         sensors[i] = nullptr;
         handled = true;
       }

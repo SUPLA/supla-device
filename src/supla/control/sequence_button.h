@@ -32,7 +32,7 @@ class SequenceButton : public SimpleButton {
                           bool pullUp = false,
                           bool invertLogic = false);
 
-  void onTimer();
+  void onTimer() override;
 
   void setSequence(uint16_t *sequence);
   void setMargin(float);

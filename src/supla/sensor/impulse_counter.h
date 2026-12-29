@@ -7,11 +7,12 @@
 #include <supla-common/proto.h>
 #include <supla/io.h>
 #include <supla/sensor/virtual_impulse_counter.h>
+#include <supla/timer.h>
 
 namespace Supla {
 
 namespace Sensor {
-class ImpulseCounter : public VirtualImpulseCounter {
+class ImpulseCounter : public VirtualImpulseCounter, public FastTimer {
  public:
   explicit ImpulseCounter(Supla::Io::IoPin impulsePin,
                           bool _detectLowToHigh = false,

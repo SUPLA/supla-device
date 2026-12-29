@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include <supla/io/io_pin.h>
+#include <supla/timer.h>
 
 #include "../action_handler.h"
 #include "../actions.h"
@@ -45,7 +46,9 @@ class GeometricBrightnessAdjuster : public BrightnessAdjuster {
 
 class Button;
 
-class LightingPwmBase : public ChannelElement, public ActionHandler {
+class LightingPwmBase : public ChannelElement,
+                        public ActionHandler,
+                        public FastTimer {
  public:
   enum ButtonControlType : uint8_t {
     BUTTON_FOR_RGBW,

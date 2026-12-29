@@ -3,12 +3,16 @@
 
 #include <SuplaDevice.h>
 
+#include <supla/auto_lock.h>
 #include <supla/log_wrapper.h>
 
 #include "timer.h"
 
 #ifdef ARDUINO
 #include <Arduino.h>
+#ifdef ARDUINO_ARCH_AVR
+#include <avr/interrupt.h>
+#endif
 
 #ifdef ARDUINO_ARCH_ESP32
 #include <Ticker.h>
@@ -25,6 +29,24 @@
 #endif
 
 namespace {
+// On AVR callbacks run in ISRs and the SDK mutex is a no-op.
+#ifdef ARDUINO_ARCH_AVR
+class TimerLock {
+ public:
+  explicit TimerLock(Supla::Mutex *) : savedStatus(SREG) {
+    cli();
+  }
+  ~TimerLock() {
+    SREG = savedStatus;
+  }
+
+ private:
+  uint8_t savedStatus;
+};
+#else
+using TimerLock = Supla::AutoLock;
+#endif
+
 #if defined(ARDUINO_ARCH_ESP8266)
 ETSTimer supla_esp_timer;
 ETSTimer supla_esp_fastTimer;
@@ -71,6 +93,105 @@ void fasterTimerCb(void*) {
 };  // namespace
 
 namespace Supla {
+// Set immediately before platform timers start. Static constructors must
+// not depend on the initialization order of the global SuplaDevice.
+Mutex *Timer::accessMutex = nullptr;
+Timer *Timer::firstTimer = nullptr;
+
+Timer::Timer(bool autoStart) noexcept {
+  if (autoStart && !Timer::accessMutex) {
+    startTimer();
+  }
+}
+
+Timer::~Timer() {
+  if (nextTimer != this) {
+    stopTimer();
+    if (Timer::accessMutex) {
+      SUPLA_LOG_WARNING("Timer destroyed without stopTimer()");
+    }
+  }
+}
+
+void Timer::startTimer() {
+  TimerLock lock(Timer::accessMutex);
+  if (nextTimer != this) {
+    return;
+  }
+  auto **tail = &firstTimer;
+  while (*tail) {
+    tail = &(*tail)->nextTimer;
+  }
+  nextTimer = nullptr;
+  *tail = this;
+}
+
+void Timer::stopTimer() {
+  TimerLock lock(Timer::accessMutex);
+  if (nextTimer == this) {
+    return;
+  }
+  auto **link = &firstTimer;
+  while (*link != this) {
+    link = &(*link)->nextTimer;
+  }
+  *link = nextTimer;
+  nextTimer = this;
+}
+
+bool Timer::isTimerActive() const {
+  TimerLock lock(Timer::accessMutex);
+  return nextTimer != this;
+}
+
+FastTimer *FastTimer::firstFastTimer = nullptr;
+
+FastTimer::FastTimer(bool autoStart) noexcept {
+  if (autoStart && !Timer::accessMutex) {
+    startFastTimer();
+  }
+}
+
+FastTimer::~FastTimer() {
+  if (nextFastTimer != this) {
+    stopFastTimer();
+    if (Timer::accessMutex) {
+      SUPLA_LOG_WARNING("FastTimer destroyed without stopFastTimer()");
+    }
+  }
+}
+
+void FastTimer::startFastTimer() {
+  TimerLock lock(Timer::accessMutex);
+  if (nextFastTimer != this) {
+    return;
+  }
+  auto **tail = &firstFastTimer;
+  while (*tail) {
+    tail = &(*tail)->nextFastTimer;
+  }
+  nextFastTimer = nullptr;
+  *tail = this;
+}
+
+void FastTimer::stopFastTimer() {
+  TimerLock lock(Timer::accessMutex);
+  if (nextFastTimer == this) {
+    return;
+  }
+  auto **link = &firstFastTimer;
+  while (*link != this) {
+    link = &(*link)->nextFastTimer;
+  }
+  *link = nextFastTimer;
+  nextFastTimer = this;
+}
+
+bool FastTimer::isFastTimerActive() const {
+  TimerLock lock(Timer::accessMutex);
+  return nextFastTimer != this;
+}
+
 void initTimers() {
 #if defined(ARDUINO_ARCH_ESP8266)
 

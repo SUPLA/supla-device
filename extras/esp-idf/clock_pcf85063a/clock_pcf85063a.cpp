@@ -21,6 +21,7 @@ bool isBcd(uint8_t value) {
 namespace Supla {
 
 ClockPCF85063A::ClockPCF85063A(Supla::I2CDriver *driver) : driver(driver) {
+  stopTimer();
 }
 
 void ClockPCF85063A::onInit() {

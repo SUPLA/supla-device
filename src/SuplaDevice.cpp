@@ -132,6 +132,9 @@ SuplaDeviceClass::~SuplaDeviceClass() {
   lastStateLogger = nullptr;
   delete channelConflictResolvers;
   channelConflictResolvers = nullptr;
+  if (Supla::Timer::accessMutex == timerAccessMutex) {
+    Supla::Timer::accessMutex = nullptr;
+  }
   delete timerAccessMutex;
   timerAccessMutex = nullptr;
 }
@@ -328,6 +331,7 @@ bool SuplaDeviceClass::begin(unsigned char protoVersion) {
   SUPLA_LOG_INFO("Startup: timers");
   {
     Supla::LogIndent timersIndent;
+    Supla::Timer::accessMutex = timerAccessMutex;
     Supla::initTimers();
   }
 
@@ -545,17 +549,17 @@ void SuplaDeviceClass::setName(const char *name) {
 
 void SuplaDeviceClass::onTimer(void) {
   Supla::AutoLock lock(timerAccessMutex);
-  for (auto element = Supla::Element::begin(); element != nullptr;
-       element = element->next()) {
-    element->onTimer();
+  for (auto timer = Supla::Timer::firstTimer; timer;
+       timer = timer->nextTimer) {
+    timer->onTimer();
   }
 }
 
 void SuplaDeviceClass::onFastTimer(void) {
   Supla::AutoLock lock(timerAccessMutex);
-  for (auto element = Supla::Element::begin(); element != nullptr;
-       element = element->next()) {
-    element->onFastTimer();
+  for (auto timer = Supla::FastTimer::firstFastTimer; timer;
+       timer = timer->nextFastTimer) {
+    timer->onFastTimer();
   }
 }
 

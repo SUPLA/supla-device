@@ -10,6 +10,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <network_with_mac_mock.h>
+#include <protocol_layer_mock.h>
 #include <srpc_mock.h>
 #include <supla-common/log.h>
 #include <supla/clock/clock.h>
@@ -129,6 +130,102 @@ class SleepingDeviceForTest : public SuplaDeviceClass {
     deviceMode = mode;
   }
 };
+
+class IterationDeviceForTest : public SuplaDeviceClass {
+ public:
+  void iterateAlwaysForTest() { iterateAlwaysElements(millis()); }
+
+  void enableConnectedIterationForTest() {
+    initializationDone = true;
+    deviceMode = Supla::DEVICE_MODE_NORMAL;
+    srpcLayer = new PassiveSrpc(this);
+  }
+
+ private:
+  class PassiveSrpc : public Supla::Protocol::SuplaSrpc {
+   public:
+    explicit PassiveSrpc(SuplaDeviceClass *device) : SuplaSrpc(device) {}
+    bool iterate(uint32_t) override { return false; }
+  };
+};
+
+class SelfRemovingElementForTest : public Supla::Element {
+ public:
+  enum class Phase { Always, Connected };
+
+  SelfRemovingElementForTest(Phase phase, SelfRemovingElementForTest **slot)
+      : phase(phase), slot(slot) {}
+
+  void iterateAlways() override {
+    if (phase == Phase::Always) removeSelf();
+  }
+
+  bool iterateConnected() override {
+    if (phase == Phase::Connected) removeSelf();
+    return true;
+  }
+
+ private:
+  void removeSelf() {
+    *slot = nullptr;
+    delete this;
+  }
+
+  Phase phase;
+  SelfRemovingElementForTest **slot;
+};
+
+class CountingElementForTest : public Supla::Element {
+ public:
+  void iterateAlways() override { ++alwaysCalls; }
+  bool iterateConnected() override {
+    ++connectedCalls;
+    return true;
+  }
+
+  int alwaysCalls = 0;
+  int connectedCalls = 0;
+};
+
+TEST_F(SuplaDeviceTests, AlwaysIterationStopsAfterElementDeletesItself) {
+  IterationDeviceForTest sd;
+  SelfRemovingElementForTest *removed = nullptr;
+  removed = new SelfRemovingElementForTest(
+      SelfRemovingElementForTest::Phase::Always, &removed);
+  CountingElementForTest remaining;
+
+  sd.iterateAlwaysForTest();
+  EXPECT_EQ(removed, nullptr);
+  EXPECT_EQ(remaining.alwaysCalls, 0);
+
+  sd.iterateAlwaysForTest();
+  EXPECT_EQ(remaining.alwaysCalls, 1);
+}
+
+TEST_F(SuplaDeviceTests, ConnectedIterationStopsAfterElementDeletesItself) {
+  NetworkMockWithMac net;
+  IterationDeviceForTest sd;
+  sd.enableConnectedIterationForTest();
+  ProtocolLayerMock readyProtocol;
+  SelfRemovingElementForTest *removed = nullptr;
+  removed = new SelfRemovingElementForTest(
+      SelfRemovingElementForTest::Phase::Connected, &removed);
+  CountingElementForTest remaining;
+
+  EXPECT_CALL(net, setup()).Times(testing::AnyNumber());
+  EXPECT_CALL(net, isReady()).WillRepeatedly(Return(true));
+  EXPECT_CALL(net, iterate()).WillRepeatedly(Return(true));
+  EXPECT_CALL(readyProtocol, iterate(_)).WillRepeatedly(Return(true));
+  EXPECT_CALL(readyProtocol, isNetworkRestartRequested())
+      .WillRepeatedly(Return(false));
+
+  sd.iterate();
+  EXPECT_EQ(removed, nullptr);
+  EXPECT_EQ(remaining.connectedCalls, 0);
+
+  sd.iterate();
+  EXPECT_EQ(remaining.connectedCalls, 1);
+}
 
 TEST_F(SuplaDeviceTests, SleepPermissionCanBeDeferredAndExpires) {
   SleepingDeviceForTest sd;

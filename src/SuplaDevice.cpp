@@ -674,14 +674,18 @@ void SuplaDeviceClass::iterate(void) {
              iterateConnectedPtr = iterateConnectedPtr->next()) {
 #if SUPLA_LOOP_PROFILING_ENABLED
           const uint32_t connectedStart = Supla::LoopProfiler::nowUs();
+#endif
           const bool proceed = iterateConnectedPtr->iterateConnected();
+          if (Supla::Element::IsInvalidPtrSet()) {
+            iterateConnectedPtr = nullptr;
+            break;
+          }
+#if SUPLA_LOOP_PROFILING_ENABLED
           Supla::LoopProfiler::item(
               Supla::LoopProfiler::kItemConnected, connectedIndex++,
               iterateConnectedPtr->getChannelNumber(), connectedStart);
-          if (!proceed) {
-#else
-          if (!iterateConnectedPtr->iterateConnected()) {
 #endif
+          if (!proceed) {
             iterateConnectedPtr = iterateConnectedPtr->next();
             break;
           }
@@ -1078,6 +1082,11 @@ bool SuplaDeviceClass::loadDeviceConfig() {
 void SuplaDeviceClass::iterateAlwaysElements(uint32_t _millis) {
   uptime.iterate(_millis);
 
+  if (Supla::Element::IsInvalidPtrSet()) {
+    iterateConnectedPtr = nullptr;
+    Supla::Element::ClearInvalidPtr();
+  }
+
   // Iterate all elements
   SUPLA_LOOP_STAGE(kElementsAlways);
 #if SUPLA_LOOP_PROFILING_ENABLED
@@ -1089,6 +1098,10 @@ void SuplaDeviceClass::iterateAlwaysElements(uint32_t _millis) {
     const uint32_t elementStart = Supla::LoopProfiler::nowUs();
 #endif
     element->iterateAlways();
+    if (Supla::Element::IsInvalidPtrSet()) {
+      iterateConnectedPtr = nullptr;
+      break;
+    }
 #if SUPLA_LOOP_PROFILING_ENABLED
     Supla::LoopProfiler::item(Supla::LoopProfiler::kItemAlways, elementIndex++,
                               element->getChannelNumber(), elementStart);

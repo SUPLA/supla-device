@@ -148,9 +148,9 @@ $(function(){ initResizable(false); });
 <div class="line"><a id="l00054" name="l00054"></a><span class="lineno">   54</span>  uint8_t validate(<span class="keyword">const</span> <a class="code hl_struct" href="structSupla_1_1SupLan_1_1PeerContext.html">SupLan::PeerContext</a> &amp;context, uint32_t revision,</div>
 <div class="line"><a id="l00055" name="l00055"></a><span class="lineno">   55</span>                   <span class="keyword">const</span> <a class="code hl_struct" href="structSupla_1_1SupLan_1_1AclEntry.html">SupLan::AclEntry</a> *entries, uint16_t count,</div>
 <div class="line"><a id="l00056" name="l00056"></a><span class="lineno">   56</span>                   <span class="keywordtype">bool</span> destination) <span class="keyword">const</span>;</div>
-<div class="line"><a id="l00057" name="l00057"></a><span class="lineno">   57</span>  <span class="keywordtype">bool</span> persist(<span class="keywordtype">int</span> &amp;slot, <span class="keyword">const</span> <a class="code hl_struct" href="structSupla_1_1SupLan_1_1PeerContext.html">SupLan::PeerContext</a> &amp;context, uint32_t revision,</div>
-<div class="line"><a id="l00058" name="l00058"></a><span class="lineno">   58</span>               <span class="keyword">const</span> <a class="code hl_struct" href="structSupla_1_1SupLan_1_1AclEntry.html">SupLan::AclEntry</a> *entries, uint8_t count, <span class="keywordtype">bool</span> destination,</div>
-<div class="line"><a id="l00059" name="l00059"></a><span class="lineno">   59</span>               <span class="keyword">const</span> uint8_t *key);</div>
+<div class="line"><a id="l00057" name="l00057"></a><span class="lineno">   57</span>  uint8_t persist(<span class="keywordtype">int</span> &amp;slot, <span class="keyword">const</span> <a class="code hl_struct" href="structSupla_1_1SupLan_1_1PeerContext.html">SupLan::PeerContext</a> &amp;context,</div>
+<div class="line"><a id="l00058" name="l00058"></a><span class="lineno">   58</span>                  uint32_t revision, <span class="keyword">const</span> <a class="code hl_struct" href="structSupla_1_1SupLan_1_1AclEntry.html">SupLan::AclEntry</a> *entries,</div>
+<div class="line"><a id="l00059" name="l00059"></a><span class="lineno">   59</span>                  uint8_t count, <span class="keywordtype">bool</span> destination, <span class="keyword">const</span> uint8_t *key);</div>
 <div class="line"><a id="l00060" name="l00060"></a><span class="lineno">   60</span>  <span class="keywordtype">bool</span> decodeRecord(<span class="keyword">const</span> uint8_t *record, <a class="code hl_struct" href="structSupla_1_1SupLan_1_1PeerContext.html">SupLan::PeerContext</a> *context,</div>
 <div class="line"><a id="l00061" name="l00061"></a><span class="lineno">   61</span>                    <a class="code hl_struct" href="structSupla_1_1SupLan_1_1AclEntry.html">SupLan::AclEntry</a> *entries) <span class="keyword">const</span>;</div>
 <div class="line"><a id="l00062" name="l00062"></a><span class="lineno">   62</span>  <span class="keyword">static</span> <span class="keywordtype">bool</span> owns(<span class="keywordtype">void</span> *self, <span class="keyword">const</span> <a class="code hl_struct" href="structSupla_1_1SupLan_1_1PeerContext.html">SupLan::PeerContext</a> &amp;context,</div>
@@ -166,16 +166,17 @@ $(function(){ initResizable(false); });
 <div class="line"><a id="l00072" name="l00072"></a><span class="lineno">   72</span>  <span class="comment">// 0xff means unmanaged/free; persistent slot numbers never escape this class.</span></div>
 <div class="line"><a id="l00073" name="l00073"></a><span class="lineno">   73</span>  uint8_t slots_[SUPLAN_MAX_PERSISTENT_PEERS];</div>
 <div class="line"><a id="l00074" name="l00074"></a><span class="lineno">   74</span>  <span class="keywordtype">bool</span> busy_ = <span class="keyword">false</span>;</div>
-<div class="line"><a id="l00075" name="l00075"></a><span class="lineno">   75</span>  <span class="keywordtype">bool</span> storageReady_ = <span class="keyword">false</span>;</div>
-<div class="line"><a id="l00076" name="l00076"></a><span class="lineno">   76</span>  <span class="keywordtype">bool</span> bindingsStored_ = <span class="keyword">false</span>;</div>
-<div class="line"><a id="l00077" name="l00077"></a><span class="lineno">   77</span>  <span class="keywordtype">bool</span> loadAttempted_ = <span class="keyword">false</span>;</div>
-<div class="line"><a id="l00078" name="l00078"></a><span class="lineno">   78</span>  uint32_t loadRetryMs_ = 0;</div>
-<div class="line"><a id="l00079" name="l00079"></a><span class="lineno">   79</span>};</div>
+<div class="line"><a id="l00075" name="l00075"></a><span class="lineno">   75</span>  <span class="keywordtype">bool</span> removalPending_ = <span class="keyword">false</span>;</div>
+<div class="line"><a id="l00076" name="l00076"></a><span class="lineno">   76</span>  <span class="keywordtype">bool</span> storageReady_ = <span class="keyword">false</span>;</div>
+<div class="line"><a id="l00077" name="l00077"></a><span class="lineno">   77</span>  <span class="keywordtype">bool</span> bindingsStored_ = <span class="keyword">false</span>;</div>
+<div class="line"><a id="l00078" name="l00078"></a><span class="lineno">   78</span>  <span class="keywordtype">bool</span> loadAttempted_ = <span class="keyword">false</span>;</div>
+<div class="line"><a id="l00079" name="l00079"></a><span class="lineno">   79</span>  uint32_t loadRetryMs_ = 0;</div>
+<div class="line"><a id="l00080" name="l00080"></a><span class="lineno">   80</span>};</div>
 </div>
-<div class="line"><a id="l00080" name="l00080"></a><span class="lineno">   80</span>}  <span class="comment">// namespace Device</span></div>
-<div class="line"><a id="l00081" name="l00081"></a><span class="lineno">   81</span>}  <span class="comment">// namespace Supla</span></div>
-<div class="line"><a id="l00082" name="l00082"></a><span class="lineno">   82</span><span class="preprocessor">#endif  </span><span class="comment">// !ARDUINO_ARCH_AVR</span></div>
-<div class="line"><a id="l00083" name="l00083"></a><span class="lineno">   83</span><span class="preprocessor">#endif  </span><span class="comment">// SRC_SUPLA_SUPLAN_SUPLAN_SERVER_ASSOCIATIONS_H_</span></div>
+<div class="line"><a id="l00081" name="l00081"></a><span class="lineno">   81</span>}  <span class="comment">// namespace Device</span></div>
+<div class="line"><a id="l00082" name="l00082"></a><span class="lineno">   82</span>}  <span class="comment">// namespace Supla</span></div>
+<div class="line"><a id="l00083" name="l00083"></a><span class="lineno">   83</span><span class="preprocessor">#endif  </span><span class="comment">// !ARDUINO_ARCH_AVR</span></div>
+<div class="line"><a id="l00084" name="l00084"></a><span class="lineno">   84</span><span class="preprocessor">#endif  </span><span class="comment">// SRC_SUPLA_SUPLAN_SUPLAN_SERVER_ASSOCIATIONS_H_</span></div>
 <div class="ttc" id="aclassSupla_1_1Config_html"><div class="ttname"><a href="classSupla_1_1Config.html">Supla::Config</a></div><div class="ttdef"><b>Definition</b> config.h:56</div></div>
 <div class="ttc" id="aclassSupla_1_1Device_1_1ServerAssociations_html"><div class="ttname"><a href="classSupla_1_1Device_1_1ServerAssociations.html">Supla::Device::ServerAssociations</a></div><div class="ttdef"><b>Definition</b> suplan_server_associations.h:17</div></div>
 <div class="ttc" id="aclassSupla_1_1Device_1_1ServerIdentity_html"><div class="ttname"><a href="classSupla_1_1Device_1_1ServerIdentity.html">Supla::Device::ServerIdentity</a></div><div class="ttdef"><b>Definition</b> suplan_server_identity.h:27</div></div>

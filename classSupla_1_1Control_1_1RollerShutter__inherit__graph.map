@@ -1,11 +1,11 @@
 <map id="Supla::Control::RollerShutter" name="Supla::Control::RollerShutter">
-<area shape="rect" id="Node000001" title=" " alt="" coords="124,330,306,356"/>
-<area shape="rect" id="Node000008" href="$classSupla_1_1Control_1_1BistableRollerShutter.html" title=" " alt="" coords="39,404,194,444"/>
-<area shape="poly" id="edge7_Node000001_Node000008" title=" " alt="" coords="190,368,142,405,139,401,186,364"/>
-<area shape="rect" id="Node000010" href="$classSupla_1_1Control_1_1ManagedRollerShutter.html" title=" " alt="" coords="217,404,410,444"/>
-<area shape="poly" id="edge9_Node000001_Node000010" title=" " alt="" coords="244,364,291,401,288,405,240,368"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="204,330,386,356"/>
+<area shape="rect" id="Node000009" href="$classSupla_1_1Control_1_1BistableRollerShutter.html" title=" " alt="" coords="119,404,274,444"/>
+<area shape="poly" id="edge8_Node000001_Node000009" title=" " alt="" coords="270,368,222,405,219,401,266,364"/>
+<area shape="rect" id="Node000011" href="$classSupla_1_1Control_1_1ManagedRollerShutter.html" title=" " alt="" coords="297,404,490,444"/>
+<area shape="poly" id="edge10_Node000001_Node000011" title=" " alt="" coords="324,364,371,401,368,405,320,368"/>
 <area shape="rect" id="Node000002" href="$classSupla_1_1Control_1_1RollerShutterInterface.html" title=" " alt="" coords="124,241,306,282"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="218,298,218,329,212,329,212,298"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="247,291,285,327,281,331,244,295"/>
 <area shape="rect" id="Node000003" href="$classSupla_1_1ChannelElement.html" title=" " alt="" coords="52,168,207,193"/>
 <area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="156,202,196,239,192,243,152,206"/>
 <area shape="rect" id="Node000004" href="$classSupla_1_1ElementWithChannelActions.html" title=" " alt="" coords="40,79,220,120"/>
@@ -16,6 +16,8 @@
 <area shape="poly" id="edge5_Node000004_Node000006" title=" " alt="" coords="182,45,149,80,145,77,178,41"/>
 <area shape="rect" id="Node000007" href="$classSupla_1_1ActionHandler.html" title=" " alt="" coords="230,168,373,193"/>
 <area shape="poly" id="edge6_Node000002_Node000007" title=" " alt="" coords="279,206,238,243,235,239,275,202"/>
-<area shape="rect" id="Node000009" href="$classSupla_1_1Control_1_1TrippleButtonRollerShutter.html" title=" " alt="" coords="24,492,208,533"/>
-<area shape="poly" id="edge8_Node000008_Node000009" title=" " alt="" coords="119,460,119,492,114,492,114,460"/>
+<area shape="rect" id="Node000008" href="$classSupla_1_1Timer.html" title=" " alt="" coords="330,249,423,274"/>
+<area shape="poly" id="edge7_Node000001_Node000008" title=" " alt="" coords="355,287,309,331,306,328,351,284"/>
+<area shape="rect" id="Node000010" href="$classSupla_1_1Control_1_1TrippleButtonRollerShutter.html" title=" " alt="" coords="104,492,288,533"/>
+<area shape="poly" id="edge9_Node000009_Node000010" title=" " alt="" coords="199,460,199,492,194,492,194,460"/>
 </map>

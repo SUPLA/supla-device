@@ -1,7 +1,9 @@
 <map id="Supla::Control::BlinkingLed" name="Supla::Control::BlinkingLed">
-<area shape="rect" id="Node000001" title=" " alt="" coords="5,79,181,105"/>
-<area shape="rect" id="Node000003" href="$classSupla_1_1Device_1_1StatusLed.html" title=" " alt="" coords="10,153,176,178"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="96,120,96,152,90,152,90,120"/>
-<area shape="rect" id="Node000002" href="$classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice." alt="" coords="39,5,147,31"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="96,46,96,79,90,79,90,46"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="33,79,208,105"/>
+<area shape="rect" id="Node000004" href="$classSupla_1_1Device_1_1StatusLed.html" title=" " alt="" coords="37,153,204,178"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="123,120,123,152,118,152,118,120"/>
+<area shape="rect" id="Node000002" href="$classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice." alt="" coords="5,5,113,31"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="81,41,112,77,108,80,77,44"/>
+<area shape="rect" id="Node000003" href="$classSupla_1_1Timer.html" title=" " alt="" coords="136,5,230,31"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="165,44,133,80,129,77,161,41"/>
 </map>

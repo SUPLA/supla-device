@@ -1,7 +1,9 @@
 <map id="Supla::Io::MCP23017" name="Supla::Io::MCP23017">
-<area shape="rect" id="Node000001" title=" " alt="" coords="54,79,195,105"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="120,79,262,105"/>
 <area shape="rect" id="Node000002" href="$classSupla_1_1Io_1_1Base.html" title=" " alt="" coords="5,5,113,31"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="82,40,115,77,111,80,78,44"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="96,36,170,76,167,81,93,41"/>
 <area shape="rect" id="Node000003" href="$classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice." alt="" coords="137,5,245,31"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="172,44,138,80,134,77,168,40"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="194,46,194,79,188,79,188,46"/>
+<area shape="rect" id="Node000004" href="$classSupla_1_1Timer.html" title=" " alt="" coords="268,5,362,31"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="282,41,213,81,211,76,280,37"/>
 </map>

@@ -101,9 +101,11 @@ Inheritance diagram for Supla::Control::PinStatusLed:</div>
 <div class="dyncontent">
 <div class="center"><img src="classSupla_1_1Control_1_1PinStatusLed__inherit__graph.png" border="0" usemap="#aSupla_1_1Control_1_1PinStatusLed_inherit__map" alt="Inheritance graph"/></div>
 <map name="aSupla_1_1Control_1_1PinStatusLed_inherit__map" id="aSupla_1_1Control_1_1PinStatusLed_inherit__map">
-<area shape="rect" title=" " alt="" coords="5,79,192,105"/>
-<area shape="rect" href="classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice." alt="" coords="45,5,152,31"/>
-<area shape="poly" title=" " alt="" coords="101,46,101,79,96,79,96,46"/>
+<area shape="rect" title=" " alt="" coords="27,79,214,105"/>
+<area shape="rect" href="classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice." alt="" coords="5,5,113,31"/>
+<area shape="poly" title=" " alt="" coords="81,41,112,77,108,80,77,44"/>
+<area shape="rect" href="classSupla_1_1Timer.html" title=" " alt="" coords="136,5,230,31"/>
+<area shape="poly" title=" " alt="" coords="165,44,133,80,129,77,161,41"/>
 </map>
 <center><span class="legend">[<a href="graph_legend.html">legend</a>]</span></center></div>
 <div class="dynheader">
@@ -111,14 +113,16 @@ Collaboration diagram for Supla::Control::PinStatusLed:</div>
 <div class="dyncontent">
 <div class="center"><img src="classSupla_1_1Control_1_1PinStatusLed__coll__graph.png" border="0" usemap="#aSupla_1_1Control_1_1PinStatusLed_coll__map" alt="Collaboration graph"/></div>
 <map name="aSupla_1_1Control_1_1PinStatusLed_coll__map" id="aSupla_1_1Control_1_1PinStatusLed_coll__map">
-<area shape="rect" title=" " alt="" coords="63,202,250,228"/>
+<area shape="rect" title=" " alt="" coords="155,202,342,228"/>
 <area shape="rect" href="classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice." alt="" coords="5,96,113,122"/>
-<area shape="poly" title=" " alt="" coords="82,131,147,200,143,204,78,135"/>
+<area shape="poly" title=" " alt="" coords="96,127,228,199,225,204,93,132"/>
 <area shape="poly" title=" " alt="" coords="130,100,139,109,131,117,113,120,113,115,129,113,134,109,127,105"/>
-<area shape="rect" href="structSupla_1_1Io_1_1IoPin.html" title=" " alt="" coords="201,96,309,122"/>
-<area shape="poly" title=" " alt="" coords="235,135,169,204,166,200,232,131"/>
-<area shape="rect" href="classSupla_1_1Io_1_1Base.html" title=" " alt="" coords="201,5,309,31"/>
-<area shape="poly" title=" " alt="" coords="258,46,258,96,252,96,252,46"/>
+<area shape="rect" href="classSupla_1_1Timer.html" title=" " alt="" coords="202,96,295,122"/>
+<area shape="poly" title=" " alt="" coords="251,137,251,202,246,202,246,137"/>
+<area shape="rect" href="structSupla_1_1Io_1_1IoPin.html" title=" " alt="" coords="319,96,426,122"/>
+<area shape="poly" title=" " alt="" coords="348,134,264,204,261,199,345,130"/>
+<area shape="rect" href="classSupla_1_1Io_1_1Base.html" title=" " alt="" coords="319,5,426,31"/>
+<area shape="poly" title=" " alt="" coords="375,46,375,96,370,96,370,46"/>
 </map>
 <center><span class="legend">[<a href="graph_legend.html">legend</a>]</span></center></div>
 <table class="memberdecls">
@@ -143,7 +147,6 @@ Public Member Functions</h2></td></tr>
 <tr class="memdesc:aecce66e547032774b85ecddf090bb9a7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Method called on each SuplaDevice iteration.  <br /></td></tr>
 <tr class="separator:aecce66e547032774b85ecddf090bb9a7"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a4f08592546702017c2a5cf2e54da2946" id="r_a4f08592546702017c2a5cf2e54da2946"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4f08592546702017c2a5cf2e54da2946">onTimer</a> () override</td></tr>
-<tr class="memdesc:a4f08592546702017c2a5cf2e54da2946"><td class="mdescLeft">&#160;</td><td class="mdescRight">Method called on timer interupt.  <br /></td></tr>
 <tr class="separator:a4f08592546702017c2a5cf2e54da2946"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a34084d4268abccbafe57e333b61753ee" id="r_a34084d4268abccbafe57e333b61753ee"><td class="memItemLeft" align="right" valign="top"><a id="a34084d4268abccbafe57e333b61753ee" name="a34084d4268abccbafe57e333b61753ee"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>setInvertedLogic</b> (bool invertedLogic)</td></tr>
@@ -203,9 +206,6 @@ virtual <a class="el" href="classSupla_1_1Sensor_1_1GeneralPurposeChannelBase.ht
 <tr class="memitem:a8b82c663d725763ce7eb44a1e01a095b inherit pub_methods_classSupla_1_1Element" id="r_a8b82c663d725763ce7eb44a1e01a095b"><td class="memItemLeft" align="right" valign="top">virtual bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classSupla_1_1Element.html#a8b82c663d725763ce7eb44a1e01a095b">iterateConnected</a> (void *ptr)</td></tr>
 <tr class="memdesc:a8b82c663d725763ce7eb44a1e01a095b inherit pub_methods_classSupla_1_1Element"><td class="mdescLeft">&#160;</td><td class="mdescRight">deprecated  <br /></td></tr>
 <tr class="separator:a8b82c663d725763ce7eb44a1e01a095b inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ab4f7b124ffffc14dd8858d5927f3a228 inherit pub_methods_classSupla_1_1Element" id="r_ab4f7b124ffffc14dd8858d5927f3a228"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classSupla_1_1Element.html#ab4f7b124ffffc14dd8858d5927f3a228">onFastTimer</a> ()</td></tr>
-<tr class="memdesc:ab4f7b124ffffc14dd8858d5927f3a228 inherit pub_methods_classSupla_1_1Element"><td class="mdescLeft">&#160;</td><td class="mdescRight">Method called on fast timer interupt.  <br /></td></tr>
-<tr class="separator:ab4f7b124ffffc14dd8858d5927f3a228 inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a66848f8bde30f4b1752905ec566da4b5 inherit pub_methods_classSupla_1_1Element" id="r_a66848f8bde30f4b1752905ec566da4b5"><td class="memItemLeft" align="right" valign="top">
 virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>onSoftReset</b> ()</td></tr>
 <tr class="memdesc:a66848f8bde30f4b1752905ec566da4b5 inherit pub_methods_classSupla_1_1Element"><td class="mdescLeft">&#160;</td><td class="mdescRight">Method called when device soft restart is triggered. <br /></td></tr>
@@ -294,6 +294,9 @@ virtual <a class="el" href="classSupla_1_1Channel.html">Channel</a> *&#160;</td>
 <tr class="memitem:aace753c8ae6efcaf5808c62279f1d389 inherit pub_methods_classSupla_1_1Element" id="r_aace753c8ae6efcaf5808c62279f1d389"><td class="memItemLeft" align="right" valign="top">virtual bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classSupla_1_1Element.html#aace753c8ae6efcaf5808c62279f1d389">isAnyUpdatePending</a> () const</td></tr>
 <tr class="memdesc:aace753c8ae6efcaf5808c62279f1d389 inherit pub_methods_classSupla_1_1Element"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true if any update is pending.  <br /></td></tr>
 <tr class="separator:aace753c8ae6efcaf5808c62279f1d389 inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a0bdb91d7a02a7e61b645aa0a98fc1609 inherit pub_methods_classSupla_1_1Element" id="r_a0bdb91d7a02a7e61b645aa0a98fc1609"><td class="memItemLeft" align="right" valign="top">
+virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>onlyDefaultConfigPending</b> () const</td></tr>
+<tr class="separator:a0bdb91d7a02a7e61b645aa0a98fc1609 inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a2da43bb00ea1bccd84d89998e949f7d3 inherit pub_methods_classSupla_1_1Element" id="r_a2da43bb00ea1bccd84d89998e949f7d3"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classSupla_1_1Element.html#a2da43bb00ea1bccd84d89998e949f7d3">setInitialCaption</a> (const char *caption, bool secondaryChannel=false)</td></tr>
 <tr class="memdesc:a2da43bb00ea1bccd84d89998e949f7d3 inherit pub_methods_classSupla_1_1Element"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets initial caption.  <br /></td></tr>
 <tr class="separator:a2da43bb00ea1bccd84d89998e949f7d3 inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -309,12 +312,32 @@ virtual <a class="el" href="classSupla_1_1Channel.html">Channel</a> *&#160;</td>
 <tr class="memitem:a0221bc2346873fca90d653197bc0b30a inherit pub_methods_classSupla_1_1Element" id="r_a0221bc2346873fca90d653197bc0b30a"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classSupla_1_1Element.html#a0221bc2346873fca90d653197bc0b30a">onFunctionChange</a> (uint32_t currentFunction, uint32_t newFunction)</td></tr>
 <tr class="memdesc:a0221bc2346873fca90d653197bc0b30a inherit pub_methods_classSupla_1_1Element"><td class="mdescLeft">&#160;</td><td class="mdescRight">Called when channel function changes.  <br /></td></tr>
 <tr class="separator:a0221bc2346873fca90d653197bc0b30a inherit pub_methods_classSupla_1_1Element"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="inherit_header pub_methods_classSupla_1_1Timer"><td colspan="2" onclick="javascript:dynsection.toggleInherit('pub_methods_classSupla_1_1Timer')"><img src="closed.png" alt="-"/>&#160;Public Member Functions inherited from <a class="el" href="classSupla_1_1Timer.html">Supla::Timer</a></td></tr>
+<tr class="memitem:a6e93b5cf724f0c97cb4178408884810c inherit pub_methods_classSupla_1_1Timer" id="r_a6e93b5cf724f0c97cb4178408884810c"><td class="memItemLeft" align="right" valign="top">
+&#160;</td><td class="memItemRight" valign="bottom"><b>Timer</b> (bool autoStart=true) noexcept</td></tr>
+<tr class="separator:a6e93b5cf724f0c97cb4178408884810c inherit pub_methods_classSupla_1_1Timer"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a39760b6fd2972792b7a7c4970d8b2a2e inherit pub_methods_classSupla_1_1Timer" id="r_a39760b6fd2972792b7a7c4970d8b2a2e"><td class="memItemLeft" align="right" valign="top">
+&#160;</td><td class="memItemRight" valign="bottom"><b>Timer</b> (const <a class="el" href="classSupla_1_1Timer.html">Timer</a> &amp;)=delete</td></tr>
+<tr class="separator:a39760b6fd2972792b7a7c4970d8b2a2e inherit pub_methods_classSupla_1_1Timer"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac936741ccbfab227025af6e3a936b70b inherit pub_methods_classSupla_1_1Timer" id="r_ac936741ccbfab227025af6e3a936b70b"><td class="memItemLeft" align="right" valign="top">
+<a class="el" href="classSupla_1_1Timer.html">Timer</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>operator=</b> (const <a class="el" href="classSupla_1_1Timer.html">Timer</a> &amp;)=delete</td></tr>
+<tr class="separator:ac936741ccbfab227025af6e3a936b70b inherit pub_methods_classSupla_1_1Timer"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a1e26cda266dfc7feccec754e38882874 inherit pub_methods_classSupla_1_1Timer" id="r_a1e26cda266dfc7feccec754e38882874"><td class="memItemLeft" align="right" valign="top">
+void&#160;</td><td class="memItemRight" valign="bottom"><b>startTimer</b> ()</td></tr>
+<tr class="separator:a1e26cda266dfc7feccec754e38882874 inherit pub_methods_classSupla_1_1Timer"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a1f9de62cc8aedd2b4e6287acf66003b8 inherit pub_methods_classSupla_1_1Timer" id="r_a1f9de62cc8aedd2b4e6287acf66003b8"><td class="memItemLeft" align="right" valign="top">
+void&#160;</td><td class="memItemRight" valign="bottom"><b>stopTimer</b> ()</td></tr>
+<tr class="separator:a1f9de62cc8aedd2b4e6287acf66003b8 inherit pub_methods_classSupla_1_1Timer"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac59c7f869cc255020c4ee0c01a892127 inherit pub_methods_classSupla_1_1Timer" id="r_ac59c7f869cc255020c4ee0c01a892127"><td class="memItemLeft" align="right" valign="top">
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>isTimerActive</b> () const</td></tr>
+<tr class="separator:ac59c7f869cc255020c4ee0c01a892127 inherit pub_methods_classSupla_1_1Timer"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pro-methods" name="pro-methods"></a>
 Protected Member Functions</h2></td></tr>
 <tr class="memitem:a9341dc99d447e2d005404cb2aa7c736c" id="r_a9341dc99d447e2d005404cb2aa7c736c"><td class="memItemLeft" align="right" valign="top"><a id="a9341dc99d447e2d005404cb2aa7c736c" name="a9341dc99d447e2d005404cb2aa7c736c"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>updatePin</b> ()</td></tr>
 <tr class="separator:a9341dc99d447e2d005404cb2aa7c736c"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="inherit_header pro_methods_classSupla_1_1Timer"><td colspan="2" onclick="javascript:dynsection.toggleInherit('pro_methods_classSupla_1_1Timer')"><img src="closed.png" alt="-"/>&#160;Protected Member Functions inherited from <a class="el" href="classSupla_1_1Timer.html">Supla::Timer</a></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pro-attribs" name="pro-attribs"></a>
 Protected Attributes</h2></td></tr>
@@ -455,10 +478,7 @@ static bool&#160;</td><td class="memItemRight" valign="bottom"><b>invalidatePtr<
 </table>
 </div><div class="memdoc">
 
-<p>Method called on timer interupt. </p>
-<p>It should provide all actions that have to be executed periodically regardless of other SuplaDevice activities. It is usually called every 10 ms. </p>
-
-<p>Reimplemented from <a class="el" href="classSupla_1_1Element.html#a12f97f359fa63d88e60002649657dd43">Supla::Element</a>.</p>
+<p>Implements <a class="el" href="classSupla_1_1Timer.html">Supla::Timer</a>.</p>
 
 </div>
 </div>

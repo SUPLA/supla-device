@@ -1,20 +1,22 @@
 <map id="Supla::Control::Button" name="Supla::Control::Button">
-<area shape="rect" id="Node000001" title=" " alt="" coords="947,158,1092,184"/>
-<area shape="rect" id="Node000002" href="$classSupla_1_1Control_1_1SimpleButton.html" title=" " alt="" coords="635,109,821,134"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="834,135,923,150,951,155,950,160,922,155,833,140"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="947,182,1092,208"/>
+<area shape="rect" id="Node000002" href="$classSupla_1_1Control_1_1SimpleButton.html" title=" " alt="" coords="635,133,821,158"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="834,159,923,174,951,179,950,184,922,179,833,164"/>
 <area shape="rect" id="Node000003" href="$classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice." alt="" coords="414,59,521,85"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="537,82,657,105,656,111,536,88"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="533,87,556,94,681,130,680,135,555,99,532,92"/>
 <area shape="poly" id="edge3_Node000003_Node000003" title=" " alt="" coords="443,42,451,35,467,33,482,35,491,41,494,51,490,60,485,58,488,50,487,44,480,40,467,38,453,40,446,46"/>
 <area shape="rect" id="Node000004" href="$classSupla_1_1LocalAction.html" title=" " alt="" coords="402,109,532,134"/>
-<area shape="poly" id="edge4_Node000002_Node000004" title=" " alt="" coords="548,119,635,119,635,124,548,124"/>
-<area shape="rect" id="Node000005" href="$classSupla_1_1Control_1_1ButtonState.html" title=" " alt="" coords="379,158,555,184"/>
-<area shape="poly" id="edge5_Node000002_Node000005" title=" " alt="" coords="553,152,656,132,657,138,554,157"/>
-<area shape="rect" id="Node000006" href="$structSupla_1_1Io_1_1IoPin.html" title=" " alt="" coords="174,158,281,184"/>
-<area shape="poly" id="edge6_Node000005_Node000006" title=" " alt="" coords="297,168,378,168,378,174,297,174"/>
-<area shape="rect" id="Node000007" href="$classSupla_1_1Io_1_1Base.html" title=" " alt="" coords="5,158,113,184"/>
-<area shape="poly" id="edge7_Node000006_Node000007" title=" " alt="" coords="128,168,173,168,173,174,128,174"/>
-<area shape="rect" id="Node000008" href="$classSupla_1_1ActionHandler.html" title=" " alt="" coords="657,158,799,184"/>
-<area shape="poly" id="edge8_Node000001_Node000008" title=" " alt="" coords="815,168,946,168,946,174,815,174"/>
-<area shape="rect" id="Node000009" href="$structSupla_1_1Control_1_1Button_1_1RuntimeFlags.html" title=" " alt="" coords="655,208,801,248"/>
-<area shape="poly" id="edge9_Node000001_Node000009" title=" " alt="" coords="815,209,922,189,955,182,957,187,923,194,816,215"/>
+<area shape="poly" id="edge4_Node000002_Node000004" title=" " alt="" coords="548,126,635,134,635,140,547,131"/>
+<area shape="rect" id="Node000005" href="$classSupla_1_1Timer.html" title=" " alt="" coords="420,158,514,184"/>
+<area shape="poly" id="edge5_Node000002_Node000005" title=" " alt="" coords="529,162,635,152,635,157,530,168"/>
+<area shape="rect" id="Node000006" href="$classSupla_1_1Control_1_1ButtonState.html" title=" " alt="" coords="379,207,555,233"/>
+<area shape="poly" id="edge6_Node000002_Node000006" title=" " alt="" coords="531,200,555,194,610,178,634,167,668,156,670,162,636,172,612,183,556,199,532,205"/>
+<area shape="rect" id="Node000007" href="$structSupla_1_1Io_1_1IoPin.html" title=" " alt="" coords="174,207,281,233"/>
+<area shape="poly" id="edge7_Node000006_Node000007" title=" " alt="" coords="297,218,378,218,378,223,297,223"/>
+<area shape="rect" id="Node000008" href="$classSupla_1_1Io_1_1Base.html" title=" " alt="" coords="5,207,113,233"/>
+<area shape="poly" id="edge8_Node000007_Node000008" title=" " alt="" coords="128,218,173,218,173,223,128,223"/>
+<area shape="rect" id="Node000009" href="$classSupla_1_1ActionHandler.html" title=" " alt="" coords="657,182,799,208"/>
+<area shape="poly" id="edge9_Node000001_Node000009" title=" " alt="" coords="815,192,946,192,946,198,815,198"/>
+<area shape="rect" id="Node000010" href="$structSupla_1_1Control_1_1Button_1_1RuntimeFlags.html" title=" " alt="" coords="655,232,801,272"/>
+<area shape="poly" id="edge10_Node000001_Node000010" title=" " alt="" coords="815,233,922,213,955,206,957,211,923,218,816,239"/>
 </map>

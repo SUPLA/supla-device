@@ -141,26 +141,25 @@ $(function(){ initResizable(false); });
 <div class="line"><a id="l00045" name="l00045"></a><span class="lineno">   45</span>    <span class="keywordtype">double</span> value = TEMPERATURE_NOT_AVAILABLE;</div>
 <div class="line"><a id="l00046" name="l00046"></a><span class="lineno">   46</span>  };</div>
 <div class="line"><a id="l00047" name="l00047"></a><span class="lineno">   47</span> </div>
-<div class="line"><a id="l00048" name="l00048"></a><span class="lineno">   48</span>  <span class="keyword">static</span> <span class="keywordtype">bool</span> isValidTemperature(<span class="keywordtype">double</span> value);</div>
-<div class="line"><a id="l00049" name="l00049"></a><span class="lineno">   49</span>  GroupValue calculateGroupValue() <span class="keyword">const</span>;</div>
-<div class="line"><a id="l00050" name="l00050"></a><span class="lineno">   50</span> </div>
-<div class="line"><a id="l00051" name="l00051"></a><span class="lineno">   51</span>  <a class="code hl_struct" href="structSupla_1_1Suplet_1_1ThermometerGroupConfig.html">ThermometerGroupConfig</a> config = {};</div>
-<div class="line"><a id="l00052" name="l00052"></a><span class="lineno">   52</span>  uint32_t lastRefreshMs = 0;</div>
-<div class="line"><a id="l00053" name="l00053"></a><span class="lineno">   53</span>};</div>
+<div class="line"><a id="l00048" name="l00048"></a><span class="lineno">   48</span>  GroupValue calculateGroupValue() <span class="keyword">const</span>;</div>
+<div class="line"><a id="l00049" name="l00049"></a><span class="lineno">   49</span> </div>
+<div class="line"><a id="l00050" name="l00050"></a><span class="lineno">   50</span>  <a class="code hl_struct" href="structSupla_1_1Suplet_1_1ThermometerGroupConfig.html">ThermometerGroupConfig</a> config = {};</div>
+<div class="line"><a id="l00051" name="l00051"></a><span class="lineno">   51</span>  uint32_t lastRefreshMs = 0;</div>
+<div class="line"><a id="l00052" name="l00052"></a><span class="lineno">   52</span>};</div>
 </div>
-<div class="line"><a id="l00054" name="l00054"></a><span class="lineno">   54</span> </div>
-<div class="line"><a id="l00055" name="l00055"></a><span class="lineno">   55</span><span class="keywordtype">bool</span> parseThermometerGroupConfig(<span class="keyword">const</span> uint8_t *data,</div>
-<div class="line"><a id="l00056" name="l00056"></a><span class="lineno">   56</span>                                 uint16_t dataSize,</div>
-<div class="line"><a id="l00057" name="l00057"></a><span class="lineno">   57</span>                                 ThermometerGroupConfig *config);</div>
-<div class="line"><a id="l00058" name="l00058"></a><span class="lineno">   58</span><span class="keywordtype">bool</span> serializeThermometerGroupConfig(<span class="keyword">const</span> ThermometerGroupConfig &amp;config,</div>
-<div class="line"><a id="l00059" name="l00059"></a><span class="lineno">   59</span>                                     uint8_t *data,</div>
-<div class="line"><a id="l00060" name="l00060"></a><span class="lineno">   60</span>                                     uint16_t dataSize,</div>
-<div class="line"><a id="l00061" name="l00061"></a><span class="lineno">   61</span>                                     uint16_t *writtenSize = <span class="keyword">nullptr</span>);</div>
-<div class="line"><a id="l00062" name="l00062"></a><span class="lineno">   62</span> </div>
-<div class="line"><a id="l00063" name="l00063"></a><span class="lineno">   63</span>}  <span class="comment">// namespace Suplet</span></div>
-<div class="line"><a id="l00064" name="l00064"></a><span class="lineno">   64</span>}  <span class="comment">// namespace Supla</span></div>
-<div class="line"><a id="l00065" name="l00065"></a><span class="lineno">   65</span> </div>
-<div class="line"><a id="l00066" name="l00066"></a><span class="lineno">   66</span><span class="preprocessor">#endif  </span><span class="comment">// SRC_SUPLA_SUPLET_THERMOMETER_GROUP_H_</span></div>
+<div class="line"><a id="l00053" name="l00053"></a><span class="lineno">   53</span> </div>
+<div class="line"><a id="l00054" name="l00054"></a><span class="lineno">   54</span><span class="keywordtype">bool</span> parseThermometerGroupConfig(<span class="keyword">const</span> uint8_t *data,</div>
+<div class="line"><a id="l00055" name="l00055"></a><span class="lineno">   55</span>                                 uint16_t dataSize,</div>
+<div class="line"><a id="l00056" name="l00056"></a><span class="lineno">   56</span>                                 ThermometerGroupConfig *config);</div>
+<div class="line"><a id="l00057" name="l00057"></a><span class="lineno">   57</span><span class="keywordtype">bool</span> serializeThermometerGroupConfig(<span class="keyword">const</span> ThermometerGroupConfig &amp;config,</div>
+<div class="line"><a id="l00058" name="l00058"></a><span class="lineno">   58</span>                                     uint8_t *data,</div>
+<div class="line"><a id="l00059" name="l00059"></a><span class="lineno">   59</span>                                     uint16_t dataSize,</div>
+<div class="line"><a id="l00060" name="l00060"></a><span class="lineno">   60</span>                                     uint16_t *writtenSize = <span class="keyword">nullptr</span>);</div>
+<div class="line"><a id="l00061" name="l00061"></a><span class="lineno">   61</span> </div>
+<div class="line"><a id="l00062" name="l00062"></a><span class="lineno">   62</span>}  <span class="comment">// namespace Suplet</span></div>
+<div class="line"><a id="l00063" name="l00063"></a><span class="lineno">   63</span>}  <span class="comment">// namespace Supla</span></div>
+<div class="line"><a id="l00064" name="l00064"></a><span class="lineno">   64</span> </div>
+<div class="line"><a id="l00065" name="l00065"></a><span class="lineno">   65</span><span class="preprocessor">#endif  </span><span class="comment">// SRC_SUPLA_SUPLET_THERMOMETER_GROUP_H_</span></div>
 <div class="ttc" id="aclassSupla_1_1Suplet_1_1ThermometerGroup_html"><div class="ttname"><a href="classSupla_1_1Suplet_1_1ThermometerGroup.html">Supla::Suplet::ThermometerGroup</a></div><div class="ttdef"><b>Definition</b> thermometer_group.h:31</div></div>
 <div class="ttc" id="aclassSupla_1_1Suplet_1_1ThermometerGroup_html_a56a171dfde68fc60ff4502f9231bc196"><div class="ttname"><a href="classSupla_1_1Suplet_1_1ThermometerGroup.html#a56a171dfde68fc60ff4502f9231bc196">Supla::Suplet::ThermometerGroup::iterateAlways</a></div><div class="ttdeci">void iterateAlways() override</div><div class="ttdoc">Method called on each SuplaDevice iteration.</div></div>
 <div class="ttc" id="aclassSupla_1_1Suplet_1_1VirtualThermometer_html"><div class="ttname"><a href="classSupla_1_1Suplet_1_1VirtualThermometer.html">Supla::Suplet::VirtualThermometer</a></div><div class="ttdef"><b>Definition</b> virtual_channel.h:39</div></div>

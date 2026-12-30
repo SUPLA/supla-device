@@ -1,13 +1,13 @@
 <map id="Supla::Control::RGBBase" name="Supla::Control::RGBBase">
-<area shape="rect" id="Node000001" title=" " alt="" coords="132,404,298,429"/>
-<area shape="rect" id="Node000009" href="$classSupla_1_1Control_1_1RGBLeds.html" title=" " alt="" coords="133,477,297,503"/>
-<area shape="poly" id="edge8_Node000001_Node000009" title=" " alt="" coords="218,445,218,477,212,477,212,445"/>
-<area shape="rect" id="Node000002" href="$classSupla_1_1Control_1_1RGBWBase.html" title=" " alt="" coords="126,330,304,356"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="218,371,218,403,212,403,212,371"/>
-<area shape="rect" id="Node000003" href="$classSupla_1_1Control_1_1LightingPwmBase.html" title=" " alt="" coords="138,241,292,282"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="218,298,218,329,212,329,212,298"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="219,404,384,429"/>
+<area shape="rect" id="Node000010" href="$classSupla_1_1Control_1_1RGBLeds.html" title=" " alt="" coords="220,477,384,503"/>
+<area shape="poly" id="edge9_Node000001_Node000010" title=" " alt="" coords="304,445,304,477,299,477,299,445"/>
+<area shape="rect" id="Node000002" href="$classSupla_1_1Control_1_1RGBWBase.html" title=" " alt="" coords="213,330,390,356"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="304,371,304,403,299,403,299,371"/>
+<area shape="rect" id="Node000003" href="$classSupla_1_1Control_1_1LightingPwmBase.html" title=" " alt="" coords="225,241,378,282"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="304,298,304,329,299,329,299,298"/>
 <area shape="rect" id="Node000004" href="$classSupla_1_1ChannelElement.html" title=" " alt="" coords="52,168,207,193"/>
-<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="156,202,196,239,192,243,152,206"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="171,198,260,238,258,243,169,203"/>
 <area shape="rect" id="Node000005" href="$classSupla_1_1ElementWithChannelActions.html" title=" " alt="" coords="40,79,220,120"/>
 <area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="132,135,132,167,127,167,127,135"/>
 <area shape="rect" id="Node000006" href="$classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice." alt="" coords="5,5,113,31"/>
@@ -15,5 +15,7 @@
 <area shape="rect" id="Node000007" href="$classSupla_1_1LocalAction.html" title=" " alt="" coords="137,5,266,31"/>
 <area shape="poly" id="edge6_Node000005_Node000007" title=" " alt="" coords="182,45,149,80,145,77,178,41"/>
 <area shape="rect" id="Node000008" href="$classSupla_1_1ActionHandler.html" title=" " alt="" coords="230,168,373,193"/>
-<area shape="poly" id="edge7_Node000003_Node000008" title=" " alt="" coords="279,206,238,243,235,239,275,202"/>
+<area shape="poly" id="edge7_Node000003_Node000008" title=" " alt="" coords="304,209,304,241,299,241,299,209"/>
+<area shape="rect" id="Node000009" href="$classSupla_1_1FastTimer.html" title=" " alt="" coords="397,168,516,193"/>
+<area shape="poly" id="edge8_Node000003_Node000009" title=" " alt="" coords="420,203,341,243,339,238,418,198"/>
 </map>

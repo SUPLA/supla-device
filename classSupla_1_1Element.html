@@ -275,12 +275,6 @@ virtual <a class="el" href="classSupla_1_1Sensor_1_1GeneralPurposeChannelBase.ht
 <tr class="memitem:a8b82c663d725763ce7eb44a1e01a095b" id="r_a8b82c663d725763ce7eb44a1e01a095b"><td class="memItemLeft" align="right" valign="top">virtual bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8b82c663d725763ce7eb44a1e01a095b">iterateConnected</a> (void *ptr)</td></tr>
 <tr class="memdesc:a8b82c663d725763ce7eb44a1e01a095b"><td class="mdescLeft">&#160;</td><td class="mdescRight">deprecated  <br /></td></tr>
 <tr class="separator:a8b82c663d725763ce7eb44a1e01a095b"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a12f97f359fa63d88e60002649657dd43" id="r_a12f97f359fa63d88e60002649657dd43"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a12f97f359fa63d88e60002649657dd43">onTimer</a> ()</td></tr>
-<tr class="memdesc:a12f97f359fa63d88e60002649657dd43"><td class="mdescLeft">&#160;</td><td class="mdescRight">Method called on timer interupt.  <br /></td></tr>
-<tr class="separator:a12f97f359fa63d88e60002649657dd43"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ab4f7b124ffffc14dd8858d5927f3a228" id="r_ab4f7b124ffffc14dd8858d5927f3a228"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab4f7b124ffffc14dd8858d5927f3a228">onFastTimer</a> ()</td></tr>
-<tr class="memdesc:ab4f7b124ffffc14dd8858d5927f3a228"><td class="mdescLeft">&#160;</td><td class="mdescRight">Method called on fast timer interupt.  <br /></td></tr>
-<tr class="separator:ab4f7b124ffffc14dd8858d5927f3a228"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a66848f8bde30f4b1752905ec566da4b5" id="r_a66848f8bde30f4b1752905ec566da4b5"><td class="memItemLeft" align="right" valign="top"><a id="a66848f8bde30f4b1752905ec566da4b5" name="a66848f8bde30f4b1752905ec566da4b5"></a>
 virtual void&#160;</td><td class="memItemRight" valign="bottom"><b>onSoftReset</b> ()</td></tr>
 <tr class="memdesc:a66848f8bde30f4b1752905ec566da4b5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Method called when device soft restart is triggered. <br /></td></tr>
@@ -369,6 +363,9 @@ virtual <a class="el" href="classSupla_1_1Channel.html">Channel</a> *&#160;</td>
 <tr class="memitem:aace753c8ae6efcaf5808c62279f1d389" id="r_aace753c8ae6efcaf5808c62279f1d389"><td class="memItemLeft" align="right" valign="top">virtual bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aace753c8ae6efcaf5808c62279f1d389">isAnyUpdatePending</a> () const</td></tr>
 <tr class="memdesc:aace753c8ae6efcaf5808c62279f1d389"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true if any update is pending.  <br /></td></tr>
 <tr class="separator:aace753c8ae6efcaf5808c62279f1d389"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a0bdb91d7a02a7e61b645aa0a98fc1609" id="r_a0bdb91d7a02a7e61b645aa0a98fc1609"><td class="memItemLeft" align="right" valign="top"><a id="a0bdb91d7a02a7e61b645aa0a98fc1609" name="a0bdb91d7a02a7e61b645aa0a98fc1609"></a>
+virtual bool&#160;</td><td class="memItemRight" valign="bottom"><b>onlyDefaultConfigPending</b> () const</td></tr>
+<tr class="separator:a0bdb91d7a02a7e61b645aa0a98fc1609"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a2da43bb00ea1bccd84d89998e949f7d3" id="r_a2da43bb00ea1bccd84d89998e949f7d3"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2da43bb00ea1bccd84d89998e949f7d3">setInitialCaption</a> (const char *caption, bool secondaryChannel=false)</td></tr>
 <tr class="memdesc:a2da43bb00ea1bccd84d89998e949f7d3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets initial caption.  <br /></td></tr>
 <tr class="separator:a2da43bb00ea1bccd84d89998e949f7d3"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -1481,36 +1478,6 @@ static bool&#160;</td><td class="memItemRight" valign="bottom"><b>invalidatePtr<
 
 </div>
 </div>
-<a id="ab4f7b124ffffc14dd8858d5927f3a228" name="ab4f7b124ffffc14dd8858d5927f3a228"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ab4f7b124ffffc14dd8858d5927f3a228">&#9670;&#160;</a></span>onFastTimer()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void Supla::Element::onFastTimer </td>
-          <td>(</td>
-          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">virtual</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Method called on fast timer interupt. </p>
-<p>It should provide all actions that have to be executed periodically regardless of other SuplaDevice activities. It is usually called every 1 ms (or 0.5 ms for Arduino Mega). </p>
-
-<p>Reimplemented in <a class="el" href="classSupla_1_1Control_1_1LightingPwmBase.html#a80e8e06cceb0dd7f01babba2b4d6ac32">Supla::Control::LightingPwmBase</a>, and <a class="el" href="classSupla_1_1Sensor_1_1ImpulseCounter.html#ad21cb8fd7b6a46e6b5374fffa3582435">Supla::Sensor::ImpulseCounter</a>.</p>
-
-</div>
-</div>
 <a id="a0221bc2346873fca90d653197bc0b30a" name="a0221bc2346873fca90d653197bc0b30a"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a0221bc2346873fca90d653197bc0b30a">&#9670;&#160;</a></span>onFunctionChange()</h2>
 
@@ -1739,36 +1706,6 @@ static bool&#160;</td><td class="memItemRight" valign="bottom"><b>invalidatePtr<
 <p>It should provide state saving for this elemnet to <a class="el" href="classSupla_1_1Storage.html">Storage</a> </p>
 
 <p>Reimplemented in <a class="el" href="classSupla_1_1Control_1_1ActionTrigger.html#a2cd6976b77aeeac3d3875c8042aabfa4">Supla::Control::ActionTrigger</a>, <a class="el" href="classSupla_1_1Control_1_1DimmerBase.html#a7bf658588893297a4b2069107bcecbd0">Supla::Control::DimmerBase</a>, <a class="el" href="classSupla_1_1Control_1_1HvacBase.html#a00b803a9115bbb0d531c8c5c70676d9d">Supla::Control::HvacBase</a>, <a class="el" href="classSupla_1_1Control_1_1LightingPwmBase.html#a9d6074e4bfedc261140dd42b37f622b2">Supla::Control::LightingPwmBase</a>, <a class="el" href="classSupla_1_1Control_1_1LightRelay.html#a38aa51cb7610afcea9dbf395f3831922">Supla::Control::LightRelay</a>, <a class="el" href="classSupla_1_1Control_1_1Relay.html#adfb41f155add65cadc7c2155c2977fd7">Supla::Control::Relay</a>, <a class="el" href="classSupla_1_1Control_1_1RelayRollerShutterPair.html#a6a59cccbc70a493e07aeab765a898361">Supla::Control::RelayRollerShutterPair</a>, <a class="el" href="classSupla_1_1Control_1_1RGBBase.html#af8d09112d175be5af3d510a07d49aa5a">Supla::Control::RGBBase</a>, <a class="el" href="classSupla_1_1Control_1_1RGBWBase.html#af778fa211bf7b72b82e251601807c815">Supla::Control::RGBWBase</a>, <a class="el" href="classSupla_1_1Control_1_1RollerShutterInterface.html#a85b49b2f0e4fbceaaf88c891699d150a">Supla::Control::RollerShutterInterface</a>, <a class="el" href="classSupla_1_1Control_1_1ValveBase.html#a8c2f6b0f42b909dfee5d12878cf9589e">Supla::Control::ValveBase</a>, <a class="el" href="classSupla_1_1Sensor_1_1GeneralPurposeMeter.html#a4e64577a95a2221ef80747fa12a6adf7">Supla::Sensor::GeneralPurposeMeter</a>, <a class="el" href="classSupla_1_1Sensor_1_1HX711.html#a1ba61af54137dabfa59885a5b67fc1ab">Supla::Sensor::HX711</a>, <a class="el" href="classSupla_1_1Sensor_1_1OcrImpulseCounter.html#a8e6557b39d6855ba9c9a88f3ac20a294">Supla::Sensor::OcrImpulseCounter</a>, <a class="el" href="classSupla_1_1Sensor_1_1VirtualBinary.html#a56da4fa6ec623e578e37eebb733f435b">Supla::Sensor::VirtualBinary</a>, and <a class="el" href="classSupla_1_1Sensor_1_1VirtualImpulseCounter.html#ad07152f5a3e85cad3e7f2b3851e94342">Supla::Sensor::VirtualImpulseCounter</a>.</p>
-
-</div>
-</div>
-<a id="a12f97f359fa63d88e60002649657dd43" name="a12f97f359fa63d88e60002649657dd43"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a12f97f359fa63d88e60002649657dd43">&#9670;&#160;</a></span>onTimer()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void Supla::Element::onTimer </td>
-          <td>(</td>
-          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">virtual</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Method called on timer interupt. </p>
-<p>It should provide all actions that have to be executed periodically regardless of other SuplaDevice activities. It is usually called every 10 ms. </p>
-
-<p>Reimplemented in <a class="el" href="classSupla_1_1Clock.html#a8ce52e5c9e98fb8426349024669ab1d9">Supla::Clock</a>, <a class="el" href="classSupla_1_1Control_1_1BistableRollerShutter.html#a4bfe9d01b404dd14f68afc971a301d85">Supla::Control::BistableRollerShutter</a>, <a class="el" href="classSupla_1_1Control_1_1BlinkingLed.html#a8943bc60aac3108dc7eaa586f3ad5c11">Supla::Control::BlinkingLed</a>, <a class="el" href="classSupla_1_1Control_1_1Button.html#a6b7341c8d74ba12de8430da9bcf9cafb">Supla::Control::Button</a>, <a class="el" href="classSupla_1_1Control_1_1ButtonAggregator.html#a6e1e65402d91ebbf55ee3093d014691e">Supla::Control::ButtonAggregator</a>, <a class="el" href="classSupla_1_1Control_1_1ManagedRollerShutter.html#a0fe90f0787ab62138b4fc3bd566fa6ee">Supla::Control::ManagedRollerShutter</a>, <a class="el" href="classSupla_1_1Control_1_1PinStatusLed.html#a4f08592546702017c2a5cf2e54da2946">Supla::Control::PinStatusLed</a>, <a class="el" href="classSupla_1_1Control_1_1RelayRollerShutterPair.html#acb8b7dca5e805b5e2c8990ba8f0981e7">Supla::Control::RelayRollerShutterPair</a>, <a class="el" href="classSupla_1_1Control_1_1RollerShutter.html#ac233a2b79078c5db4883bbd5b9e643db">Supla::Control::RollerShutter</a>, <a class="el" href="classSupla_1_1Control_1_1SequenceButton.html#ab7395175396e82bbbde04138b4360b11">Supla::Control::SequenceButton</a>, <a class="el" href="classSupla_1_1Control_1_1SimpleButton.html#a670be093d2ea40feb60a03c72f6b9a56">Supla::Control::SimpleButton</a>, and <a class="el" href="classSupla_1_1Io_1_1MCP23017.html#ae67aa6dce6cb237ec542ac5013aefcf9">Supla::Io::MCP23017</a>.</p>
 
 </div>
 </div>

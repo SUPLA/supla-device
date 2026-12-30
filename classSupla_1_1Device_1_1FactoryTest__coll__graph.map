@@ -1,69 +1,71 @@
 <map id="Supla::Device::FactoryTest" name="Supla::Device::FactoryTest">
 <area shape="rect" id="Node000001" title=" " alt="" coords="1641,43,1816,69"/>
-<area shape="rect" id="Node000002" href="$classSupla_1_1ActionHandler.html" title=" " alt="" coords="846,48,988,74"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="1003,58,1641,54,1641,59,1003,63"/>
-<area shape="rect" id="Node000004" href="$classSuplaDeviceClass.html" title=" " alt="" coords="1270,399,1397,425"/>
-<area shape="poly" id="edge5_Node000004_Node000002" title=" " alt="" coords="1003,64,1118,79,1167,91,1202,107,1236,140,1263,179,1286,221,1303,264,1325,344,1334,399,1328,400,1319,345,1298,266,1281,223,1259,182,1232,144,1198,112,1166,96,1117,84,1003,70"/>
-<area shape="rect" id="Node000003" href="$classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice." alt="" coords="174,122,281,148"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="251,109,289,76,340,42,401,14,433,6,466,3,1335,3,1425,6,1514,16,1663,40,1663,45,1513,21,1424,12,1335,8,466,8,434,11,402,19,343,46,292,81,254,113"/>
-<area shape="poly" id="edge3_Node000003_Node000003" title=" " alt="" coords="211,104,216,98,227,95,238,98,244,104,243,122,238,121,239,106,235,102,227,100,219,102,215,108"/>
-<area shape="poly" id="edge28_Node000004_Node000003" title=" " alt="" coords="296,132,514,136,797,145,1056,162,1148,175,1180,183,1201,191,1230,212,1255,239,1293,298,1318,356,1331,398,1326,399,1313,358,1288,300,1250,242,1226,216,1199,196,1179,188,1147,180,1055,168,797,150,514,141,296,138"/>
-<area shape="rect" id="Node000023" href="$classSupla_1_1Control_1_1BlinkingLed.html" title=" " alt="" coords="380,211,555,237"/>
-<area shape="poly" id="edge35_Node000023_Node000003" title=" " alt="" coords="279,151,431,208,429,213,277,156"/>
-<area shape="poly" id="edge4_Node000001_Node000004" title=" " alt="" coords="1359,387,1711,67,1714,71,1362,391"/>
-<area shape="rect" id="Node000009" href="$classSupla_1_1Protocol_1_1ProtocolLayer.html" title=" " alt="" coords="1647,672,1810,712"/>
-<area shape="poly" id="edge13_Node000009_Node000004" title=" " alt="" coords="1362,434,1411,477,1469,524,1590,606,1693,669,1690,673,1587,611,1466,528,1407,481,1358,438"/>
-<area shape="rect" id="Node000011" href="$classSupla_1_1Client.html" title=" " alt="" coords="1682,415,1775,441"/>
-<area shape="poly" id="edge15_Node000011_Node000004" title=" " alt="" coords="1413,412,1681,423,1681,429,1412,418"/>
-<area shape="rect" id="Node000016" href="$classSupla_1_1Device_1_1SwUpdate.html" title="One firmware update attempt." alt="" coords="1645,464,1812,490"/>
-<area shape="poly" id="edge23_Node000016_Node000004" title=" " alt="" coords="1363,433,1410,466,1438,481,1468,492,1523,502,1578,502,1631,497,1676,488,1677,493,1632,502,1579,508,1522,507,1467,498,1436,486,1407,471,1360,437"/>
-<area shape="rect" id="Node000005" href="$classSupla_1_1LocalAction.html" title=" " alt="" coords="852,499,982,525"/>
-<area shape="poly" id="edge6_Node000004_Node000005" title=" " alt="" coords="992,493,1199,444,1282,423,1283,428,1201,449,993,498"/>
-<area shape="rect" id="Node000006" href="$classSupla_1_1Uptime.html" title=" " alt="" coords="866,548,968,574"/>
-<area shape="poly" id="edge7_Node000004_Node000006" title=" " alt="" coords="983,552,1086,534,1144,519,1199,499,1233,482,1266,461,1316,423,1319,427,1269,466,1236,486,1201,504,1145,524,1088,539,984,557"/>
-<area shape="rect" id="Node000007" href="$structSupla_1_1ConfigurationState.html" title=" " alt="" coords="834,104,1000,130"/>
-<area shape="poly" id="edge8_Node000004_Node000007" title=" " alt="" coords="1016,123,1131,135,1176,143,1201,151,1233,178,1259,210,1280,246,1298,282,1321,350,1333,398,1327,400,1316,352,1293,284,1276,248,1254,213,1229,182,1199,156,1175,148,1130,141,1016,128"/>
-<area shape="rect" id="Node000008" href="$classSupla_1_1Protocol_1_1SuplaSrpc.html" title=" " alt="" coords="2294,519,2468,545"/>
-<area shape="poly" id="edge9_Node000004_Node000008" title=" " alt="" coords="2349,512,2312,486,2269,462,2197,435,2122,421,1939,396,1796,387,1652,390,1468,400,1398,406,1398,401,1467,395,1652,385,1796,382,1940,390,2122,416,2199,430,2271,458,2315,482,2352,507"/>
-<area shape="poly" id="edge10_Node000008_Node000009" title=" " alt="" coords="1824,669,2121,601,2334,543,2335,548,2123,607,1826,675"/>
-<area shape="poly" id="edge12_Node000009_Node000009" title=" " alt="" coords="1702,654,1712,647,1728,645,1744,647,1754,653,1759,662,1758,671,1752,671,1754,663,1750,657,1742,652,1729,650,1714,652,1705,658"/>
-<area shape="rect" id="Node000010" href="$classSupla_1_1Device_1_1RemoteAccessPort.html" title=" " alt="" coords="1224,686,1443,712"/>
-<area shape="poly" id="edge11_Node000009_Node000010" title=" " alt="" coords="1459,694,1647,691,1647,696,1459,699"/>
-<area shape="poly" id="edge14_Node000008_Node000011" title=" " alt="" coords="1791,427,1885,433,2005,444,2138,462,2271,489,2349,516,2347,521,2269,495,2137,467,2004,449,1884,438,1791,433"/>
+<area shape="rect" id="Node000002" href="$classSupla_1_1ActionHandler.html" title=" " alt="" coords="846,47,988,73"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="1003,57,1641,54,1641,59,1003,62"/>
+<area shape="rect" id="Node000004" href="$classSuplaDeviceClass.html" title=" " alt="" coords="1270,383,1397,409"/>
+<area shape="poly" id="edge5_Node000004_Node000002" title=" " alt="" coords="1003,63,1117,78,1167,90,1201,106,1235,137,1262,174,1284,214,1301,255,1323,330,1333,383,1328,384,1318,332,1296,256,1279,216,1257,177,1231,141,1199,110,1166,95,1116,83,1003,68"/>
+<area shape="rect" id="Node000003" href="$classSupla_1_1Element.html" title="Base class for all elements of SuplaDevice." alt="" coords="174,106,281,132"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="254,94,293,65,344,36,403,12,434,5,466,3,1335,3,1425,6,1514,16,1663,40,1663,45,1513,21,1424,12,1335,8,466,8,435,10,405,17,347,41,296,70,257,98"/>
+<area shape="poly" id="edge3_Node000003_Node000003" title=" " alt="" coords="211,88,216,82,227,79,238,82,244,88,243,106,238,105,239,90,235,86,227,84,219,86,215,92"/>
+<area shape="poly" id="edge28_Node000004_Node000003" title=" " alt="" coords="296,110,499,98,629,93,765,92,900,96,1024,107,1127,127,1168,141,1201,158,1231,182,1256,210,1278,242,1295,275,1319,337,1332,382,1327,384,1314,339,1290,278,1273,245,1252,214,1227,185,1199,162,1166,146,1126,132,1023,112,900,101,765,97,629,98,499,103,296,116"/>
+<area shape="rect" id="Node000023" href="$classSupla_1_1Control_1_1BlinkingLed.html" title=" " alt="" coords="380,220,555,246"/>
+<area shape="poly" id="edge35_Node000023_Node000003" title=" " alt="" coords="271,136,439,217,437,222,268,141"/>
+<area shape="poly" id="edge4_Node000001_Node000004" title=" " alt="" coords="1360,371,1710,67,1714,71,1363,375"/>
+<area shape="rect" id="Node000009" href="$classSupla_1_1Protocol_1_1ProtocolLayer.html" title=" " alt="" coords="1647,669,1810,710"/>
+<area shape="poly" id="edge13_Node000009_Node000004" title=" " alt="" coords="1359,419,1408,469,1469,524,1527,566,1587,606,1690,666,1687,671,1584,610,1524,571,1466,528,1404,473,1355,423"/>
+<area shape="rect" id="Node000011" href="$classSupla_1_1Client.html" title=" " alt="" coords="1682,412,1775,438"/>
+<area shape="poly" id="edge15_Node000011_Node000004" title=" " alt="" coords="1413,400,1468,404,1682,420,1681,425,1467,410,1412,405"/>
+<area shape="rect" id="Node000016" href="$classSupla_1_1Device_1_1SwUpdate.html" title="One firmware update attempt." alt="" coords="1645,462,1812,488"/>
+<area shape="poly" id="edge23_Node000016_Node000004" title=" " alt="" coords="1360,418,1407,457,1437,476,1468,490,1524,501,1581,501,1635,495,1680,485,1681,491,1636,500,1581,506,1523,506,1467,495,1434,481,1404,462,1356,422"/>
+<area shape="rect" id="Node000005" href="$classSupla_1_1LocalAction.html" title=" " alt="" coords="852,270,982,296"/>
+<area shape="poly" id="edge6_Node000004_Node000005" title=" " alt="" coords="997,284,1096,296,1149,307,1201,321,1265,350,1315,380,1312,385,1262,355,1199,327,1148,312,1095,302,997,289"/>
+<area shape="rect" id="Node000006" href="$classSupla_1_1Uptime.html" title=" " alt="" coords="866,319,968,345"/>
+<area shape="poly" id="edge7_Node000004_Node000006" title=" " alt="" coords="984,334,1086,345,1200,361,1284,380,1282,385,1200,367,1085,350,983,340"/>
+<area shape="rect" id="Node000007" href="$structSupla_1_1ConfigurationState.html" title=" " alt="" coords="834,420,1000,446"/>
+<area shape="poly" id="edge8_Node000004_Node000007" title=" " alt="" coords="1015,427,1200,414,1269,404,1270,410,1200,419,1016,432"/>
+<area shape="rect" id="Node000008" href="$classSupla_1_1Protocol_1_1SuplaSrpc.html" title=" " alt="" coords="2294,528,2468,554"/>
+<area shape="poly" id="edge9_Node000004_Node000008" title=" " alt="" coords="2352,520,2314,491,2269,464,2198,434,2122,419,2020,404,1915,394,1711,385,1530,388,1398,394,1398,389,1530,382,1711,380,1916,388,2020,398,2122,413,2199,429,2271,459,2317,487,2355,516"/>
+<area shape="poly" id="edge10_Node000008_Node000009" title=" " alt="" coords="1824,665,2320,552,2321,557,1826,670"/>
+<area shape="poly" id="edge12_Node000009_Node000009" title=" " alt="" coords="1702,651,1712,645,1728,642,1744,644,1754,650,1759,659,1758,669,1752,668,1754,660,1750,654,1742,649,1729,648,1714,650,1705,656"/>
+<area shape="rect" id="Node000010" href="$classSupla_1_1Device_1_1RemoteAccessPort.html" title=" " alt="" coords="1224,684,1443,710"/>
+<area shape="poly" id="edge11_Node000009_Node000010" title=" " alt="" coords="1459,692,1647,688,1647,694,1459,697"/>
+<area shape="poly" id="edge14_Node000008_Node000011" title=" " alt="" coords="1791,424,1884,430,2005,441,2138,461,2271,492,2316,508,2354,526,2352,530,2314,513,2269,497,2137,466,2004,446,1884,435,1790,430"/>
 <area shape="rect" id="Node000014" href="$structSupla_1_1Protocol_1_1SuplaSrpc_1_1Discovery.html" title=" " alt="" coords="1940,481,2114,522"/>
-<area shape="poly" id="edge20_Node000014_Node000011" title=" " alt="" coords="1791,439,1825,450,1849,462,1940,486,1939,491,1847,467,1823,454,1789,444"/>
-<area shape="rect" id="Node000012" href="$classSupla_1_1Protocol_1_1CalCfgResultPending.html" title=" " alt="" coords="1932,552,2122,592"/>
-<area shape="poly" id="edge16_Node000008_Node000012" title=" " alt="" coords="2137,557,2293,539,2294,544,2137,562"/>
-<area shape="rect" id="Node000013" href="$structSupla_1_1Protocol_1_1CalCfgResultPendingItem.html" title=" " alt="" coords="1633,553,1824,594"/>
-<area shape="poly" id="edge17_Node000012_Node000013" title=" " alt="" coords="1839,570,1931,570,1931,575,1839,576"/>
-<area shape="poly" id="edge18_Node000013_Node000013" title=" " alt="" coords="1702,535,1712,529,1728,526,1744,528,1754,534,1759,543,1758,553,1752,552,1754,544,1750,538,1742,533,1729,532,1714,534,1705,540"/>
-<area shape="poly" id="edge19_Node000008_Node000014" title=" " alt="" coords="2130,508,2294,522,2293,527,2129,513"/>
-<area shape="rect" id="Node000015" href="$classSupla_1_1Device_1_1ChannelConflictResolver.html" title=" " alt="" coords="369,646,565,687"/>
-<area shape="poly" id="edge21_Node000008_Node000015" title=" " alt="" coords="553,689,629,708,720,727,817,741,916,747,2028,747,2086,740,2141,722,2193,695,2241,663,2283,628,2319,595,2367,543,2371,547,2323,599,2287,632,2244,667,2196,699,2143,726,2087,745,2028,752,915,752,817,746,719,732,628,713,552,694"/>
-<area shape="rect" id="Node000018" href="$classSupla_1_1Device_1_1ChannelConflictResolverList.html" title=" " alt="" coords="819,434,1015,475"/>
-<area shape="poly" id="edge27_Node000018_Node000015" title=" " alt="" coords="581,667,633,661,687,648,737,627,781,594,790,581,794,569,792,542,791,514,795,499,805,485,819,473,822,477,809,488,800,501,796,514,798,542,799,569,795,584,785,598,740,631,688,654,634,667,581,673"/>
-<area shape="poly" id="edge22_Node000004_Node000016" title=" " alt="" coords="1629,479,1550,473,1467,461,1412,445,1365,428,1367,423,1414,440,1468,455,1550,468,1630,473"/>
-<area shape="rect" id="Node000017" href="$classSupla_1_1Device_1_1SwUpdateObserver.html" title=" " alt="" coords="807,662,1027,688"/>
-<area shape="poly" id="edge25_Node000004_Node000017" title=" " alt="" coords="1042,657,1142,642,1179,634,1199,627,1225,606,1249,580,1287,521,1312,465,1326,424,1331,426,1317,467,1291,524,1253,583,1229,609,1201,632,1180,639,1143,647,1043,662"/>
-<area shape="poly" id="edge24_Node000016_Node000017" title=" " alt="" coords="1042,671,1120,665,1199,653,1317,624,1407,591,1495,554,1608,508,1632,499,1670,488,1671,493,1634,504,1610,513,1497,559,1409,596,1319,629,1201,659,1121,671,1043,676"/>
-<area shape="poly" id="edge26_Node000004_Node000018" title=" " alt="" coords="1030,440,1270,416,1270,421,1031,446"/>
-<area shape="rect" id="Node000019" href="$classSupla_1_1Device_1_1LastStateLogger.html" title=" " alt="" coords="604,544,768,584"/>
-<area shape="poly" id="edge29_Node000004_Node000019" title=" " alt="" coords="756,587,807,599,869,607,917,610,965,607,1027,599,1117,584,1154,570,1199,546,1238,516,1273,482,1321,424,1325,427,1277,486,1241,520,1201,550,1156,575,1118,589,1027,604,966,613,917,615,868,613,806,604,755,592"/>
-<area shape="rect" id="Node000020" href="$classSupla_1_1Mutex.html" title=" " alt="" coords="180,296,275,322"/>
-<area shape="poly" id="edge31_Node000004_Node000020" title=" " alt="" coords="290,302,424,293,606,285,815,283,1027,292,1116,297,1154,303,1201,319,1236,336,1270,357,1319,397,1316,401,1266,362,1234,341,1199,324,1153,309,1115,302,1027,297,815,289,607,290,424,298,291,307"/>
-<area shape="poly" id="edge30_Node000019_Node000020" title=" " alt="" coords="267,328,306,350,648,541,646,545,304,355,264,333"/>
-<area shape="poly" id="edge38_Node000023_Node000020" title=" " alt="" coords="272,287,304,275,421,235,423,240,306,280,274,292"/>
-<area shape="rect" id="Node000026" href="$classSupla_1_1Device_1_1SecurityLogger.html" title=" " alt="" coords="589,360,783,386"/>
-<area shape="poly" id="edge41_Node000026_Node000020" title=" " alt="" coords="291,320,305,323,454,345,589,361,588,366,454,350,305,328,290,326"/>
-<area shape="rect" id="Node000021" href="$classSupla_1_1Device_1_1SubdevicePairingHandler.html" title=" " alt="" coords="833,306,1000,347"/>
-<area shape="poly" id="edge32_Node000004_Node000021" title=" " alt="" coords="1016,334,1106,347,1201,365,1298,396,1297,401,1199,371,1105,352,1016,339"/>
-<area shape="rect" id="Node000022" href="$classSupla_1_1Device_1_1StatusLed.html" title=" " alt="" coords="834,206,1000,232"/>
-<area shape="poly" id="edge33_Node000004_Node000022" title=" " alt="" coords="1016,209,1061,211,1109,217,1156,229,1201,248,1246,282,1283,324,1311,366,1328,397,1324,400,1306,368,1279,327,1243,286,1199,253,1155,234,1108,223,1060,217,1015,215"/>
-<area shape="poly" id="edge34_Node000022_Node000023" title=" " alt="" coords="570,220,833,217,833,222,570,225"/>
-<area shape="poly" id="edge39_Node000023_Node000023" title=" " alt="" coords="440,194,450,187,467,185,484,187,494,193,496,202,492,212,487,210,491,202,489,196,482,192,467,190,452,192,444,198"/>
-<area shape="rect" id="Node000024" href="$structSupla_1_1Io_1_1IoPin.html" title=" " alt="" coords="174,190,281,216"/>
-<area shape="poly" id="edge36_Node000023_Node000024" title=" " alt="" coords="297,206,379,214,379,219,296,211"/>
-<area shape="rect" id="Node000025" href="$classSupla_1_1Io_1_1Base.html" title=" " alt="" coords="5,190,113,216"/>
-<area shape="poly" id="edge37_Node000024_Node000025" title=" " alt="" coords="128,200,173,200,173,205,128,205"/>
-<area shape="poly" id="edge40_Node000004_Node000026" title=" " alt="" coords="798,377,1270,406,1269,411,798,383"/>
+<area shape="poly" id="edge20_Node000014_Node000011" title=" " alt="" coords="1791,436,1825,447,1849,459,1940,484,1939,489,1847,464,1823,452,1789,441"/>
+<area shape="rect" id="Node000012" href="$classSupla_1_1Protocol_1_1CalCfgResultPending.html" title=" " alt="" coords="1932,548,2122,588"/>
+<area shape="poly" id="edge16_Node000008_Node000012" title=" " alt="" coords="2137,557,2294,545,2294,551,2137,562"/>
+<area shape="rect" id="Node000013" href="$structSupla_1_1Protocol_1_1CalCfgResultPendingItem.html" title=" " alt="" coords="1633,550,1824,591"/>
+<area shape="poly" id="edge17_Node000012_Node000013" title=" " alt="" coords="1839,567,1931,566,1931,572,1839,572"/>
+<area shape="poly" id="edge18_Node000013_Node000013" title=" " alt="" coords="1702,532,1712,526,1728,524,1744,526,1754,532,1759,540,1758,550,1752,549,1754,541,1750,535,1742,531,1729,529,1714,531,1705,537"/>
+<area shape="poly" id="edge19_Node000008_Node000014" title=" " alt="" coords="2130,510,2294,529,2293,534,2129,516"/>
+<area shape="rect" id="Node000015" href="$classSupla_1_1Device_1_1ChannelConflictResolver.html" title=" " alt="" coords="369,680,565,720"/>
+<area shape="poly" id="edge21_Node000008_Node000015" title=" " alt="" coords="581,716,739,736,828,743,916,745,2028,745,2085,739,2139,722,2191,696,2239,666,2318,602,2367,552,2370,556,2322,606,2242,670,2194,701,2141,727,2086,744,2028,751,915,751,827,748,739,741,580,721"/>
+<area shape="rect" id="Node000018" href="$classSupla_1_1Device_1_1ChannelConflictResolverList.html" title=" " alt="" coords="819,596,1015,636"/>
+<area shape="poly" id="edge27_Node000018_Node000015" title=" " alt="" coords="580,676,818,632,819,637,581,682"/>
+<area shape="poly" id="edge22_Node000004_Node000016" title=" " alt="" coords="1630,476,1550,470,1467,455,1407,435,1358,412,1361,407,1409,430,1468,450,1550,465,1630,471"/>
+<area shape="rect" id="Node000017" href="$classSupla_1_1Device_1_1SwUpdateObserver.html" title=" " alt="" coords="807,660,1027,686"/>
+<area shape="poly" id="edge25_Node000004_Node000017" title=" " alt="" coords="990,654,1051,640,1094,635,1129,635,1162,631,1199,613,1225,590,1249,564,1287,505,1312,449,1326,408,1331,410,1317,451,1291,508,1253,567,1229,594,1201,617,1163,636,1130,641,1094,641,1051,645,991,659"/>
+<area shape="poly" id="edge24_Node000016_Node000017" title=" " alt="" coords="1042,669,1204,663,1380,654,1529,638,1580,627,1608,615,1618,602,1622,589,1620,559,1617,528,1621,512,1631,497,1645,486,1648,490,1635,500,1626,515,1622,529,1625,559,1627,590,1623,605,1611,619,1582,633,1530,643,1381,659,1204,669,1042,674"/>
+<area shape="poly" id="edge26_Node000004_Node000018" title=" " alt="" coords="1030,598,1136,580,1199,565,1243,528,1280,484,1307,441,1324,408,1329,411,1312,444,1284,487,1247,532,1201,569,1137,586,1031,603"/>
+<area shape="rect" id="Node000019" href="$classSupla_1_1Device_1_1LastStateLogger.html" title=" " alt="" coords="604,520,768,560"/>
+<area shape="poly" id="edge29_Node000004_Node000019" title=" " alt="" coords="783,538,873,534,978,523,1090,504,1199,473,1232,459,1264,441,1314,407,1317,411,1267,446,1235,464,1201,479,1091,509,979,528,873,539,783,543"/>
+<area shape="rect" id="Node000020" href="$classSupla_1_1Mutex.html" title=" " alt="" coords="180,395,275,421"/>
+<area shape="poly" id="edge31_Node000004_Node000020" title=" " alt="" coords="290,400,305,399,587,390,864,388,1270,392,1270,397,864,393,587,395,305,404,290,405"/>
+<area shape="poly" id="edge30_Node000019_Node000020" title=" " alt="" coords="269,425,306,440,464,488,604,521,603,526,462,493,304,446,267,430"/>
+<area shape="poly" id="edge39_Node000023_Node000020" title=" " alt="" coords="257,383,446,244,449,249,261,388"/>
+<area shape="rect" id="Node000027" href="$classSupla_1_1Device_1_1SecurityLogger.html" title=" " alt="" coords="589,454,783,480"/>
+<area shape="poly" id="edge42_Node000027_Node000020" title=" " alt="" coords="291,413,589,452,589,457,290,419"/>
+<area shape="rect" id="Node000021" href="$classSupla_1_1Device_1_1SubdevicePairingHandler.html" title=" " alt="" coords="833,156,1000,196"/>
+<area shape="poly" id="edge32_Node000004_Node000021" title=" " alt="" coords="1016,174,1061,179,1109,188,1157,203,1201,224,1247,261,1284,306,1311,349,1329,381,1324,384,1307,351,1280,309,1243,265,1199,229,1155,208,1108,193,1060,184,1015,179"/>
+<area shape="rect" id="Node000022" href="$classSupla_1_1Device_1_1StatusLed.html" title=" " alt="" coords="834,220,1000,246"/>
+<area shape="poly" id="edge33_Node000004_Node000022" title=" " alt="" coords="1016,238,1108,255,1155,269,1201,287,1239,308,1273,334,1322,381,1318,385,1269,338,1236,313,1199,292,1154,274,1106,260,1015,244"/>
+<area shape="poly" id="edge34_Node000022_Node000023" title=" " alt="" coords="570,231,833,231,833,236,570,236"/>
+<area shape="poly" id="edge40_Node000023_Node000023" title=" " alt="" coords="440,203,450,196,467,194,484,196,494,202,496,212,492,221,487,219,491,211,489,206,482,201,467,199,452,201,444,207"/>
+<area shape="rect" id="Node000024" href="$classSupla_1_1Timer.html" title=" " alt="" coords="181,222,274,248"/>
+<area shape="poly" id="edge36_Node000023_Node000024" title=" " alt="" coords="290,232,379,231,379,236,290,237"/>
+<area shape="rect" id="Node000025" href="$structSupla_1_1Io_1_1IoPin.html" title=" " alt="" coords="174,172,281,198"/>
+<area shape="poly" id="edge37_Node000023_Node000025" title=" " alt="" coords="297,196,400,217,399,222,296,202"/>
+<area shape="rect" id="Node000026" href="$classSupla_1_1Io_1_1Base.html" title=" " alt="" coords="5,172,113,198"/>
+<area shape="poly" id="edge38_Node000025_Node000026" title=" " alt="" coords="128,183,173,183,173,188,128,188"/>
+<area shape="poly" id="edge41_Node000004_Node000027" title=" " alt="" coords="798,471,807,471,917,476,965,476,1027,471,1076,464,1114,455,1199,431,1286,407,1287,412,1201,436,1115,460,1077,469,1027,476,965,481,917,482,807,476,798,476"/>
 </map>

@@ -120,6 +120,9 @@ Public Member Functions</h2></td></tr>
 <tr class="memitem:afdc879da4834992b38221777fc8b9b1f" id="r_afdc879da4834992b38221777fc8b9b1f"><td class="memItemLeft" align="right" valign="top"><a id="afdc879da4834992b38221777fc8b9b1f" name="afdc879da4834992b38221777fc8b9b1f"></a>
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>load</b> (size_t extra=0, bool discardInvalid=true)</td></tr>
 <tr class="separator:afdc879da4834992b38221777fc8b9b1f"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a0c561b31127a7d7e57cfea52f30fca8a" id="r_a0c561b31127a7d7e57cfea52f30fca8a"><td class="memItemLeft" align="right" valign="top"><a id="a0c561b31127a7d7e57cfea52f30fca8a" name="a0c561b31127a7d7e57cfea52f30fca8a"></a>
+size_t&#160;</td><td class="memItemRight" valign="bottom"><b>size</b> () const</td></tr>
+<tr class="separator:a0c561b31127a7d7e57cfea52f30fca8a"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a70a6e0fe22d3fb131d788996bd9fe86f" id="r_a70a6e0fe22d3fb131d788996bd9fe86f"><td class="memItemLeft" align="right" valign="top"><a id="a70a6e0fe22d3fb131d788996bd9fe86f" name="a70a6e0fe22d3fb131d788996bd9fe86f"></a>
 const uint8_t *&#160;</td><td class="memItemRight" valign="bottom"><b>get</b> (Type type, uint8_t slot, size_t *size) const</td></tr>
 <tr class="separator:a70a6e0fe22d3fb131d788996bd9fe86f"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -129,9 +132,9 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>prepareRecord</b> (Ty
 <tr class="memitem:af077c704b134f424cd3ee37a76a3a508" id="r_af077c704b134f424cd3ee37a76a3a508"><td class="memItemLeft" align="right" valign="top"><a id="af077c704b134f424cd3ee37a76a3a508" name="af077c704b134f424cd3ee37a76a3a508"></a>
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>replace</b> (Type type, uint8_t slot, const uint8_t *record, size_t size)</td></tr>
 <tr class="separator:af077c704b134f424cd3ee37a76a3a508"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:aec79db0b6be6cd3713e694d481c0450b" id="r_aec79db0b6be6cd3713e694d481c0450b"><td class="memItemLeft" align="right" valign="top"><a id="aec79db0b6be6cd3713e694d481c0450b" name="aec79db0b6be6cd3713e694d481c0450b"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>discardAssociations</b> (uint32_t localSource, uint32_t rootEpoch, const <a class="el" href="structSupla_1_1SupLan_1_1PeerContext.html">SupLan::PeerContext</a> &amp;replaced)</td></tr>
-<tr class="separator:aec79db0b6be6cd3713e694d481c0450b"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a0db90f33de453bbee9e3b002bd9f1cb5" id="r_a0db90f33de453bbee9e3b002bd9f1cb5"><td class="memItemLeft" align="right" valign="top"><a id="a0db90f33de453bbee9e3b002bd9f1cb5" name="a0db90f33de453bbee9e3b002bd9f1cb5"></a>
+uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>discardAssociations</b> (uint32_t localSource, uint32_t rootEpoch, const <a class="el" href="structSupla_1_1SupLan_1_1PeerContext.html">SupLan::PeerContext</a> &amp;replaced, uint32_t revokeRevision)</td></tr>
+<tr class="separator:a0db90f33de453bbee9e3b002bd9f1cb5"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a0320483b9fe2b19780254f6cead0376b" id="r_a0320483b9fe2b19780254f6cead0376b"><td class="memItemLeft" align="right" valign="top"><a id="a0320483b9fe2b19780254f6cead0376b" name="a0320483b9fe2b19780254f6cead0376b"></a>
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>prune</b> (const <a class="el" href="structSupla_1_1SupLan_1_1PeerContext.html">SupLan::PeerContext</a> &amp;context, const <a class="el" href="structSupla_1_1SupLan_1_1AclEntry.html">SupLan::AclEntry</a> *expected, uint16_t count)</td></tr>
 <tr class="separator:a0320483b9fe2b19780254f6cead0376b"><td class="memSeparator" colspan="2">&#160;</td></tr>

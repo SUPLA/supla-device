@@ -130,7 +130,7 @@ $(function(){ initResizable(false); });
 <div class="line"><a id="l00036" name="l00036"></a><span class="lineno">   36</span>  <span class="keywordtype">void</span> setThreshold(<span class="keywordtype">double</span> val);</div>
 <div class="line"><a id="l00037" name="l00037"></a><span class="lineno">   37</span> </div>
 <div class="line"><a id="l00038" name="l00038"></a><span class="lineno">   38</span> <span class="keyword">protected</span>:</div>
-<div class="line"><a id="l00039" name="l00039"></a><span class="lineno">   39</span>  <span class="keywordtype">double</span> readStateValue(<span class="keywordtype">bool</span> *valid);</div>
+<div class="line"><a id="l00039" name="l00039"></a><span class="lineno">   39</span>  <span class="keywordtype">bool</span> readStateValue(<span class="keywordtype">double</span> *value, <span class="keywordtype">bool</span> *valid);</div>
 <div class="line"><a id="l00040" name="l00040"></a><span class="lineno">   40</span>  <span class="keyword">virtual</span> <span class="keywordtype">bool</span> condition(<span class="keywordtype">double</span> val, <span class="keywordtype">bool</span> isValid = <span class="keyword">true</span>) = 0;</div>
 <div class="line"><a id="l00041" name="l00041"></a><span class="lineno">   41</span> </div>
 <div class="line"><a id="l00042" name="l00042"></a><span class="lineno">   42</span>  <span class="keywordtype">double</span> threshold = 0;</div>
@@ -178,8 +178,8 @@ $(function(){ initResizable(false); });
 <div class="line"><a id="l00083" name="l00083"></a><span class="lineno">   83</span> </div>
 <div class="line"><a id="l00084" name="l00084"></a><span class="lineno">   84</span><span class="preprocessor">#endif  </span><span class="comment">// SRC_SUPLA_CONDITION_H_</span></div>
 <div class="ttc" id="aclassSupla_1_1ActionHandler_html"><div class="ttname"><a href="classSupla_1_1ActionHandler.html">Supla::ActionHandler</a></div><div class="ttdef"><b>Definition</b> action_handler.h:8</div></div>
-<div class="ttc" id="aclassSupla_1_1ChannelStateProvider_html"><div class="ttname"><a href="classSupla_1_1ChannelStateProvider.html">Supla::ChannelStateProvider</a></div><div class="ttdef"><b>Definition</b> channel_state.h:82</div></div>
-<div class="ttc" id="aclassSupla_1_1ConditionGetter_html"><div class="ttname"><a href="classSupla_1_1ConditionGetter.html">Supla::ConditionGetter</a></div><div class="ttdef"><b>Definition</b> condition_getter.h:14</div></div>
+<div class="ttc" id="aclassSupla_1_1ChannelStateProvider_html"><div class="ttname"><a href="classSupla_1_1ChannelStateProvider.html">Supla::ChannelStateProvider</a></div><div class="ttdef"><b>Definition</b> channel_state.h:115</div></div>
+<div class="ttc" id="aclassSupla_1_1ConditionGetter_html"><div class="ttname"><a href="classSupla_1_1ConditionGetter.html">Supla::ConditionGetter</a></div><div class="ttdef"><b>Definition</b> condition_getter.h:13</div></div>
 <div class="ttc" id="aclassSupla_1_1Condition_html"><div class="ttname"><a href="classSupla_1_1Condition.html">Supla::Condition</a></div><div class="ttdef"><b>Definition</b> condition.h:15</div></div>
 <div class="ttc" id="aclassSupla_1_1ElementWithChannelActions_html"><div class="ttname"><a href="classSupla_1_1ElementWithChannelActions.html">Supla::ElementWithChannelActions</a></div><div class="ttdef"><b>Definition</b> element_with_channel_actions.h:56</div></div>
 </div><!-- fragment --></div><!-- contents -->

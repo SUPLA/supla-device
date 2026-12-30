@@ -1,0 +1,21 @@
+<map id="Supla::FastTimer" name="Supla::FastTimer">
+<area shape="rect" id="Node000001" title=" " alt="" coords="240,5,359,31"/>
+<area shape="rect" id="Node000002" href="$classSupla_1_1Control_1_1LightingPwmBase.html" title=" " alt="" coords="122,79,276,120"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="274,43,225,81,222,77,271,38"/>
+<area shape="rect" id="Node000010" href="$classSupla_1_1Sensor_1_1ImpulseCounter.html" title=" " alt="" coords="300,86,498,112"/>
+<area shape="poly" id="edge9_Node000001_Node000010" title=" " alt="" coords="328,39,385,84,382,88,324,43"/>
+<area shape="rect" id="Node000003" href="$classSupla_1_1Control_1_1LightingPwmLeds.html" title=" " alt="" coords="28,168,181,208"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="168,132,128,169,124,165,165,128"/>
+<area shape="rect" id="Node000004" href="$classSupla_1_1Control_1_1RGBWBase.html" title=" " alt="" coords="205,175,382,201"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="234,128,283,173,279,177,230,132"/>
+<area shape="rect" id="Node000005" href="$classSupla_1_1Control_1_1DimmerBase.html" title=" " alt="" coords="5,256,188,282"/>
+<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="250,209,128,258,126,253,248,205"/>
+<area shape="rect" id="Node000007" href="$classSupla_1_1Control_1_1RGBBase.html" title=" " alt="" coords="211,256,376,282"/>
+<area shape="poly" id="edge6_Node000004_Node000007" title=" " alt="" coords="296,217,296,256,291,256,291,217"/>
+<area shape="rect" id="Node000009" href="$classSupla_1_1Control_1_1RGBWLeds.html" title=" " alt="" coords="400,256,577,282"/>
+<area shape="poly" id="edge8_Node000004_Node000009" title=" " alt="" coords="339,205,460,253,458,258,337,209"/>
+<area shape="rect" id="Node000006" href="$classSupla_1_1Control_1_1DimmerLeds.html" title=" " alt="" coords="6,330,187,356"/>
+<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="99,297,99,330,94,330,94,297"/>
+<area shape="rect" id="Node000008" href="$classSupla_1_1Control_1_1RGBLeds.html" title=" " alt="" coords="212,330,376,356"/>
+<area shape="poly" id="edge7_Node000007_Node000008" title=" " alt="" coords="296,297,296,330,291,330,291,297"/>
+</map>

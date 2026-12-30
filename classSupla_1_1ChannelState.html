@@ -89,7 +89,9 @@ $(function(){ initResizable(false); });
 <div id="doc-content">
 <div class="header">
   <div class="summary">
+<a href="#nested-classes">Classes</a> &#124;
 <a href="#pub-methods">Public Member Functions</a> &#124;
+<a href="#pub-static-methods">Static Public Member Functions</a> &#124;
 <a href="classSupla_1_1ChannelState-members.html">List of all members</a>  </div>
   <div class="headertitle"><div class="title">Supla::ChannelState Class Reference</div></div>
 </div><!--header-->
@@ -105,29 +107,74 @@ Collaboration diagram for Supla::ChannelState:</div>
 </map>
 <center><span class="legend">[<a href="graph_legend.html">legend</a>]</span></center></div>
 <table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="nested-classes" name="nested-classes"></a>
+Classes</h2></td></tr>
+<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structSupla_1_1ChannelState_1_1Container.html">Container</a></td></tr>
+<tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structSupla_1_1ChannelState_1_1Shutter.html">Shutter</a></td></tr>
+<tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structSupla_1_1ChannelState_1_1Valve.html">Valve</a></td></tr>
+<tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
-<tr class="memitem:ab72484f7512d3d3edd5054cfc9eaa3af" id="r_ab72484f7512d3d3edd5054cfc9eaa3af"><td class="memItemLeft" align="right" valign="top"><a id="ab72484f7512d3d3edd5054cfc9eaa3af" name="ab72484f7512d3d3edd5054cfc9eaa3af"></a>
-&#160;</td><td class="memItemRight" valign="bottom"><b>ChannelState</b> (<a class="el" href="classSupla_1_1Channel.html">Channel</a> *local=nullptr)</td></tr>
-<tr class="separator:ab72484f7512d3d3edd5054cfc9eaa3af"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a7f20ccc936f8b61ea3436cbc627dcc99" id="r_a7f20ccc936f8b61ea3436cbc627dcc99"><td class="memItemLeft" align="right" valign="top"><a id="a7f20ccc936f8b61ea3436cbc627dcc99" name="a7f20ccc936f8b61ea3436cbc627dcc99"></a>
+&#160;</td><td class="memItemRight" valign="bottom"><b>ChannelState</b> (const <a class="el" href="classSupla_1_1Channel.html">Channel</a> *local=nullptr)</td></tr>
+<tr class="separator:a7f20ccc936f8b61ea3436cbc627dcc99"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a2b5d6ae86d4ce31bb76c8eab06334246" id="r_a2b5d6ae86d4ce31bb76c8eab06334246"><td class="memItemLeft" align="right" valign="top"><a id="a2b5d6ae86d4ce31bb76c8eab06334246" name="a2b5d6ae86d4ce31bb76c8eab06334246"></a>
 &#160;</td><td class="memItemRight" valign="bottom"><b>ChannelState</b> (const <a class="el" href="structTDS__SuplaDeviceChannel__E.html">TDS_SuplaDeviceChannel_E</a> *snapshot, bool usable, uint32_t receivedMs=0, const uint32_t *generation=nullptr)</td></tr>
 <tr class="separator:a2b5d6ae86d4ce31bb76c8eab06334246"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a3da9f08f1c4b3e7c60781e063859418a" id="r_a3da9f08f1c4b3e7c60781e063859418a"><td class="memItemLeft" align="right" valign="top"><a id="a3da9f08f1c4b3e7c60781e063859418a" name="a3da9f08f1c4b3e7c60781e063859418a"></a>
 &#160;</td><td class="memItemRight" valign="bottom"><b>ChannelState</b> (const <a class="el" href="structTDS__SuplaDeviceChannel__E.html">TDS_SuplaDeviceChannel_E</a> *snapshot, bool usable, uint32_t receivedMs, const <a class="el" href="classSupla_1_1Device_1_1RemoteChannelManager.html">Device::RemoteChannelManager</a> *manager, uint32_t generation)</td></tr>
 <tr class="separator:a3da9f08f1c4b3e7c60781e063859418a"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a1e00dfeb1b1a66e32f6f409bb2088fa0" id="r_a1e00dfeb1b1a66e32f6f409bb2088fa0"><td class="memItemLeft" align="right" valign="top"><a id="a1e00dfeb1b1a66e32f6f409bb2088fa0" name="a1e00dfeb1b1a66e32f6f409bb2088fa0"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>isFirmwareUpdateOngoing</b> () const</td></tr>
+<tr class="separator:a1e00dfeb1b1a66e32f6f409bb2088fa0"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a5b18221b9a59ec1ddcc502b44a7ab5e4" id="r_a5b18221b9a59ec1ddcc502b44a7ab5e4"><td class="memItemLeft" align="right" valign="top"><a id="a5b18221b9a59ec1ddcc502b44a7ab5e4" name="a5b18221b9a59ec1ddcc502b44a7ab5e4"></a>
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>available</b> () const</td></tr>
 <tr class="separator:a5b18221b9a59ec1ddcc502b44a7ab5e4"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a8a660e410a622e267c4de23b6da6b35c" id="r_a8a660e410a622e267c4de23b6da6b35c"><td class="memItemLeft" align="right" valign="top"><a id="a8a660e410a622e267c4de23b6da6b35c" name="a8a660e410a622e267c4de23b6da6b35c"></a>
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>availableFor</b> (ChannelCapability capability) const</td></tr>
 <tr class="separator:a8a660e410a622e267c4de23b6da6b35c"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:afe491863f3d1acd2b1d3be1c76be4f4f" id="r_afe491863f3d1acd2b1d3be1c76be4f4f"><td class="memItemLeft" align="right" valign="top"><a id="afe491863f3d1acd2b1d3be1c76be4f4f" name="afe491863f3d1acd2b1d3be1c76be4f4f"></a>
+double&#160;</td><td class="memItemRight" valign="bottom"><b>temperature</b> () const</td></tr>
+<tr class="separator:afe491863f3d1acd2b1d3be1c76be4f4f"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a6f450904f96a09b319d50e163dc7f852" id="r_a6f450904f96a09b319d50e163dc7f852"><td class="memItemLeft" align="right" valign="top"><a id="a6f450904f96a09b319d50e163dc7f852" name="a6f450904f96a09b319d50e163dc7f852"></a>
+double&#160;</td><td class="memItemRight" valign="bottom"><b>humidity</b> () const</td></tr>
+<tr class="separator:a6f450904f96a09b319d50e163dc7f852"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a39824d56230a1754c44735980df714b2" id="r_a39824d56230a1754c44735980df714b2"><td class="memItemLeft" align="right" valign="top"><a id="a39824d56230a1754c44735980df714b2" name="a39824d56230a1754c44735980df714b2"></a>
+double&#160;</td><td class="memItemRight" valign="bottom"><b>numeric</b> (bool secondary=false) const</td></tr>
+<tr class="separator:a39824d56230a1754c44735980df714b2"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab46eb4af8a3fce32601ebb5f58d4f752" id="r_ab46eb4af8a3fce32601ebb5f58d4f752"><td class="memItemLeft" align="right" valign="top"><a id="ab46eb4af8a3fce32601ebb5f58d4f752" name="ab46eb4af8a3fce32601ebb5f58d4f752"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>readNumeric</b> (double *result, bool secondary=false) const</td></tr>
+<tr class="separator:ab46eb4af8a3fce32601ebb5f58d4f752"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ab17047405d8434116fbc5a0d21354966" id="r_ab17047405d8434116fbc5a0d21354966"><td class="memItemLeft" align="right" valign="top"><a id="ab17047405d8434116fbc5a0d21354966" name="ab17047405d8434116fbc5a0d21354966"></a>
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>binary</b> (bool *result) const</td></tr>
 <tr class="separator:ab17047405d8434116fbc5a0d21354966"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aca54108211410d6c33ebe38063ca78d0" id="r_aca54108211410d6c33ebe38063ca78d0"><td class="memItemLeft" align="right" valign="top"><a id="aca54108211410d6c33ebe38063ca78d0" name="aca54108211410d6c33ebe38063ca78d0"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>relay</b> (bool *result) const</td></tr>
+<tr class="separator:aca54108211410d6c33ebe38063ca78d0"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a39d9b27dd0d42772f4080e0247285071" id="r_a39d9b27dd0d42772f4080e0247285071"><td class="memItemLeft" align="right" valign="top"><a id="a39d9b27dd0d42772f4080e0247285071" name="a39d9b27dd0d42772f4080e0247285071"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>shutter</b> (<a class="el" href="structSupla_1_1ChannelState_1_1Shutter.html">Shutter</a> *result) const</td></tr>
+<tr class="separator:a39d9b27dd0d42772f4080e0247285071"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a7cc59b6f21f1c039c7a3ffdb38364143" id="r_a7cc59b6f21f1c039c7a3ffdb38364143"><td class="memItemLeft" align="right" valign="top"><a id="a7cc59b6f21f1c039c7a3ffdb38364143" name="a7cc59b6f21f1c039c7a3ffdb38364143"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>valve</b> (<a class="el" href="structSupla_1_1ChannelState_1_1Valve.html">Valve</a> *result) const</td></tr>
+<tr class="separator:a7cc59b6f21f1c039c7a3ffdb38364143"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a5ce3167983eccf0007e0e879f7e2ed82" id="r_a5ce3167983eccf0007e0e879f7e2ed82"><td class="memItemLeft" align="right" valign="top"><a id="a5ce3167983eccf0007e0e879f7e2ed82" name="a5ce3167983eccf0007e0e879f7e2ed82"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>container</b> (<a class="el" href="structSupla_1_1ChannelState_1_1Container.html">Container</a> *result) const</td></tr>
+<tr class="separator:a5ce3167983eccf0007e0e879f7e2ed82"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a25ffc69eb1b614ecb639b6ecbbea6f10" id="r_a25ffc69eb1b614ecb639b6ecbbea6f10"><td class="memItemLeft" align="right" valign="top"><a id="a25ffc69eb1b614ecb639b6ecbbea6f10" name="a25ffc69eb1b614ecb639b6ecbbea6f10"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>counter</b> (uint64_t *result) const</td></tr>
+<tr class="separator:a25ffc69eb1b614ecb639b6ecbbea6f10"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a21922d89ebeac803f643120cec821fd3" id="r_a21922d89ebeac803f643120cec821fd3"><td class="memItemLeft" align="right" valign="top"><a id="a21922d89ebeac803f643120cec821fd3" name="a21922d89ebeac803f643120cec821fd3"></a>
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>hvac</b> (<a class="el" href="structTHVACValue.html">THVACValue</a> *result) const</td></tr>
 <tr class="separator:a21922d89ebeac803f643120cec821fd3"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a41595ed7b680896d013f4b03738f2846" id="r_a41595ed7b680896d013f4b03738f2846"><td class="memItemLeft" align="right" valign="top"><a id="a41595ed7b680896d013f4b03738f2846" name="a41595ed7b680896d013f4b03738f2846"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>hvacDemand</b> (bool *result) const</td></tr>
+<tr class="separator:a41595ed7b680896d013f4b03738f2846"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a42298add798c9d8276db8d1f0f4b4820" id="r_a42298add798c9d8276db8d1f0f4b4820"><td class="memItemLeft" align="right" valign="top"><a id="a42298add798c9d8276db8d1f0f4b4820" name="a42298add798c9d8276db8d1f0f4b4820"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>rgbw</b> (<a class="el" href="structTRGBW__Value.html">TRGBW_Value</a> *result) const</td></tr>
+<tr class="separator:a42298add798c9d8276db8d1f0f4b4820"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a87f311ec38e5fa15b4ab5389465bc8c4" id="r_a87f311ec38e5fa15b4ab5389465bc8c4"><td class="memItemLeft" align="right" valign="top"><a id="a87f311ec38e5fa15b4ab5389465bc8c4" name="a87f311ec38e5fa15b4ab5389465bc8c4"></a>
 uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>receivedMs</b> () const</td></tr>
 <tr class="separator:a87f311ec38e5fa15b4ab5389465bc8c4"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -140,30 +187,15 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>function</b> () c
 <tr class="memitem:add30607e6d84c2854f7f788ae6c598cc" id="r_add30607e6d84c2854f7f788ae6c598cc"><td class="memItemLeft" align="right" valign="top"><a id="add30607e6d84c2854f7f788ae6c598cc" name="add30607e6d84c2854f7f788ae6c598cc"></a>
 uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>validityTimeSec</b> () const</td></tr>
 <tr class="separator:add30607e6d84c2854f7f788ae6c598cc"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a5c74dffbc2f4a11c9e1a2cbd3e5f7639" id="r_a5c74dffbc2f4a11c9e1a2cbd3e5f7639"><td class="memItemLeft" align="right" valign="top"><a id="a5c74dffbc2f4a11c9e1a2cbd3e5f7639" name="a5c74dffbc2f4a11c9e1a2cbd3e5f7639"></a>
-bool&#160;</td><td class="memItemRight" valign="bottom"><b>value</b> (uint8_t output[8]) const</td></tr>
-<tr class="separator:a5c74dffbc2f4a11c9e1a2cbd3e5f7639"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:afe491863f3d1acd2b1d3be1c76be4f4f" id="r_afe491863f3d1acd2b1d3be1c76be4f4f"><td class="memItemLeft" align="right" valign="top"><a id="afe491863f3d1acd2b1d3be1c76be4f4f" name="afe491863f3d1acd2b1d3be1c76be4f4f"></a>
-double&#160;</td><td class="memItemRight" valign="bottom"><b>temperature</b> () const</td></tr>
-<tr class="separator:afe491863f3d1acd2b1d3be1c76be4f4f"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a29ec257918f338694266b0cb1b070ca3" id="r_a29ec257918f338694266b0cb1b070ca3"><td class="memItemLeft" align="right" valign="top"><a id="a29ec257918f338694266b0cb1b070ca3" name="a29ec257918f338694266b0cb1b070ca3"></a>
-double&#160;</td><td class="memItemRight" valign="bottom"><b>numeric</b> (bool secondary, bool *valid) const</td></tr>
-<tr class="separator:a29ec257918f338694266b0cb1b070ca3"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a43d0160f23a37f549c3779f33f6ed0d5" id="r_a43d0160f23a37f549c3779f33f6ed0d5"><td class="memItemLeft" align="right" valign="top"><a id="a43d0160f23a37f549c3779f33f6ed0d5" name="a43d0160f23a37f549c3779f33f6ed0d5"></a>
-double&#160;</td><td class="memItemRight" valign="bottom"><b>getValueDouble</b> () const</td></tr>
-<tr class="separator:a43d0160f23a37f549c3779f33f6ed0d5"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ac24cb22494ada438c7b7be44bbd276a9" id="r_ac24cb22494ada438c7b7be44bbd276a9"><td class="memItemLeft" align="right" valign="top"><a id="ac24cb22494ada438c7b7be44bbd276a9" name="ac24cb22494ada438c7b7be44bbd276a9"></a>
-double&#160;</td><td class="memItemRight" valign="bottom"><b>getValueDoubleFirst</b> () const</td></tr>
-<tr class="separator:ac24cb22494ada438c7b7be44bbd276a9"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a97df79e46dd97f44138fae272874e07a" id="r_a97df79e46dd97f44138fae272874e07a"><td class="memItemLeft" align="right" valign="top"><a id="a97df79e46dd97f44138fae272874e07a" name="a97df79e46dd97f44138fae272874e07a"></a>
-double&#160;</td><td class="memItemRight" valign="bottom"><b>getValueDoubleSecond</b> () const</td></tr>
-<tr class="separator:a97df79e46dd97f44138fae272874e07a"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a7898997a118b1436e9c33eefbd9a36c2" id="r_a7898997a118b1436e9c33eefbd9a36c2"><td class="memItemLeft" align="right" valign="top"><a id="a7898997a118b1436e9c33eefbd9a36c2" name="a7898997a118b1436e9c33eefbd9a36c2"></a>
-bool&#160;</td><td class="memItemRight" valign="bottom"><b>getValueInt64</b> (uint64_t *result) const</td></tr>
-<tr class="separator:a7898997a118b1436e9c33eefbd9a36c2"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:afb8001175478b672695411a74132cab9" id="r_afb8001175478b672695411a74132cab9"><td class="memItemLeft" align="right" valign="top"><a id="afb8001175478b672695411a74132cab9" name="afb8001175478b672695411a74132cab9"></a>
-bool&#160;</td><td class="memItemRight" valign="bottom"><b>getValueBool</b> (bool *result) const</td></tr>
-<tr class="separator:afb8001175478b672695411a74132cab9"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a27ee47e9910539854007690b6116b235" id="r_a27ee47e9910539854007690b6116b235"><td class="memItemLeft" align="right" valign="top"><a id="a27ee47e9910539854007690b6116b235" name="a27ee47e9910539854007690b6116b235"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>value</b> (uint8_t output[SUPLA_CHANNELVALUE_SIZE]) const</td></tr>
+<tr class="separator:a27ee47e9910539854007690b6116b235"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
+Static Public Member Functions</h2></td></tr>
+<tr class="memitem:ae04d61e6f579091ff00719ee560b3420" id="r_ae04d61e6f579091ff00719ee560b3420"><td class="memItemLeft" align="right" valign="top"><a id="ae04d61e6f579091ff00719ee560b3420" name="ae04d61e6f579091ff00719ee560b3420"></a>
+static bool&#160;</td><td class="memItemRight" valign="bottom"><b>allowsReading</b> (uint8_t offlineFlag)</td></tr>
+<tr class="separator:ae04d61e6f579091ff00719ee560b3420"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <hr/>The documentation for this class was generated from the following files:<ul>
 <li>src/supla/channels/<a class="el" href="channel__state_8h_source.html">channel_state.h</a></li>

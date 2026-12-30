@@ -274,6 +274,7 @@ void reconnect_client(struct mqtt_client* client, void** reconnect_state_vptr) {
 
   /* Close the clients socket if this isn't the initial reconnect call */
   if (client->error != MQTT_ERROR_INITIAL_RECONNECT) {
+    Supla::LinuxMqttClient::onDisconnect();
     BIO* bio = reinterpret_cast<BIO*>(client->socketfd);
     if (bio != nullptr) {
       BIO_free_all(bio);

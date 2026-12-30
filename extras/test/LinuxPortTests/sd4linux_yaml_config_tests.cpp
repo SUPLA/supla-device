@@ -10,9 +10,11 @@
 #include <config_simulator.h>
 #include <supla-common/proto.h>
 #include <supla/element.h>
+#include <supla/parser/json.h>
 #include <supla/parser/parser.h>
 #include <supla/protocol/supla_srpc.h>
 #include <supla/sensor/electricity_meter_parsed.h>
+#include <supla/sensor/thermometer_driver.h>
 #include <supla/output/mqtt.h>
 #include <supla/source/mqtt_src.h>
 #include <supla/source/source.h>
@@ -219,6 +221,20 @@ Supla::Control::RgbCctParsed* getCreatedRgb(Supla::Element* previousElement) {
     return nullptr;
   }
   return dynamic_cast<Supla::Control::RgbCctParsed*>(createdElement);
+}
+
+constexpr int metadataFields() {
+  return SUPLA_CHANNELSTATE_FIELD_WIFIRSSI |
+         SUPLA_CHANNELSTATE_FIELD_WIFISIGNALSTRENGTH |
+         SUPLA_CHANNELSTATE_FIELD_BRIDGENODESIGNALSTRENGTH |
+         SUPLA_CHANNELSTATE_FIELD_SWITCHCYCLECOUNT;
+}
+
+TDSC_ChannelState readChannelState(Supla::Element *element) {
+  TDSC_ChannelState state = {};
+  state.ChannelNumber = element->getChannel()->getChannelNumber();
+  element->handleGetChannelState(&state);
+  return state;
 }
 
 void deleteCreatedElement(Supla::Element* previousElement) {
@@ -2070,25 +2086,25 @@ TEST(Sd4linuxYamlConfigTests, MapsBatteryStateAndWholeDeviceFlag) {
   EXPECT_EQ(channelState.BatteryState, SUPLA_BATTERY_STATE_LOW);
 
   parser.state = std::string("normal");
-  rgb->updateBatteryInfoFlags();
+  rgb->updateParsedChannelInfo();
   EXPECT_EQ(rgb->getChannel()->getBatteryState(), Supla::BatteryState::Normal);
 
   parser.state = 1;
-  rgb->updateBatteryInfoFlags();
+  rgb->updateParsedChannelInfo();
   EXPECT_EQ(rgb->getChannel()->getBatteryState(), Supla::BatteryState::Low);
 
   parser.state = 0;
-  rgb->updateBatteryInfoFlags();
+  rgb->updateParsedChannelInfo();
   EXPECT_EQ(rgb->getChannel()->getBatteryState(), Supla::BatteryState::Normal);
 
   parser.state = std::string("unknown");
-  rgb->updateBatteryInfoFlags();
+  rgb->updateParsedChannelInfo();
   EXPECT_EQ(rgb->getChannel()->getBatteryState(), Supla::BatteryState::NotSet);
   EXPECT_FALSE(rgb->getChannel()->isBatteryStateAppliedToWholeDevice());
 
   parser.state = std::string("low");
   parser.stateValid = false;
-  rgb->updateBatteryInfoFlags();
+  rgb->updateParsedChannelInfo();
   EXPECT_EQ(rgb->getChannel()->getBatteryState(), Supla::BatteryState::NotSet);
 
   channelState = {};
@@ -2100,6 +2116,229 @@ TEST(Sd4linuxYamlConfigTests, MapsBatteryStateAndWholeDeviceFlag) {
             0);
 
   deleteCreatedElement(previousElement);
+}
+
+TEST(Sd4linuxYamlConfigTests, MeterIgnoresOptionalChannelStateFields) {
+  SimpleTime time;
+  TestLinuxYamlConfig config;
+  auto *source = new FakeYamlSource;
+  ASSERT_TRUE(config.addStatusSource(source));
+  ASSERT_TRUE(config.parseChannel(YAML::Load(R"(
+type: ElectricityMeterParsed
+parser: status
+phase_1: [{voltage: v}]
+offline_on_invalid_measurements: true
+wifi_rssi: rssi
+wifi_signal_strength: wifi
+bridge_signal_strength: bridge
+switch_cycle_count: cycles
+battery_level: battery
+battery_level_applies_to_whole_device: true
+)"), 0));
+  std::unique_ptr<Supla::Element> element(Supla::Element::last());
+  auto *meter = dynamic_cast<Supla::Sensor::ElectricityMeterParsed *>(
+      element.get());
+  ASSERT_NE(meter, nullptr);
+  source->content = R"({"v":230,"battery":83,"rssi":-63,"wifi":0,
+                        "bridge":100,"cycles":4294967295})";
+  meter->onInit();
+  EXPECT_TRUE(meter->getChannel()->isStateOnline());
+  EXPECT_EQ(meter->getVoltage(0), 23000);
+  auto state = readChannelState(meter);
+  EXPECT_EQ(state.Fields & metadataFields(), metadataFields());
+  EXPECT_EQ(static_cast<int8_t>(state.WiFiRSSI), -63);
+  EXPECT_EQ(state.WiFiSignalStrength, 0);
+  EXPECT_EQ(state.BridgeNodeSignalStrength, 100);
+  EXPECT_EQ(state.SwitchCycleCount, UINT32_MAX);
+  EXPECT_NE(state.Fields & SUPLA_CHANNELSTATE_FIELD_BATTERYLEVEL, 0);
+  EXPECT_NE(state.Fields & SUPLA_CHANNELSTATE_FIELD_DEVICE_BATTERYLEVEL, 0);
+  EXPECT_EQ(state.BatteryLevel, 83);
+
+  source->connected = false;
+  EXPECT_EQ(readChannelState(meter).Fields & metadataFields(), 0);
+  EXPECT_EQ(meter->getChannel()->getBridgeSignalStrength(), 255);
+  source->connected = true;
+  EXPECT_EQ(readChannelState(meter).Fields & metadataFields(), 0);
+  EXPECT_EQ(meter->getChannel()->getBridgeSignalStrength(), 255);
+  source->content = R"({"v":229,"battery":83,"rssi":-129,"wifi":"75abc",
+                        "bridge":101,"cycles":10.5})";
+  time.advance(20);
+  meter->readValuesFromDevice();
+  EXPECT_EQ(readChannelState(meter).Fields & metadataFields(), 0);
+  EXPECT_EQ(meter->getChannel()->getBridgeSignalStrength(), 255);
+  EXPECT_TRUE(meter->getChannel()->isStateOnline());
+  EXPECT_EQ(meter->getVoltage(0), 22900);
+}
+
+TEST(Sd4linuxYamlConfigTests, SharedSimpleParserKeepsSensorFieldsIndependent) {
+  SimpleTime time;
+  TestLinuxYamlConfig config;
+  auto *source = new FakeYamlSource;
+  ASSERT_TRUE(config.addStatusSource(source, "Simple"));
+  ASSERT_TRUE(config.parseChannel(YAML::Load(R"(
+type: ThermometerParsed
+parser: status
+temperature: 0
+wifi_rssi: 1
+wifi_signal_strength: 2
+bridge_signal_strength: 3
+switch_cycle_count: 4
+)"), 0));
+  std::unique_ptr<Supla::Element> first(Supla::Element::last());
+  ASSERT_TRUE(config.parseChannel(YAML::Load(R"(
+type: ThermometerParsed
+parser: status
+temperature: 5
+wifi_rssi: 6
+wifi_signal_strength: 7
+bridge_signal_strength: 8
+switch_cycle_count: 9
+)"), 1));
+  std::unique_ptr<Supla::Element> second(Supla::Element::last());
+  source->content = "20\n-51\n10\n0\n3\n21\n-88\n90\n100\n999";
+  time.advance(20);
+  first->onInit();
+  second->onInit();
+  const auto a = readChannelState(first.get());
+  const auto b = readChannelState(second.get());
+  EXPECT_EQ(a.Fields & metadataFields(), metadataFields());
+  EXPECT_EQ(b.Fields & metadataFields(), metadataFields());
+  EXPECT_EQ(static_cast<int8_t>(a.WiFiRSSI), -51);
+  EXPECT_EQ(static_cast<int8_t>(b.WiFiRSSI), -88);
+  EXPECT_EQ(a.WiFiSignalStrength, 10);
+  EXPECT_EQ(b.WiFiSignalStrength, 90);
+  EXPECT_EQ(a.BridgeNodeSignalStrength, 0);
+  EXPECT_EQ(b.BridgeNodeSignalStrength, 100);
+  EXPECT_EQ(a.SwitchCycleCount, 3);
+  EXPECT_EQ(b.SwitchCycleCount, 999);
+
+  source->content = "22\n-51\n75abc\n45\n3\n23\n-88\n90";
+  time.advance(10001);
+  second->iterateAlways();
+  const auto partial = readChannelState(second.get());
+  EXPECT_EQ(partial.Fields & metadataFields(),
+            SUPLA_CHANNELSTATE_FIELD_WIFIRSSI |
+                SUPLA_CHANNELSTATE_FIELD_WIFISIGNALSTRENGTH);
+  EXPECT_EQ(second->getChannel()->getBridgeSignalStrength(), 255);
+  first->iterateAlways();
+  EXPECT_EQ(first->getChannel()->getValueDouble(), 22);
+  EXPECT_EQ(second->getChannel()->getValueDouble(), 23);
+  EXPECT_EQ(readChannelState(first.get()).Fields &
+                SUPLA_CHANNELSTATE_FIELD_WIFISIGNALSTRENGTH, 0);
+
+  // The missing temperature at index 5 must not hide the first sensor's data.
+  source->content = "24\n-62\n80\n49\n4";
+  time.advance(10001);
+  second->iterateAlways();
+  EXPECT_LE(second->getChannel()->getValueDouble(), TEMPERATURE_NOT_AVAILABLE);
+  const auto remaining = readChannelState(first.get());
+  EXPECT_EQ(remaining.Fields & metadataFields(), metadataFields());
+  EXPECT_EQ(static_cast<int8_t>(remaining.WiFiRSSI), -62);
+  EXPECT_EQ(remaining.BridgeNodeSignalStrength, 49);
+}
+
+TEST(Sd4linuxYamlConfigTests, CustomChannelBatteryAloneDoesNotPollSource) {
+  class BatterySource : public FakeYamlSource {
+   public:
+    std::string getContent() override {
+      ADD_FAILURE() << "Unexpected battery source read";
+      return R"({"battery":75})";
+    }
+  };
+  SimpleTime time;
+  TestLinuxYamlConfig config;
+  ASSERT_TRUE(config.addStatusSource(new BatterySource));
+  ASSERT_TRUE(config.parseChannel(YAML::Load(R"(
+type: CustomChannel
+channel_type: 1000
+parser: status
+battery_level: battery
+)"), 0));
+  std::unique_ptr<Supla::Element> element(Supla::Element::last());
+  element->onInit();
+  time.advance(10001);
+  element->iterateAlways();
+}
+
+TEST(Sd4linuxYamlConfigTests, CustomChannelRefreshesItsOwnMetadata) {
+  SimpleTime time;
+  TestLinuxYamlConfig config;
+  auto *source = new FakeYamlSource;
+  ASSERT_TRUE(config.addStatusSource(source));
+  ASSERT_TRUE(config.parseChannel(YAML::Load(R"(
+type: CustomChannel
+channel_type: 1000
+parser: status
+bridge_signal_strength: signal
+switch_cycle_count: cycles
+)"), 0));
+  std::unique_ptr<Supla::Element> element(Supla::Element::last());
+  source->content = R"({"signal":58,"cycles":15})";
+  time.advance(20);
+  element->onInit();
+  EXPECT_EQ(readChannelState(element.get()).BridgeNodeSignalStrength, 58);
+
+  source->connected = false;
+  time.advance(101);
+  element->iterateAlways();
+  source->connected = true;
+  EXPECT_EQ(readChannelState(element.get()).Fields & metadataFields(), 0);
+  source->content = R"({"signal":64,"cycles":18})";
+  time.advance(101);
+  element->iterateAlways();
+  const auto state = readChannelState(element.get());
+  EXPECT_EQ(state.BridgeNodeSignalStrength, 64);
+  EXPECT_EQ(state.SwitchCycleCount, 18);
+}
+
+TEST(Sd4linuxYamlConfigTests, RejectsInvalidMetadataFields) {
+  TestLinuxYamlConfig config;
+  ASSERT_TRUE(config.addStatusSource(new FakeYamlSource));
+  ASSERT_TRUE(config.addStatusSource(new FakeYamlSource, "Simple", "lines"));
+  for (const auto *yaml : {"{parser: lines, wifi_rssi: -1}",
+                           "{parser: lines, bridge_signal_strength: abc}",
+                           "{parser: status, wifi_signal_strength: ''}",
+                           "{parser: status, switch_cycle_count: []}"}) {
+    auto channel = YAML::Load(yaml);
+    channel["type"] = "RgbCctParsed";
+    auto previous = Supla::Element::last();
+    EXPECT_FALSE(config.parseChannel(channel, 0)) << yaml;
+    deleteCreatedElement(previous);
+  }
+}
+
+TEST(Sd4linuxYamlConfigTests, MissingMetadataDocumentDoesNotBlockState) {
+  class SourceWithMetadata : public FakeYamlSource {
+   public:
+    std::vector<std::string> getDocumentIds() const override {
+      return {"default", "info"};
+    }
+  } source;
+  SimpleTime time;
+  TestLinuxYamlConfig config;
+  Supla::Parser::Json parser(&source, true);
+  source.content = R"({"on":1})";
+  ASSERT_TRUE(config.addRgbCctParsed(YAML::Load(R"(
+state: default:/on
+bridge_signal_strength: info:/signal
+)"), 0, &parser));
+  std::unique_ptr<Supla::Element> element(Supla::Element::last());
+  ASSERT_TRUE(parser.refreshParserSource());
+  EXPECT_EQ(parser.getValue("default:/on"), 1);
+  EXPECT_EQ(readChannelState(element.get()).Fields & metadataFields(), 0);
+  EXPECT_TRUE(parser.isValid());
+}
+
+TEST(Sd4linuxYamlConfigTests, RejectsParserlessChannelStateMappings) {
+  TestLinuxYamlConfig config;
+  for (const char *yaml : {"wifi_rssi: rssi",
+                           "wifi_signal_strength: strength",
+                           "bridge_signal_strength: bridge",
+                           "switch_cycle_count: cycles"}) {
+    auto previousElement = Supla::Element::last();
+    EXPECT_FALSE(config.addRgbCctParsed(YAML::Load(yaml), 0, nullptr));
+    deleteCreatedElement(previousElement);
+  }
 }
 
 TEST(Sd4linuxYamlConfigTests, RejectsCustomHvacWithoutPayload) {
@@ -2809,7 +3048,7 @@ TEST(Sd4linuxYamlConfigTests, HvacRemoteReadsOpeningAndAvailabilityFromSimple) {
   SimpleTime time;
   TestLinuxYamlConfig config;
   auto *source = new FakeYamlSource;
-  source->content = "35\r\nfirmware_update_ongoing\r\n";
+  source->content = "35\r\nfirmware_update_ongoing\r\n-62\r\n48\r\n";
   ASSERT_TRUE(config.addStatusSource(source, "Simple"));
   ASSERT_TRUE(config.parseChannel(YAML::Load(R"(
 type: HvacRemote
@@ -2821,6 +3060,8 @@ output:
 parser: status
 heating_opening: 0
 availability: 1
+wifi_rssi: 2
+bridge_signal_strength: 3
 )"), 0));
   std::unique_ptr<Supla::Element> element(Supla::Element::last());
   element->getChannel()->setStateOffline();
@@ -2834,6 +3075,11 @@ availability: 1
   EXPECT_EQ(report.Offline, SUPLA_CHANNEL_OFFLINE_FLAG_FIRMWARE_UPDATE_ONGOING);
   EXPECT_EQ(report.hvacValue.IsOn, 37);
 
+  const auto state = readChannelState(element.get());
+  EXPECT_NE(state.Fields & SUPLA_CHANNELSTATE_FIELD_WIFIRSSI, 0);
+  EXPECT_EQ(static_cast<int8_t>(state.WiFiRSSI), -62);
+  EXPECT_EQ(state.BridgeNodeSignalStrength, 48);
+
   source->content = "60error\n0broken\n";
   time.advance(20);
   config.iterateChannelAvailability();
@@ -2841,6 +3087,7 @@ availability: 1
   element->getChannel()->fillDeviceChannelStruct(&report);
   EXPECT_EQ(report.hvacValue.IsOn, 37);
   EXPECT_EQ(report.Offline, SUPLA_CHANNEL_OFFLINE_FLAG_ONLINE);
+  EXPECT_EQ(readChannelState(element.get()).Fields & metadataFields(), 0);
 }
 
 TEST(Sd4linuxYamlConfigTests, HvacRemoteRejectsInvalidThermometerAndLineIndex) {

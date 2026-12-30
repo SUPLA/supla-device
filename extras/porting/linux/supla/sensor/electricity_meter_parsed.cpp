@@ -65,7 +65,8 @@ void Supla::Sensor::ElectricityMeterParsed::readValuesFromDevice() {
   std::map<std::string, double> measurements;
   if (measurementsValid) {
     for (const auto& mapping : parameterToKey) {
-      if (mapping.first == Supla::Sensor::BatteryState ||
+      if (isChannelStateField(mapping.first) ||
+          mapping.first == Supla::Sensor::BatteryState ||
           mapping.first == Supla::Sensor::BatteryLevel ||
           mapping.first == Supla::Sensor::BatteryPowered) {
         continue;

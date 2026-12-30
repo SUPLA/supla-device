@@ -59,13 +59,23 @@ bool Supla::Parser::Parser::refreshParserSource() {
     ++refreshRevision;
     const bool refreshed = refreshSource();
     usedFallback = source && source->lastReadUsedFallback();
+    if (source && refreshed && !usedFallback) {
+      snapshotConnection = source->lastContentConnection();
+    }
+    // A fallback may retain a snapshot, but cannot restore it after disconnect.
+    snapshotAvailable = (refreshed || hasPartialSnapshot()) &&
+                        (!usedFallback || snapshotAvailable);
     return refreshed;
   }
   return true;
 }
 
 bool Supla::Parser::Parser::isSourceConnected() const {
-  return source ? source->isConnected() : false;
+  if (!source || !source->isConnected()) {
+    snapshotAvailable = false;
+    return false;
+  }
+  return true;
 }
 
 void Supla::Parser::Parser::setRefreshTime(unsigned int timeMs) {

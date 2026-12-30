@@ -27,8 +27,14 @@ const char BatteryPowered[] = "battery_powered";
 const char BatteryState[] = "battery_state";
 const char BatteryStateAppliesToWholeDevice[] =
 "battery_state_applies_to_whole_device";
+const char BatteryLevelAppliesToWholeDevice[] =
+"battery_level_applies_to_whole_device";
 const char ForceBatteryPowered[] = "force_battery_powered";
 const char MultiplierBatteryLevel[] = "multiplier_battery_level";
+const char WifiRSSI[] = "wifi_rssi";
+const char WifiSignalStrength[] = "wifi_signal_strength";
+const char BridgeNodeSignalStrength[] = "bridge_signal_strength";
+const char SwitchCycleCount[] = "switch_cycle_count";
 
 class SensorParsedBase {
  public:
@@ -41,6 +47,7 @@ class SensorParsedBase {
   void setForceBatteryPowered(bool forceBatteryPowered);
 
   void setBatteryStateAppliesToWholeDevice(bool applyToWholeDevice);
+  void setBatteryLevelAppliesToWholeDevice(bool applyToWholeDevice);
 
   void setMultiplier(const std::string &parameter, double multiplier);
 
@@ -76,9 +83,14 @@ class SensorParsedBase {
   virtual Supla::Channel *getChannel() = 0;
   virtual Supla::Channel *getSecondaryChannel() = 0;
   virtual void updateBatteryInfoFlags();
+  void updateParsedChannelInfo();
+  void updateChannelStateInfo(TDSC_ChannelState *channelState);
 
  protected:
   double getParameterValue(const std::string &parameter);
+  static bool isChannelStateField(const std::string &parameter);
+  std::optional<double> readChannelStateField(const std::string &parameter);
+  void updateBridgeSignalStrength();
 
   // parser configuration
   int id;
@@ -87,6 +99,7 @@ class SensorParsedBase {
   std::map<std::string, double> parameterMultiplier;
   bool forceBatteryPowered = false;
   bool batteryStateAppliesToWholeDevice = false;
+  bool batteryLevelAppliesToWholeDevice = false;
   std::vector<std::variant<int, bool, std::string>> stateOnValues;
   bool useOfflineOnInvalidState = false;
 
@@ -134,9 +147,10 @@ SensorParsed<T>::SensorParsed(Supla::Parser::Parser *parser)
 
 template <typename T>
 void SensorParsed<T>::handleGetChannelState(TDSC_ChannelState *channelState) {
-  updateBatteryInfoFlags();
+  updateParsedChannelInfo();
 
   T::handleGetChannelState(channelState);
+  updateChannelStateInfo(channelState);
 }
 
 template <typename T>

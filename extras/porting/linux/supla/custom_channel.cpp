@@ -3,7 +3,9 @@
 
 #include "custom_channel.h"
 #include <supla/network/network.h>
+#include <supla/time.h>
 
+#include <algorithm>
 #include <sstream>
 #include <string>
 #include <iostream>
@@ -15,6 +17,30 @@ Supla::CustomChannel::CustomChannel(
 }
 
 void Supla::CustomChannel::onInit() {
+  refreshMetadata = parser && std::any_of(
+      parameterToKey.begin(), parameterToKey.end(),
+      [](const auto &mapping) { return isChannelStateField(mapping.first); });
+  if (refreshMetadata && parser->isSourceConnected()) {
+    parser->refreshParserSource();
+    updateParsedChannelInfo();
+  }
+  lastReadTime = millis();
+}
+
+void Supla::CustomChannel::iterateAlways() {
+  if (!refreshMetadata || millis() - lastReadTime <= 100) {
+    return;
+  }
+  lastReadTime = millis();
+  if (!parser->isSourceConnected()) {
+    updateBridgeSignalStrength();
+    return;
+  }
+  const auto revision = parser->getRefreshRevision();
+  parser->refreshParserSource();
+  if (revision != parser->getRefreshRevision()) {
+    updateParsedChannelInfo();
+  }
 }
 
 void Supla::CustomChannel::setValue(std::string input) {

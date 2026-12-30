@@ -764,6 +764,12 @@ Example channels configuration (details are explained later):
         multiplier_humi: 1
         battery_level: 2
         multiplier_battery_level: 100
+        # Optional channel-state values can be mapped from this same parser:
+        # wifi_rssi: 3                    # signed dBm
+        # wifi_signal_strength: 4         # 0..100 percent
+        # bridge_signal_strength: 5       # 0..100 percent
+        # switch_cycle_count: 6           # unsigned integer
+        # battery_level_applies_to_whole_device: true
 
     # with MQTT source/output
     - type: ThermometerParsed
@@ -2098,6 +2104,45 @@ key/index by which the container fill level is fetched from the parser.
 reported fill level is `0`.
 
 
+## Channel state information for Parsed channels
+
+Map any of the following fields to a JSON key or pointer, or to a zero-based
+line index with the Simple parser. Each channel uses its own mappings, even
+when several channels share a parser. The source supplies each value directly.
+
+| YAML field | Accepted integer values |
+| --- | --- |
+| `wifi_rssi` | −128 to 127 dBm |
+| `wifi_signal_strength` | 0 to 100% |
+| `bridge_signal_strength` | 0 to 100% |
+| `switch_cycle_count` | 0 to 4294967295 |
+
+For example, the following channel reads a JSON file containing
+`{"temp":21.5,"rssi":-63,"wifi":72,"signal":46,"cycles":1234}`.
+
+```yaml
+- type: ThermometerParsed
+  source: {type: File, file: sensor.json}
+  parser: {type: Json}
+  temperature: temp
+  wifi_rssi: rssi
+  wifi_signal_strength: wifi
+  bridge_signal_strength: signal
+  switch_cycle_count: cycles
+```
+
+Missing or invalid fields are omitted from the channel state response.
+Zero is valid. After a detected disconnect, reporting resumes once the parser
+successfully reads the source again. For MQTT, cached messages from a previous
+connection do not restore these fields. With `multi_document: true`, each
+document can supply metadata even if a required measurement document is
+missing or expired. When combining MQTT topics, the parser reports metadata
+only after all topics have received messages on the current connection.
+With expiration disabled, an empty first topic also suppresses metadata
+because the legacy concatenation shifts line indices.
+
+`CustomChannel` and `HvacRemote` also support these mappings.
+
 ## Battery information for Parsed channels
 
 Each Parsed channel may have additional `battery_level` and
@@ -2106,6 +2151,10 @@ channel state response (the (i) button in mobile apps). Battery level has to be
 in the 0 to 100 range. The multiplier allows simple conversion. For example,
 if the battery level in the source is in the 0 to 1 range, use a multiplier of
 100 to convert it to the 0 to 100 range.
+
+Set `battery_level_applies_to_whole_device: true` to indicate that the
+reported level belongs to the whole device. By default it applies only to
+the channel.
 
 The optional `battery_state` field defines the parser key or index containing
 the battery state. Accepted source values are `normal`, `low`, `0` (normal),

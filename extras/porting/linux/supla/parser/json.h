@@ -37,12 +37,20 @@ class Json : public Parser {
       const std::string &key) const override;
 
  protected:
+  bool hasPartialSnapshot() const override {
+    return multiDocument && !documents.empty();
+  }
+  bool matchesConnection(const std::string &key, uint32_t id) const override;
   const nlohmann::json& valueAt(const std::string& key) const;
   std::string validateDocumentMapping(const std::string &key) const;
   std::set<std::string> optionalDocuments;
   bool sourceValid = false;
   bool multiDocument = false;
-  std::map<std::string, nlohmann::json> documents;
+  struct ParsedDocument {
+    nlohmann::json value;
+    uint32_t connection;
+  };
+  std::map<std::string, ParsedDocument> documents;
 
   nlohmann::json json;
 };

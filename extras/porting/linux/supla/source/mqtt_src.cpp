@@ -54,6 +54,10 @@ bool Supla::Source::Mqtt::isConnected() {
   return client && client->isConnected();
 }
 
+uint32_t Mqtt::currentConnection() const {
+  return client->currentConnection();
+}
+
 std::vector<std::string> Mqtt::getDocumentIds() const {
   return documentIds;
 }
@@ -79,12 +83,13 @@ std::vector<Document> Mqtt::getDocuments() {
     }
     const bool fresh = !expirationTimeSec || state.timestamp != 0;
     documents.push_back({documentIds[i], message.content,
-                         message.received, fresh});
+                         message.received, fresh, message.connection});
   }
   return documents;
 }
 
 std::string Supla::Source::Mqtt::getContent() {
+  contentConnection = currentConnection();
   if (expirationTimeSec) {
     const auto documents = getDocuments();
     latestMessage.clear();
@@ -93,6 +98,9 @@ std::string Supla::Source::Mqtt::getContent() {
       if (!document.received || !document.fresh) {
         latestMessage.clear();
         return latestMessage;
+      }
+      if (document.connection != contentConnection) {
+        contentConnection = 0;
       }
       // Keep every position, including received empty payloads. Omitting any
       // document would assign the following payload to a different Simple key.
@@ -107,12 +115,21 @@ std::string Supla::Source::Mqtt::getContent() {
   std::string combinedMessages;
   for (const auto& topic : topics) {
     std::string currentMessage;
-    if (client->getMessage(topic, currentMessage)) {
-      if (combinedMessages.empty()) {
-        combinedMessages = currentMessage;
-      } else {
-        combinedMessages += "\n" + currentMessage;
-      }
+    uint32_t connection = 0;
+    if (!client->getMessage(topic, currentMessage, &connection)) {
+      contentConnection = 0;
+      continue;
+    }
+    // Legacy concatenation skips leading empty topics. Keep that behavior
+    // for measurements, but never report metadata from shifted positions.
+    if (connection != contentConnection ||
+        (combinedMessages.empty() && currentMessage.empty())) {
+      contentConnection = 0;
+    }
+    if (combinedMessages.empty()) {
+      combinedMessages = currentMessage;
+    } else {
+      combinedMessages += "\n" + currentMessage;
     }
   }
   latestMessage = combinedMessages;

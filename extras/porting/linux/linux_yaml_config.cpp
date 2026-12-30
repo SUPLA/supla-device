@@ -152,25 +152,34 @@ bool parseUnlockSensorEdge(const YAML::Node& node, uint8_t* edge) {
   else return false;
   return true;
 }
-bool addParserField(Supla::Parser::Parser *parser,
-                    const YAML::Node &field,
-                    const char *parameter,
-                    std::string *key) {
+bool validateParserField(Supla::Parser::Parser *parser,
+                         const YAML::Node &field,
+                         const char *parameter) {
   if (!parser || !field.IsScalar()) {
     SUPLA_LOG_ERROR("Config: %s requires a parser and a scalar field",
                     parameter);
     return false;
   }
-  *key = field.as<std::string>();
-  const int index = parser->isBasedOnIndex() ? field.as<int>(-1) : 0;
-  if (index < 0) {
+  if (parser->isBasedOnIndex() && field.as<int>(-1) < 0) {
     SUPLA_LOG_ERROR("Config: %s requires a nonnegative line index", parameter);
     return false;
   }
-  if (key->empty()) {
+  if (field.Scalar().empty()) {
     SUPLA_LOG_ERROR("Config: invalid %s parser field", parameter);
     return false;
   }
+  return true;
+}
+
+bool addParserField(Supla::Parser::Parser *parser,
+                    const YAML::Node &field,
+                    const char *parameter,
+                    std::string *key) {
+  if (!validateParserField(parser, field, parameter)) {
+    return false;
+  }
+  *key = field.Scalar();
+  const int index = parser->isBasedOnIndex() ? field.as<int>() : 0;
   parser->addOptionalKey(*key, index);
   return true;
 }
@@ -2382,7 +2391,7 @@ bool Supla::LinuxYamlConfig::addHvacRemote(const YAML::Node& ch,
       ? SUPLA_HVAC_SUBFUNCTION_COOL : SUPLA_HVAC_SUBFUNCTION_HEAT);
   hvac->parameterFlags.SubfunctionReadonly = 1;
   hvac->setMainThermometerChannelNo(thermometerNumber);
-  if (!addCommonParameters(ch, hvac.get())) {
+  if (!addCommonParametersParsed(ch, hvac.get(), parser)) {
     return false;
   }
   hvac.release();
@@ -4080,14 +4089,14 @@ bool Supla::LinuxYamlConfig::addCommonParametersParsed(
     const YAML::Node& ch,
     Supla::Sensor::SensorParsedBase* sensor,
     Supla::Parser::Parser* parser) {
-  bool batteryAdded = false;
+  bool channelStateInfoAdded = false;
   if (ch[Supla::Sensor::BatteryLevel]) {
     if (parser == nullptr) {
       SUPLA_LOG_ERROR(
           "Channel config: missing \"parser\" parameter for battery_level");
       return false;
     }
-    batteryAdded = true;
+    channelStateInfoAdded = true;
     auto batteryLevelParameter =
         getAndMarkChannelParameter(ch, Supla::Sensor::BatteryLevel);
     if (parser->isBasedOnIndex()) {
@@ -4103,13 +4112,38 @@ bool Supla::LinuxYamlConfig::addCommonParametersParsed(
     double multiplier = multiplierParameter.as<double>();
     sensor->setMultiplier(Supla::Sensor::BatteryLevel, multiplier);
   }
+  if (auto applyToWholeDeviceParameter = getAndMarkChannelParameter(
+          ch, Supla::Sensor::BatteryLevelAppliesToWholeDevice)) {
+    sensor->setBatteryLevelAppliesToWholeDevice(
+        applyToWholeDeviceParameter.as<bool>());
+  }
+
+  for (const char *parameter : {Supla::Sensor::WifiRSSI,
+                                Supla::Sensor::WifiSignalStrength,
+                                Supla::Sensor::BridgeNodeSignalStrength,
+                                Supla::Sensor::SwitchCycleCount}) {
+    if (auto field = getAndMarkChannelParameter(ch, parameter)) {
+      if (!validateParserField(parser, field, parameter)) {
+        return false;
+      }
+      if (parser->isBasedOnIndex()) {
+        sensor->setMapping(parameter, field.as<int>());
+      } else {
+        sensor->setMapping(parameter, field.Scalar());
+      }
+    }
+  }
+  if (ch[Supla::Sensor::BridgeNodeSignalStrength]) {
+    channelStateInfoAdded = true;
+  }
+
   if (ch[Supla::Sensor::BatteryPowered]) {
     if (parser == nullptr) {
       SUPLA_LOG_ERROR(
           "Channel config: missing \"parser\" parameter for battery_powered");
       return false;
     }
-    batteryAdded = true;
+    channelStateInfoAdded = true;
     auto batteryPoweredParameter =
         getAndMarkChannelParameter(ch, Supla::Sensor::BatteryPowered);
     if (parser->isBasedOnIndex()) {
@@ -4126,7 +4160,7 @@ bool Supla::LinuxYamlConfig::addCommonParametersParsed(
           "Channel config: missing \"parser\" parameter for battery_state");
       return false;
     }
-    batteryAdded = true;
+    channelStateInfoAdded = true;
     auto batteryStateParameter =
         getAndMarkChannelParameter(ch, Supla::Sensor::BatteryState);
     if (parser->isBasedOnIndex()) {
@@ -4146,7 +4180,7 @@ bool Supla::LinuxYamlConfig::addCommonParametersParsed(
           getAndMarkChannelParameter(ch, Supla::Sensor::ForceBatteryPowered)) {
     auto forceBatteryPowered = forceBatteryPoweredParameter.as<bool>();
     if (forceBatteryPowered) {
-      batteryAdded = true;
+      channelStateInfoAdded = true;
     }
     sensor->setForceBatteryPowered(forceBatteryPowered);
   }
@@ -4191,8 +4225,8 @@ bool Supla::LinuxYamlConfig::addCommonParametersParsed(
       ch->setDefaultIcon(static_cast<uint8_t>(iconId));
     }
   }
-  if (batteryAdded) {
-    sensor->updateBatteryInfoFlags();
+  if (channelStateInfoAdded) {
+    sensor->updateParsedChannelInfo();
   }
   if (!addWeeklyScheduleParameter(ch, dynamic_cast<Supla::Element*>(sensor))) {
     return false;

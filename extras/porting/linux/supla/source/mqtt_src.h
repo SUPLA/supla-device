@@ -31,6 +31,8 @@ class Mqtt : public Source {
 
   std::string getContent() override;
   bool isConnected() override;
+  uint32_t currentConnection() const override;
+  uint32_t lastContentConnection() const override { return contentConnection; }
   std::vector<Document> getDocuments() override;
   std::vector<std::string> getDocumentIds() const override;
 
@@ -43,6 +45,7 @@ class Mqtt : public Source {
   std::vector<Freshness> freshness;
 
   std::shared_ptr<Supla::LinuxMqttClient> client;
+  uint32_t contentConnection = 0;
   std::string latestMessage;
   std::vector<std::string> topics;
   std::vector<std::string> documentIds;

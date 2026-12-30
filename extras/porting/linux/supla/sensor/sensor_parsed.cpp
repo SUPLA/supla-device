@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <utility>
 #include <string>
 #include <vector>
@@ -17,6 +19,11 @@
 using Supla::Sensor::SensorParsedBase;
 
 namespace {
+
+bool isIntegerInRange(double value, double minimum, double maximum) {
+  return std::isfinite(value) && value >= minimum && value <= maximum &&
+         std::trunc(value) == value;
+}
 
 Supla::BatteryState parseBatteryState(
     const std::variant<int, bool, std::string> &value) {
@@ -54,7 +61,11 @@ SensorParsedBase::SensorParsedBase(Supla::Parser::Parser *parser)
 void SensorParsedBase::setMapping(const std::string &parameter,
                                   const std::string &key) {
   parameterToKey[parameter] = key;
-  parser->addKey(key, -1);  // ignore index
+  if (isChannelStateField(parameter)) {
+    parser->addOptionalKey(key, -1);
+  } else {
+    parser->addKey(key, -1);  // ignore index
+  }
 }
 
 void SensorParsedBase::setMapping(const std::string &parameter,
@@ -75,6 +86,11 @@ void SensorParsedBase::setBatteryStateAppliesToWholeDevice(
   batteryStateAppliesToWholeDevice = applyToWholeDevice;
 }
 
+void SensorParsedBase::setBatteryLevelAppliesToWholeDevice(
+    bool applyToWholeDevice) {
+  batteryLevelAppliesToWholeDevice = applyToWholeDevice;
+}
+
 void SensorParsedBase::setMultiplier(const std::string &parameter,
                                      double multiplier) {
   parameterMultiplier[parameter] = multiplier;
@@ -88,6 +104,21 @@ double SensorParsedBase::getParameterValue(const std::string &parameter) {
   return parser->getValue(parameterToKey[parameter]) * multiplier;
 }
 
+bool SensorParsedBase::isChannelStateField(const std::string &parameter) {
+  return parameter == WifiRSSI || parameter == WifiSignalStrength ||
+         parameter == BridgeNodeSignalStrength || parameter == SwitchCycleCount;
+}
+
+std::optional<double> SensorParsedBase::readChannelStateField(
+    const std::string &parameter) {
+  const auto field = parameterToKey.find(parameter);
+  if (field == parameterToKey.end() || !parser ||
+      !parser->hasCurrentSnapshot(field->second)) {
+    return std::nullopt;
+  }
+  return parser->readMeasurement(field->second);
+}
+
 std::variant<int, bool, std::string> SensorParsedBase::getStateParameterValue(
     const std::string &parameter) {
   std::variant<int, bool, std::string> stateValue =
@@ -96,23 +127,18 @@ std::variant<int, bool, std::string> SensorParsedBase::getStateParameterValue(
 }
 
 bool SensorParsedBase::refreshParserSource(bool updateChannelState) {
-  if (parser) {
-    if (!parser->isSourceConnected()) {
-      setChannelStateOnline(false);
-      return false;
-    }
-    if (parser->refreshParserSource()) {
-      if (!parser->isSourceValid()) {
-        return false;
-      }
-      if (updateChannelState) {
-        setChannelStateOnline(true);
-      }
-      updateBatteryInfoFlags();
-      return true;
-    }
+  if (!parser || setOfflineIfSourceDisconnected()) {
+    return false;
   }
-  return false;
+  if (!parser->refreshParserSource() || !parser->isSourceValid()) {
+    updateBridgeSignalStrength();
+    return false;
+  }
+  if (updateChannelState) {
+    setChannelStateOnline(true);
+  }
+  updateParsedChannelInfo();
+  return true;
 }
 
 bool SensorParsedBase::setOfflineIfSourceDisconnected() {
@@ -120,6 +146,7 @@ bool SensorParsedBase::setOfflineIfSourceDisconnected() {
     return false;
   }
 
+  updateBridgeSignalStrength();
   setChannelStateOnline(false);
   return true;
 }
@@ -354,6 +381,11 @@ void SensorParsedBase::registerAtName(std::string name,
   atMap[name] = at;
 }
 
+void SensorParsedBase::updateParsedChannelInfo() {
+  updateBatteryInfoFlags();
+  updateBridgeSignalStrength();
+}
+
 void SensorParsedBase::updateBatteryInfoFlags() {
   if (auto channel = getChannel()) {
     unsigned char batteryLevel = 255;
@@ -404,5 +436,62 @@ void SensorParsedBase::updateBatteryInfoFlags() {
             batteryState, batteryStateAppliesToWholeDevice);
       }
     }
+  }
+}
+
+void SensorParsedBase::updateBridgeSignalStrength() {
+  if (!isParameterConfigured(BridgeNodeSignalStrength)) {
+    return;
+  }
+  const auto value = readChannelStateField(BridgeNodeSignalStrength);
+  const uint8_t strength = value && isIntegerInRange(*value, 0, 100)
+                               ? static_cast<uint8_t>(*value)
+                               : 255;
+  if (auto channel = getChannel()) {
+    channel->setBridgeSignalStrength(strength);
+  }
+  if (auto secondary = getSecondaryChannel()) {
+    secondary->setBridgeSignalStrength(strength);
+  }
+}
+
+void SensorParsedBase::updateChannelStateInfo(
+    TDSC_ChannelState *channelState) {
+  if (!channelState || !parser) {
+    return;
+  }
+
+  if (isParameterConfigured(WifiRSSI)) {
+    channelState->Fields &= ~SUPLA_CHANNELSTATE_FIELD_WIFIRSSI;
+    const auto value = readChannelStateField(WifiRSSI);
+    if (value && isIntegerInRange(*value, INT8_MIN, INT8_MAX)) {
+      const auto rssi = static_cast<int8_t>(*value);
+      std::memcpy(&channelState->WiFiRSSI, &rssi, sizeof(rssi));
+      channelState->Fields |= SUPLA_CHANNELSTATE_FIELD_WIFIRSSI;
+    }
+  }
+
+  if (isParameterConfigured(WifiSignalStrength)) {
+    channelState->Fields &= ~SUPLA_CHANNELSTATE_FIELD_WIFISIGNALSTRENGTH;
+    const auto value = readChannelStateField(WifiSignalStrength);
+    if (value && isIntegerInRange(*value, 0, 100)) {
+      channelState->WiFiSignalStrength = static_cast<uint8_t>(*value);
+      channelState->Fields |= SUPLA_CHANNELSTATE_FIELD_WIFISIGNALSTRENGTH;
+    }
+  }
+
+  if (isParameterConfigured(SwitchCycleCount)) {
+    channelState->Fields &= ~SUPLA_CHANNELSTATE_FIELD_SWITCHCYCLECOUNT;
+    const auto value = readChannelStateField(SwitchCycleCount);
+    if (value && isIntegerInRange(*value, 0, UINT32_MAX)) {
+      channelState->SwitchCycleCount =
+          static_cast<unsigned _supla_int_t>(*value);
+      channelState->Fields |= SUPLA_CHANNELSTATE_FIELD_SWITCHCYCLECOUNT;
+    }
+  }
+
+  if (batteryLevelAppliesToWholeDevice &&
+      (channelState->Fields & SUPLA_CHANNELSTATE_FIELD_BATTERYLEVEL)) {
+    channelState->Fields |= SUPLA_CHANNELSTATE_FIELD_DEVICE_BATTERYLEVEL;
   }
 }

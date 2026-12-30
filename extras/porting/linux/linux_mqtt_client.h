@@ -10,6 +10,7 @@
 #include <yaml-cpp/yaml.h>
 #include <stdint.h>
 
+#include <atomic>
 #include <memory>
 #include <vector>
 #include <mutex>
@@ -32,17 +33,22 @@ class LinuxMqttClient {
 
   void subscribeTopic(const std::string& topic);
 
-  bool getMessage(const std::string& topic, std::string& message) const;
+  bool getMessage(const std::string& topic, std::string& message,
+                  uint32_t* connection = nullptr) const;
 
   struct Message {
     std::string content;
     bool received = false;
     uint32_t updatedMs = 0;
     uint32_t revision = 0;
+    uint32_t connection = 0;
   };
   // Copies all requested topics under one lock; parsing happens after return.
   std::vector<Message> getMessages(
       const std::vector<std::string>& requestedTopics) const;
+
+  static void onDisconnect() { ++connectionId; }
+  static uint32_t currentConnection() { return connectionId.load(); }
 
   static void publishCallback(void**, struct mqtt_response_publish* published);
 
@@ -62,6 +68,7 @@ class LinuxMqttClient {
   static std::mutex topicsMutex;
   static std::unordered_map<std::string, Message> topics;
   static uint32_t messageRevision;
+  static std::atomic<uint32_t> connectionId;
 
   explicit LinuxMqttClient(const LinuxYamlConfig& yamlConfig);
 

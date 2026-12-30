@@ -45,8 +45,17 @@ class Parser {
   virtual bool isBasedOnIndex() = 0;
   void setRefreshTime(unsigned int timeMs);
   bool isSourceConnected() const;
+  // Independent of errors reading individual fields from the same snapshot.
+  bool hasCurrentSnapshot(const std::string &key) const {
+    return isSourceConnected() && snapshotAvailable &&
+           matchesConnection(key, source->currentConnection());
+  }
 
  protected:
+  virtual bool hasPartialSnapshot() const { return false; }
+  virtual bool matchesConnection(const std::string &, uint32_t id) const {
+    return snapshotConnection == id;
+  }
   virtual bool refreshSource() = 0;
   std::map<std::string, int> keys;
   bool valid = false;
@@ -57,6 +66,8 @@ class Parser {
  private:
   uint64_t refreshRevision = 0;
   bool usedFallback = false;
+  mutable bool snapshotAvailable = false;
+  uint32_t snapshotConnection = 0;
 };
 };  // namespace Parser
 };  // namespace Supla

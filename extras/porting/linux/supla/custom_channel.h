@@ -15,6 +15,7 @@ class CustomChannel
   explicit CustomChannel(Supla::Parser::Parser *);
 
   void onInit() override;
+  void iterateAlways() override;
 
   Supla::Channel *getChannel() override;
 //  const char *getValue();
@@ -37,6 +38,8 @@ class CustomChannel
   };
 
   CustomChannelType channel;
+  uint32_t lastReadTime = 0;
+  bool refreshMetadata = false;
 };
 
 }  // namespace Supla

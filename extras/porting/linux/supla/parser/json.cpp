@@ -61,13 +61,22 @@ const nlohmann::json& Supla::Parser::Json::valueAt(
     if (separator == std::string::npos || separator == 0) {
       throw std::invalid_argument("Invalid document mapping");
     }
-    return documents.at(key.substr(0, separator)).at(
+    return documents.at(key.substr(0, separator)).value.at(
         nlohmann::json::json_pointer(key.substr(separator + 1)));
   }
   if (!key.empty() && key[0] == '/') {
     return json.at(nlohmann::json::json_pointer(key));
   }
   return json.at(key);
+}
+
+bool Supla::Parser::Json::matchesConnection(const std::string &key,
+                                            uint32_t id) const {
+  if (!multiDocument) {
+    return Parser::matchesConnection(key, id);
+  }
+  const auto it = documents.find(key.substr(0, key.find(":/")));
+  return it != documents.end() && it->second.connection == id;
 }
 
 bool Supla::Parser::Json::refreshSource() {
@@ -90,7 +99,8 @@ bool Supla::Parser::Json::refreshSource() {
         SUPLA_LOG_ERROR("JSON document parsing error");
         continue;
       }
-      documents.emplace(document.id, std::move(parsed));
+      documents.emplace(document.id,
+                        ParsedDocument{std::move(parsed), document.connection});
     }
     sourceValid = std::all_of(needed.begin(), needed.end(),
         [&](const std::string &id) { return documents.count(id) != 0; });

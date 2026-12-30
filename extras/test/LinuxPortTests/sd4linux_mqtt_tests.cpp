@@ -496,6 +496,7 @@ channels:
     sub_topics: ["0509", "0508", "0505"]
     expiration_time_sec: 600
   parser: {type: Json, multi_document: true, refresh_time_ms: 1000}
+  wifi_rssi: "0505:/rssi"
   phase_1:
   - voltage: "0505:/data/val"
   - current: "0508:/data/val"
@@ -507,9 +508,15 @@ channels:
       Supla::Element::begin());
   ASSERT_NE(meter, nullptr);
   std::unique_ptr<Supla::Element> cleanup(meter);
-  receive("data/dev/1/0b04/0505", R"({"data":{"val":"230.5"}})");
+  receive("data/dev/1/0b04/0505", R"({"data":{"val":"230.5"},"rssi":-71})");
   receive("data/dev/1/0b04/0508", R"({"data":{"val":"4.2"}})");
   meter->onInit();
+  // Missing power blocks measurements, but the voltage document has RSSI.
+  TDSC_ChannelState state = {};
+  state.ChannelNumber = meter->getChannel()->getChannelNumber();
+  meter->handleGetChannelState(&state);
+  EXPECT_NE(state.Fields & SUPLA_CHANNELSTATE_FIELD_WIFIRSSI, 0);
+  EXPECT_EQ(static_cast<int8_t>(state.WiFiRSSI), -71);
   EXPECT_EQ(meter->getVoltage(0), 0);
   EXPECT_EQ(meter->getCurrent(0), 0u);
   TElectricityMeter_ExtendedValue_V3 value = {};
@@ -554,6 +561,80 @@ channels:
   meter->readValuesFromDevice();
   EXPECT_EQ(meter->getCurrent(0), 5000u);
   EXPECT_EQ(meter->getVoltage(0), 23050);
+  client->mq_client = nullptr;
+}
+
+TEST_F(LinuxMqttTests, ChannelStateRequiresNewMessagesAfterReconnect) {
+  mqtt_client transport = {};
+  transport.error = MQTT_OK;
+  client->mq_client = &transport;
+  config.config = YAML::Load(R"(
+mqtt: {host: localhost, use_ssl: false}
+channels:
+- type: CustomChannel
+  channel_type: 1000
+  source: {type: MQTT, state_topic: test/simple, sub_topics: [a, b]}
+  parser: {type: Simple, refresh_time_ms: 10}
+  wifi_rssi: 0
+- type: CustomChannel
+  channel_type: 1000
+  source: {type: MQTT, state_topic: test, sub_topics: [wifi, bridge]}
+  parser: {type: Json, multi_document: true, refresh_time_ms: 10}
+  wifi_rssi: wifi:/value
+  bridge_signal_strength: bridge:/value
+)");
+  ASSERT_TRUE(config.loadChannels());
+  std::unique_ptr<Supla::Element> first(Supla::Element::begin());
+  ASSERT_NE(first, nullptr);
+  std::unique_ptr<Supla::Element> second(first->next());
+  ASSERT_NE(second, nullptr);
+  auto state = [](Supla::Element *element) {
+    TDSC_ChannelState result = {};
+    result.ChannelNumber = element->getChannel()->getChannelNumber();
+    element->handleGetChannelState(&result);
+    return result;
+  };
+  receive("test/simple/b", "-84");
+  receive("test/wifi", R"({"value":-60})");
+  receive("test/bridge", R"({"value":70})");
+  first->onInit();
+  second->onInit();
+  EXPECT_EQ(state(first.get()).Fields & SUPLA_CHANNELSTATE_FIELD_WIFIRSSI, 0);
+  receive("test/simple/a", "");
+  time.advance(101);
+  first->iterateAlways();
+  EXPECT_EQ(state(first.get()).Fields & SUPLA_CHANNELSTATE_FIELD_WIFIRSSI, 0);
+  receive("test/simple/a", "-65");
+  time.advance(101);
+  first->iterateAlways();
+  EXPECT_EQ(static_cast<int8_t>(state(first.get()).WiFiRSSI), -65);
+  EXPECT_NE(state(first.get()).Fields & SUPLA_CHANNELSTATE_FIELD_WIFIRSSI, 0);
+  EXPECT_EQ(state(second.get()).BridgeNodeSignalStrength, 70);
+
+  // Even a reconnect between two parser polls invalidates the old messages.
+  client->onDisconnect();
+  EXPECT_EQ(state(first.get()).Fields & SUPLA_CHANNELSTATE_FIELD_WIFIRSSI, 0);
+  receive("test/wifi", R"({"value":-54})");
+  time.advance(101);
+  first->iterateAlways();
+  second->iterateAlways();
+  EXPECT_EQ(state(first.get()).Fields & SUPLA_CHANNELSTATE_FIELD_WIFIRSSI, 0);
+  const auto partial = state(second.get());
+  EXPECT_EQ(static_cast<int8_t>(partial.WiFiRSSI), -54);
+  EXPECT_EQ(partial.Fields & SUPLA_CHANNELSTATE_FIELD_BRIDGENODESIGNALSTRENGTH,
+            0);
+
+  receive("test/simple/a", "-65");
+  time.advance(101);
+  first->iterateAlways();
+  EXPECT_EQ(state(first.get()).Fields & SUPLA_CHANNELSTATE_FIELD_WIFIRSSI, 0);
+  receive("test/simple/b", "-84");
+  receive("test/bridge", R"({"value":72})");
+  time.advance(101);
+  first->iterateAlways();
+  second->iterateAlways();
+  EXPECT_EQ(static_cast<int8_t>(state(first.get()).WiFiRSSI), -65);
+  EXPECT_EQ(state(second.get()).BridgeNodeSignalStrength, 72);
   client->mq_client = nullptr;
 }
 

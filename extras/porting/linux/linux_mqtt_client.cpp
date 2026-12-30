@@ -18,6 +18,7 @@ std::mutex Supla::LinuxMqttClient::topicsMutex;
 std::unordered_map<std::string, Supla::LinuxMqttClient::Message>
     Supla::LinuxMqttClient::topics;
 uint32_t Supla::LinuxMqttClient::messageRevision = 0;
+std::atomic<uint32_t> Supla::LinuxMqttClient::connectionId{1};
 
 std::shared_ptr<Supla::LinuxMqttClient> Supla::LinuxMqttClient::instance =
     nullptr;
@@ -80,13 +81,17 @@ void Supla::LinuxMqttClient::subscribeTopic(const std::string& topic) {
 }
 
 bool Supla::LinuxMqttClient::getMessage(const std::string& topic,
-                                       std::string& message) const {
+                                       std::string& message,
+                                       uint32_t* connection) const {
   std::lock_guard<std::mutex> lock(topicsMutex);
   const auto found = topics.find(topic);
   if (found == topics.end()) {
     return false;
   }
   message = found->second.content;
+  if (connection) {
+    *connection = found->second.connection;
+  }
   return true;
 }
 
@@ -154,6 +159,7 @@ void Supla::LinuxMqttClient::publishCallback(void**,
     if (message.updatedMs == 0) message.updatedMs = 1;
     if (++messageRevision == 0) ++messageRevision;
     message.revision = messageRevision;
+    message.connection = currentConnection();
   }
 
   SUPLA_LOG_DEBUG("Linux MQTT client received message from %s",

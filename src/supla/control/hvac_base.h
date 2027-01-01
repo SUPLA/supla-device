@@ -112,6 +112,10 @@ class HvacBase : public ChannelElement, public ActionHandler {
       WeeklyScheduleController *controller,
       WeeklyScheduleConfigHandler *configHandler = nullptr,
       WeeklyScheduleProgramSource *programSource = nullptr);
+  // Returns nullptr when no weekly schedule controller is assigned.
+  WeeklyScheduleController *getWeeklyScheduleController() const {
+    return weeklyScheduleComponents.getController();
+  }
 
   // Below functions are used to set device capabilities.
   void setHeatingAndCoolingSupported(bool supported);

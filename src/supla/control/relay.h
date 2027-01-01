@@ -259,6 +259,10 @@ class Relay : public ChannelElement, public ActionHandler {
       WeeklyScheduleController *controller,
       WeeklyScheduleConfigHandler *configHandler = nullptr,
       WeeklyScheduleProgramSource *programSource = nullptr);
+  // Returns nullptr when no weekly schedule controller is assigned.
+  WeeklyScheduleController *getWeeklyScheduleController() const {
+    return weeklyScheduleComponents.getController();
+  }
 
  protected:
   void initRelay(bool initOutput);

@@ -175,6 +175,10 @@ class ActionTrigger : public ElementWithChannelActions, public ActionHandler {
       WeeklyScheduleController *controller,
       WeeklyScheduleConfigHandler *configHandler = nullptr,
       WeeklyScheduleProgramSource *programSource = nullptr);
+  // Returns nullptr when no weekly schedule controller is assigned.
+  WeeklyScheduleController *getWeeklyScheduleController() const {
+    return weeklyScheduleComponents.getController();
+  }
 
  protected:
   ApplyConfigResult applyChannelConfig(TSD_ChannelConfig *result,

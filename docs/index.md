@@ -60,6 +60,9 @@ Practical guides for common tasks:
 - Read remote values through SupLAN D2D or Server Stream
   → [How-to: Remote channels and ChannelState](howto/remote-channels.md)
 
+- Use the weekly schedule of another day, e.g. Sunday on a public holiday  
+  → [How-to: Weekly schedule](howto/weekly-schedule.md)
+
 ---
 
 ## Troubleshooting and reference

@@ -70,6 +70,29 @@ class WeeklyScheduleController {
   }
   virtual void onManualAction() {}
 
+  /**
+   * Follows the schedule of another day of week until the end of the current
+   * local day, e.g. Sunday on a public holiday.
+   *
+   * Only the day used to look up the program changes. The override is neither
+   * stored nor sent to the server. It expires at local midnight and is lost on
+   * restart.
+   *
+   * @param dayOfWeek day whose schedule should be used today
+   * @return false when the clock is not ready or dayOfWeek is invalid
+   */
+  bool setDayOfWeekOverride(enum DayOfWeek dayOfWeek);
+
+  /**
+   * Returns to the schedule of the real day of week.
+   */
+  void clearDayOfWeekOverride();
+
+  /**
+   * @return true when an override is set for the current local day
+   */
+  bool isDayOfWeekOverrideActive() const;
+
  protected:
   WeeklyScheduleClockState getClockState() const;
   WeeklyScheduleClockState getClockState(bool startupDelay) const;
@@ -110,6 +133,9 @@ class WeeklyScheduleController {
   WeeklyScheduleProgramSource *programSource_ = nullptr;
   WeeklyScheduleConfigHandler *configHandler_ = nullptr;
   int currentProgramId_ = -1;
+  // Local civil day on which the override is valid.
+  int32_t dayOfWeekOverrideDayNumber_ = -1;
+  int8_t dayOfWeekOverride_ = -1;
   bool started_ = false;
 };
 

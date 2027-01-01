@@ -257,6 +257,54 @@ class WeeklyScheduleElementForTests : public Supla::ChannelElement {
 
 }  // namespace
 
+TEST(WeeklyScheduleInfrastructureTests, DayOfWeekOverrideEndsAtMidnight) {
+  ClockMock clock;
+  WeeklyScheduleProgramSourceForTests source;
+  WeeklyScheduleControllerForTests controller;
+  controller.useProgramSource(&source);
+
+  // Thursday 31 Dec 2026, 23:45, followed by Friday 1 Jan 2027, 00:00
+  struct tm localTime = {};
+  localTime.tm_year = 126;
+  localTime.tm_yday = 364;
+  localTime.tm_wday = Supla::DayOfWeek_Thursday;
+  localTime.tm_hour = 23;
+  localTime.tm_min = 45;
+  bool ready = false;
+  EXPECT_CALL(clock, isReady()).WillRepeatedly([&]() { return ready; });
+  EXPECT_CALL(clock, getLocalTime(_)).WillRepeatedly([&](struct tm *out) {
+    *out = localTime;
+    return true;
+  });
+
+  EXPECT_FALSE(controller.setDayOfWeekOverride(Supla::DayOfWeek_Sunday));
+  ready = true;
+  EXPECT_FALSE(controller.setDayOfWeekOverride(
+      static_cast<enum Supla::DayOfWeek>(7)));
+  EXPECT_FALSE(controller.isDayOfWeekOverrideActive());
+
+  EXPECT_TRUE(controller.setDayOfWeekOverride(Supla::DayOfWeek_Sunday));
+  EXPECT_TRUE(controller.isDayOfWeekOverrideActive());
+  EXPECT_TRUE(controller.processWeeklySchedule());
+  EXPECT_EQ(source.resolvedTime.dayOfWeek, Supla::DayOfWeek_Sunday);
+  EXPECT_EQ(source.resolvedTime.hour, 23);
+  EXPECT_EQ(source.resolvedTime.quarter, 3);
+
+  controller.clearDayOfWeekOverride();
+  EXPECT_TRUE(controller.processWeeklySchedule());
+  EXPECT_EQ(source.resolvedTime.dayOfWeek, Supla::DayOfWeek_Thursday);
+
+  EXPECT_TRUE(controller.setDayOfWeekOverride(Supla::DayOfWeek_Sunday));
+  localTime.tm_year = 127;
+  localTime.tm_yday = 0;
+  localTime.tm_wday = Supla::DayOfWeek_Friday;
+  localTime.tm_hour = 0;
+  localTime.tm_min = 0;
+  EXPECT_FALSE(controller.isDayOfWeekOverrideActive());
+  EXPECT_TRUE(controller.processWeeklySchedule());
+  EXPECT_EQ(source.resolvedTime.dayOfWeek, Supla::DayOfWeek_Friday);
+}
+
 TEST(WeeklyScheduleInfrastructureTests, ControllerUsesOneClockSnapshot) {
   ClockMock clock;
   WeeklyScheduleProgramSourceForTests source;

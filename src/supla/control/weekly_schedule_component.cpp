@@ -49,8 +49,38 @@ WeeklyScheduleController::getWeeklyScheduleTimeSnapshot(
     const int32_t year = timeInfo.tm_year + 1899;
     time.dayNumber = 365 * year + year / 4 - year / 100 + year / 400 +
                      timeInfo.tm_yday;
+    if (dayOfWeekOverride_ >= 0 &&
+        time.dayNumber == dayOfWeekOverrideDayNumber_) {
+      time.dayOfWeek = static_cast<enum DayOfWeek>(dayOfWeekOverride_);
+    }
   }
   return time;
+}
+
+bool WeeklyScheduleController::setDayOfWeekOverride(enum DayOfWeek dayOfWeek) {
+  if (dayOfWeek < DayOfWeek_Sunday || dayOfWeek > DayOfWeek_Saturday) {
+    return false;
+  }
+  const auto time = getWeeklyScheduleTimeSnapshot(false);
+  if (time.state != WeeklyScheduleClockState::Ready) {
+    return false;
+  }
+  dayOfWeekOverride_ = static_cast<int8_t>(dayOfWeek);
+  dayOfWeekOverrideDayNumber_ = time.dayNumber;
+  return true;
+}
+
+void WeeklyScheduleController::clearDayOfWeekOverride() {
+  dayOfWeekOverride_ = -1;
+}
+
+bool WeeklyScheduleController::isDayOfWeekOverrideActive() const {
+  if (dayOfWeekOverride_ < 0) {
+    return false;
+  }
+  const auto time = getWeeklyScheduleTimeSnapshot(false);
+  return time.state == WeeklyScheduleClockState::Ready &&
+         time.dayNumber == dayOfWeekOverrideDayNumber_;
 }
 
 bool WeeklyScheduleController::processCurrentProgram(bool startupDelay) {
